@@ -161,7 +161,9 @@ const scene = (() => {
     const glow = {clear: '#FFE27A', cloudy: '#E6D9A8', rain: '#9fc3ff', storm: '#cfe0ff', snow: '#ffffff', fog: '#d8dde2'}[W.sky];
     $$('.glow', SC).forEach(g => g.setAttribute('stop-color', glow));
     plant(); fit(); size(); seed(); cancelAnimationFrame(raf); raf = 0; lastLum = -99;
-    if (RM.matches) draw(0);                 // reduced motion: one still frame of Lumina + weather
+    // Lumina holds one still frame off Olympus (battery, e-ink, a calm page); it moves on the Olympus playground and while
+    // rain, snow or a storm moves. Reduced motion: always one still frame of Lumina + weather.
+    if (RM.matches || !(onOlympus || parts.length || W.sky === 'storm')) draw(0);
     else raf = requestAnimationFrame(loop);
   }
   async function load() {

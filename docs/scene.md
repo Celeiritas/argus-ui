@@ -47,13 +47,15 @@ The twelve Olympians sit on an **Ω**, left foot to right foot: Dionysus, Hermes
 
 On the **Watch** page, Zeus's medallion also hands out bolts (drop one on a task to run it; flung bolts only hit trees and the ground, never tasks), and Medusa freezes and thaws tasks. A tree struck there tidies itself up after 30 seconds. With reduced motion turned on, the weather is a still picture, particles are skipped and the tsunami is a fade.
 
+**Lumina** (4.70.0, `drawLumina` in `scene.js`) is the light behind everything: soft shafts, bokeh and dew motes in four moods (night, wet, frost, day) picked from the weather. It is drawn small (240 px wide) and scaled up, on a canvas at most 1.5× the screen's pixel ratio. On calm pages (Home, Watch, Learn, plugin sections) it is one still frame, so it costs no battery and suits e-ink; it moves on the Olympus playground and while rain, snow or a storm moves, redrawn about 30 times a second. With reduced motion it is always one still frame (`tests/lumina.test.js`).
+
 ## Layers (back to front)
 
 Keep this order whenever you add art or effects, so nothing is covered by mistake.
 
 1. `html` background (night colour)
 2. `#scene` (fixed, `z-index: -1`, no pointer events), in DOM order:
-   1. sky gradient (by weather and night), stars
+   1. sky gradient (by weather and night), then `#lumina` (the Lumina light canvas, see above; opaque, so once drawn it covers the gradient), stars
    2. `.skyflash`: the storm flash, a full-sky layer centred on the summit (never clipped to the mountain's box)
    3. Olympus (`.olympus` SVG: ranges that run far past the sides, massif, snow, temple glow, clouds, summit bolt). Script sets `meet` on wide screens and `slice` on narrow ones, so the full height, summit included, is always shown
    4. `.ground` (height `--gh`: turf, topsoil, clay, bedrock), with Hephaestus' `.hole`s inside it

@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.70.0 — 2026-11-30
+
+- Smoked Obsidian Glass: a darker blue-black palette with frosted-glass section bar, side rail and phone tab bar, and softer card edges. The Leafy Realm theme's server band follows it.
+- Lumina, a new light layer behind the scene: soft light shafts, bokeh and dew motes in four moods picked from the weather (night, rain, frost, day). It is one still picture on Home, Watch, Learn and plugin pages, and moves only on the Olympus playground and while rain, snow or a storm falls. With reduced motion it never moves.
+- Away from Olympus the scene is a calm horizon: the mountain is dimmed and the ground, trees and what lies on them are hidden; the full playground stays on Olympus.
+- Haptics inside the LeafyLauncher phone app: pressing a tab or section, holding a button to confirm (rising steps, a snap at the end, a confirm once it was sent), Medusa's freeze and thaw, mode changes and Zeus's bolts can be felt. In a browser nothing changes. Server plugins get `api.haptic`.
+- The page scrolls as one (`html { overflow-x: clip }`), so a phone app's in-app view scrolls it smoothly.
+- CI keeps the test screenshots for 7 days as a run artifact.
+
 ## 4.69.1 — 2026-11-25
 
 - The book reader shows the library's title when the file has none of its own (many PDFs showed just "Book").
