@@ -3,10 +3,10 @@
   "title": "LeafyGrove",
   "subtitle": "Leafy Realm agents",
   "colors": {
-    "server-bg": "#3a2a5e",
-    "server-border": "#5b4a85",
-    "server-name": "#7bd88f",
-    "server-words": "#cbb8ff"
+    "server-bg": "#0d2029",
+    "server-border": "#244b5c",
+    "server-name": "#5eead4",
+    "server-words": "#d2e7f0"
   },
   "registry": "~/.config/leafy/agents",
   "never_freeze": [

@@ -28,7 +28,7 @@ const contrast = (p, sel) => p.evaluate(s => {
   const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
   return [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).map(e => {
     const layers = []; for (let n = e; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length && (c[3] ?? 1) > 0) layers.push(c); if ((c[3] ?? 1) >= 1 && c.length) break; }
-    let bg = [28, 33, 39]; for (const c of layers.reverse()) { const a = c[3] ?? 1; bg = bg.map((v, i) => v * (1 - a) + c[i] * a); }
+    let bg = [8, 17, 24]; for (const c of layers.reverse()) { const a = c[3] ?? 1; bg = bg.map((v, i) => v * (1 - a) + c[i] * a); }
     const fg = rgb(getComputedStyle(e).color), a = lum(fg.slice(0, 3)), b = lum(bg), r = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     return {s: e.className || e.tagName, r: Math.round(r * 100) / 100};
   });

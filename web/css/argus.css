@@ -6,8 +6,8 @@
    Latin Extended; licence (SIL OFL 1.1) next to it in static/fonts/OFL.txt; made by scripts/make-font.py. The hashed name
    lets the server keep it a year; a new file gets a new name here and in index.html's preload. */
 @font-face{font-family:Nunito;src:url(../fonts/nunito.79fbd6fa.woff2) format("woff2");font-weight:400 600;font-style:normal;font-display:swap}
-:root{--night:#1C2127;--slate:#3A434C;--card:#232A31;--line:#36404A;--snow:#E6ECF1;--powder:#A7B6C4;--frost:#8C99A6;
- --teal:#2A9D8F;--ok:#7BD88F;--bad:#F0859A;--run:#F1CD7D;--stone:#8FC4A4;--bolt:#FFE27A;--danger:#F87171;
+:root{--night:#081118;--slate:#162a38;--card:#0f1e29;--line:#233f52;--snow:#F4F9FC;--powder:#B4CCDC;--frost:#92AEBF;
+ --teal:#2BB5A0;--ok:#6EE7B7;--bad:#F48FA2;--run:#F3CE7A;--stone:#8FC4A4;--bolt:#FFE27A;--danger:#F87171;
  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;
  --fs-body:16px;--fs-sec:14px;--fs-meta:12px;--fs-h2:18px;--fs-h1:24px;
  --t1:100ms;--t2:150ms;--t3:200ms;--t4:300ms;--hit:44px;--wide:1600px;--gutter:max(var(--s4),calc((100vw - var(--wide)) / 2));
@@ -19,8 +19,8 @@
 /* the device list's colours (docs/devices.md, devices.js): one per status, each the fill of its badge under white words (--mode-ink)
    and of its dot on Today; the edge is the same colour lightened. Online and Desktop are the pill's green, Game its purple,
    Offline a slate (7.0:1 under white), Can't tell no fill, a ring and a small solid "?" in this colour. Change one value to recolour one status: */
-:root{--dev-online:var(--mode-desktop);--dev-desktop:var(--mode-desktop);--dev-game:var(--mode-game);--dev-offline:#4F5A65;--dev-unknown:var(--frost)}
-*{box-sizing:border-box}html,body{margin:0;background:var(--night);color:var(--snow);font:400 var(--fs-sec)/1.5 Nunito,system-ui,sans-serif;overflow-x:hidden}
+:root{--dev-online:var(--mode-desktop);--dev-desktop:var(--mode-desktop);--dev-game:var(--mode-game);--dev-offline:#3E5466;--dev-unknown:var(--frost)}
+*{box-sizing:border-box}html{overflow-x:clip}html,body{margin:0;background:var(--night);color:var(--snow);font:400 var(--fs-sec)/1.5 Nunito,system-ui,sans-serif}
 body{background:transparent}   /* the page background is the scene (sky, Olympus, grass); html keeps the night colour behind it */
 a{color:inherit}
 b,strong{font-weight:600}
@@ -38,7 +38,7 @@ header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:va
 .tool{all:unset;display:block;box-sizing:border-box;position:relative;width:80px;height:80px;touch-action:none;cursor:grab;flex:none;border-radius:50%}
 .tool:focus-visible{outline:2px solid var(--powder);outline-offset:4px}
 .tool[aria-pressed="true"]{outline:2px solid var(--bolt);outline-offset:4px}
-.tool .hint{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:var(--fs-meta);line-height:1.3;text-align:center;color:var(--powder);margin-top:var(--s1);padding:1px var(--s1);border-radius:6px;background:rgb(28 33 39 / .9)}   /* a dark backing: the words stay readable over the trees and the sky */
+.tool .hint{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:var(--fs-meta);line-height:1.3;text-align:center;color:var(--powder);margin-top:var(--s1);padding:1px var(--s2);border-radius:6px;background:rgb(8 17 24 / .92);border:1px solid rgb(146 174 191 / .18)}   /* a dark backing: the words stay readable over the trees and the sky */
 .tool .hint small{display:block;font-size:var(--fs-meta);color:var(--frost)}   /* the god's name, small, under the plain verb */
 #medusa,#bolt,#poseidon{width:80px;height:80px;display:block}
 #poseidon{border-radius:50%;-webkit-user-drag:none;user-select:none}
@@ -68,7 +68,7 @@ section.persona{margin-top:var(--s4)}
 .ph .counts{margin-left:auto;color:var(--powder);font-size:var(--fs-meta);text-align:right}
 .ph .counts .failed{color:var(--bad)}.ph .counts .running{color:var(--run)}.ph .counts .frozen{color:var(--stone)}.ph .counts .known{color:var(--frost)}
 .grid{display:grid;gap:var(--s2);grid-template-columns:repeat(auto-fill,minmax(256px,1fr))}
-.card{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:var(--s3);box-shadow:inset 0 1px 0 rgba(255,255,255,.04);transition:border-color var(--t3) ease-out}
+.card{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:var(--s3);box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.22);transition:border-color var(--t3) ease-out,box-shadow var(--t3) ease-out}
 .card.target,.card.armed-target:focus-visible{border-color:var(--bolt);outline:none}
 .card.armable{cursor:crosshair}
 .card .top{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s2)}
@@ -89,7 +89,7 @@ button[disabled]{opacity:.45;cursor:default}
 details{margin-right:auto}
 details summary{cursor:pointer;color:var(--powder);font-size:var(--fs-sec);min-height:var(--hit);display:flex;align-items:center;gap:var(--s1);list-style:none}
 details summary::before{content:"▸";transition:transform var(--t2)}details[open] summary::before{transform:rotate(90deg)}
-pre{white-space:pre-wrap;word-break:break-all;font-size:var(--fs-meta);line-height:1.4;color:var(--powder);max-height:220px;overflow:auto;margin:var(--s2) 0 0;background:#1a1f25;border-radius:8px;padding:var(--s2)}
+pre{white-space:pre-wrap;word-break:break-all;font-size:var(--fs-meta);line-height:1.4;color:var(--powder);max-height:220px;overflow:auto;margin:var(--s2) 0 0;background:#09141d;border:1px solid rgb(35 63 82 / .6);border-radius:8px;padding:var(--s2)}
 /* stone (frozen) */
 .stone{position:absolute;inset:0;pointer-events:none;border-radius:12px;transform-origin:top center;
  background:radial-gradient(circle at 14% 22%,#ffffff1c 0 2px,transparent 3px),radial-gradient(circle at 70% 64%,#00000030 0 3px,transparent 4px),radial-gradient(circle at 86% 18%,#ffffff14 0 1.5px,transparent 2.5px),radial-gradient(circle at 36% 82%,#00000026 0 2.5px,transparent 3.5px),
@@ -152,23 +152,23 @@ button.mode-seg{background:transparent}button.mode-seg:hover:not([disabled]){col
 .decks{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s2) 0 var(--s3)}
 .decks button[aria-pressed="true"]{border-color:var(--powder);background:var(--card)}
 .mstats{color:var(--powder);font-size:var(--fs-sec);margin:0 0 var(--s3)}.mstats b{color:var(--snow);font-weight:600}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:var(--s6);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:var(--s6);box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 10px 28px rgba(0,0,0,.26)}
 .panel h3{margin:0 0 var(--s4);font-size:var(--fs-h2);font-weight:600;line-height:1.25}
 .panel .deckname{color:var(--frost);font-size:var(--fs-meta);margin:0 0 var(--s1)}
 .field label,.panel legend{display:block;font-size:var(--fs-sec);font-weight:600;margin:0 0 var(--s2)}
-textarea{width:100%;min-height:120px;resize:vertical;font:inherit;font-size:var(--fs-body);line-height:1.5;color:var(--snow);background:#1a1f25;border:1px solid var(--line);border-radius:8px;padding:var(--s3)}
+textarea{width:100%;min-height:120px;resize:vertical;font:inherit;font-size:var(--fs-body);line-height:1.5;color:var(--snow);background:#09141d;border:1px solid var(--line);border-radius:8px;padding:var(--s3)}
 textarea:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .help{color:var(--powder);font-size:var(--fs-meta);margin:var(--s1) 0 0}
 fieldset{border:0;padding:0;margin:var(--s4) 0}
 .seg{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .seg label{position:relative;display:inline-flex;align-items:center;min-height:var(--hit);padding:0 var(--s3);border:1px solid var(--line);border-radius:8px;cursor:pointer;font-weight:400;margin:0}
 .seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.seg label:has(input:checked){border-color:var(--powder);background:#2b333c}
+.seg label:has(input:checked){border-color:var(--powder);background:var(--slate)}
 .seg label:has(input:focus-visible){outline:2px solid var(--powder);outline-offset:2px}
 .row{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap}
 .primary{background:var(--snow);color:var(--night);border-color:var(--snow)}
 .primary:hover{background:#fff}
-.meter{height:8px;border-radius:99px;background:#1a1f25;border:1px solid var(--line);overflow:hidden;margin:var(--s2) 0 var(--s4)}
+.meter{height:8px;border-radius:99px;background:#09141d;border:1px solid var(--line);overflow:hidden;margin:var(--s2) 0 var(--s4)}
 .meter span{display:block;height:100%;background:var(--ok);transform-origin:left}
 .ideas{list-style:none;padding:0;margin:0 0 var(--s4)}
 .ideas li{padding:var(--s1) 0;font-size:var(--fs-sec)}
@@ -187,8 +187,8 @@ fieldset{border:0;padding:0;margin:var(--s4) 0}
 .check input{width:18px;height:18px;margin:0}
 kbd{font:inherit;font-size:var(--fs-meta);padding:0 var(--s1);border:1px solid var(--frost);border-radius:4px}
 /* confirm dialog (only for interrupting a task that is running right now) */
-dialog{background:var(--card);color:var(--snow);border:1px solid var(--line);border-radius:12px;padding:var(--s6);max-width:420px;width:calc(100vw - 32px)}
-dialog::backdrop{background:rgba(10,12,15,.6)}
+dialog{background:var(--card);color:var(--snow);border:1px solid var(--line);border-radius:16px;padding:var(--s6);max-width:420px;width:calc(100vw - 32px);box-shadow:inset 0 1px 0 rgba(196,241,232,.12),0 18px 48px rgba(0,0,0,.55)}
+dialog::backdrop{background:rgba(4,9,14,.68);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 dialog h3{margin:0 0 var(--s2);font-size:var(--fs-h2);font-weight:600;line-height:1.25}
 dialog p{margin:0 0 var(--s6);color:var(--powder);line-height:1.5}
 dialog .row{display:flex;justify-content:flex-end;gap:var(--s2)}
@@ -216,7 +216,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .home{position:relative;z-index:2;padding:0 0 var(--s6);max-width:880px}
 .home h2{font-size:var(--fs-meta);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--frost);margin:var(--s2) 0 var(--s2)}
 .home h2 .count{display:inline-block;min-width:1.6em;padding:0 var(--s1);border-radius:999px;background:var(--bad);color:#fff;text-align:center;letter-spacing:0}
-.home>section{background:rgb(28 33 39 / .86);border-radius:12px;padding:var(--s2) var(--s4) var(--s3);margin-bottom:var(--s4)}   /* one quiet panel per part, not a card per item: Watch has the cards */
+.home>section{background:rgb(12 24 34 / .9);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-bottom:var(--s4);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.12),0 8px 24px rgba(0,0,0,.24)}   /* one quiet panel per part, not a card per item: Watch has the cards */
 .needlist{list-style:none;margin:0;padding:0}.need:last-child{border-bottom:0}
 .need{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:var(--s3);padding:var(--s3) 0;border-bottom:1px solid var(--line)}
 .need.fresh{animation:needin var(--t3) ease-out}   /* only a row that is new since the last draw slides in; a met need fades out (home.js) */
@@ -224,13 +224,13 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .need p{margin:0;color:var(--snow);font-size:var(--fs-body)}.need p small{display:block;color:var(--powder);font-size:var(--fs-meta)}
 .need p.ndetail{margin-top:2px;color:var(--powder);font-size:var(--fs-sec);line-height:1.4}   /* the rest after a row's first sentence (4.54.0) */
 .need.alert{box-shadow:inset 3px 0 0 var(--bad);margin-left:calc(-1 * var(--s2));padding-left:var(--s2)}   /* the bar sits in the panel's own padding, so its mark and words line up with the rows below (4.52.0) */
-.need .go{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 var(--s3);border-radius:8px;background:var(--bolt);color:#1C2127;font-weight:600;font-size:var(--fs-sec);text-decoration:none;white-space:nowrap}
+.need .go{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 var(--s3);border-radius:8px;background:var(--bolt);color:#081118;font-weight:600;font-size:var(--fs-sec);text-decoration:none;white-space:nowrap}
 .need .go:focus-visible{outline:2px solid var(--powder);outline-offset:3px}
 @keyframes needin{from{opacity:0;translate:-12px 0}to{opacity:1;translate:0 0}}
 .quiet{margin:0;padding:0 0 var(--s2);color:var(--powder)}
 /* the server's line on what it does now: a band across Today in the server's own colours (the theme's, 4.45.0), lined up with
    the panels below; its name in the name colour, the words in the words colour. Not a button: it does nothing when pressed. */
-.home>.home-server{grid-column:1 / -1;margin:0 0 var(--s4);padding:var(--s2) var(--s4);border:1px solid var(--server-border);border-radius:12px;background:var(--server-bg);color:var(--server-words);font-size:var(--fs-body);font-weight:400;line-height:1.4;overflow-wrap:anywhere}
+.home>.home-server{grid-column:1 / -1;margin:0 0 var(--s4);padding:var(--s2) var(--s4);border:1px solid var(--server-border);border-radius:14px;background:var(--server-bg);color:var(--server-words);font-size:var(--fs-body);font-weight:400;line-height:1.4;overflow-wrap:anywhere;box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.2)}
 .home-server>.now{margin:0;color:var(--server-words);font-size:var(--fs-body);line-height:1.4}
 .home-server .nowname{color:var(--server-name);font-weight:600}
 .home h2.state{font-size:var(--fs-h2);text-transform:none;letter-spacing:0;color:var(--snow);margin:var(--s2) 0}.home h2.state.bad{color:var(--snow)}
@@ -239,7 +239,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 /* Edit mode: one panel each for the top (Done, Cancel), Sections, Links in More, Reminders and the end (Reset to default). Each row: its
    mark, its name (a field; a god's name as plain words), Show, and Move up / down (44 px buttons: the keyboard and touch path) */
 .home.edit{display:block;max-width:880px}
-.home.edit>.edtop,.home.edit>.edend{background:rgb(28 33 39 / .86);border-radius:12px;padding:var(--s2) var(--s4) var(--s3);margin-bottom:var(--s4)}
+.home.edit>.edtop,.home.edit>.edend{background:rgb(12 24 34 / .9);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-bottom:var(--s4);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.1)}
 .home.edit h2.state:focus{outline:none}.home.edit h2.state:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .edhint{margin:0 0 var(--s2);color:var(--powder);font-size:var(--fs-sec)}
 .edacts{display:flex;flex-wrap:wrap;gap:var(--s2)}.edacts .edreset{margin-left:auto}
@@ -276,15 +276,15 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
    side, scene.css): Argus shrinks so the page starts on the first screen. */
 /* Watch: trouble first (core.js troubleBlock, docs/home.md "Trouble first"). One block per broken thing, three plain lines, the
    declared fix as one press-and-hold button in the bolt's look. Compact rows for checks with no card; "What happened lately". */
-.trouble,.lately{position:relative;z-index:2;background:rgb(28 33 39 / .92);border-radius:12px;padding:var(--s2) var(--s4) var(--s3);margin-top:var(--s4)}
-.trouble{border:1px solid var(--bad)}
+.trouble,.lately{position:relative;z-index:2;background:rgb(12 24 34 / .92);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border:1px solid var(--line);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-top:var(--s4);box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 8px 24px rgba(0,0,0,.26)}
+.trouble{border-color:var(--bad)}
 .trouble>h2,.lately>h2{margin:var(--s2) 0;font-size:var(--fs-h2);font-weight:600;line-height:1.25}
 .tblock{position:relative;padding:var(--s3) 0;border-top:1px solid var(--line)}
 .tblock h3{margin:0;font-size:var(--fs-body);font-weight:600;line-height:1.35;color:var(--snow)}
 .tw{margin:2px 0 var(--s2);font-size:var(--fs-meta);line-height:1.4;color:var(--powder)}
 .tl{margin:var(--s1) 0 0;font-size:var(--fs-sec);line-height:1.45;color:var(--snow);max-width:70ch}.tl b{color:var(--powder);font-weight:600}
-.fixbtn{margin-top:var(--s3);background:var(--bolt);color:#1C2127;border-color:var(--bolt)}.fixbtn:hover{border-color:#fff}
-.fixbtn.hold .hold-ring{background:conic-gradient(#1C2127 calc(var(--p,0) * 360deg),rgba(28,33,39,.3) 0)}
+.fixbtn{margin-top:var(--s3);background:var(--bolt);color:#081118;border-color:var(--bolt)}.fixbtn:hover{border-color:#fff}
+.fixbtn.hold .hold-ring{background:conic-gradient(#081118 calc(var(--p,0) * 360deg),rgba(8,17,24,.3) 0)}
 .need .nb{min-width:0}.need .nb .tl{font-size:var(--fs-sec)}
 .need .nacts{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;justify-content:flex-end}.need .nacts .fixbtn{margin-top:0}
 .need .nacts .knownbtn{white-space:nowrap}   /* "Mark as known": outlined like the other need buttons (the frost edge, below) */
@@ -297,7 +297,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .crow.bad .cw span{color:var(--snow)}
 /* Devices (devices.js, docs/devices.md): Argus's list on Watch, one row a device with its status as a word on a badge in that
    status's colour (--dev-*); and Today's line of counts, one link to the list */
-.devices{position:relative;z-index:2;background:rgb(28 33 39 / .92);border-radius:12px;padding:var(--s2) var(--s4) var(--s3);margin-top:var(--s4)}
+.devices{position:relative;z-index:2;background:rgb(12 24 34 / .92);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border:1px solid var(--line);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-top:var(--s4);box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 8px 24px rgba(0,0,0,.26)}
 .devices>h2{margin:var(--s2) 0;font-size:var(--fs-h2);font-weight:600;line-height:1.25}
 .devlist{list-style:none;margin:0;padding:var(--s1) var(--s3);background:var(--card);border:1px solid var(--line);border-radius:12px}
 .dev{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--hit);padding:var(--s1) 0;border-top:1px solid var(--line)}.dev:first-child{border-top:0}
@@ -318,7 +318,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .devices .empty a{display:inline-flex;align-items:center;min-height:var(--hit)}
 .devlist,.devmeta,.devices .empty{max-width:760px}
 .home>.devline{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);min-height:var(--hit);margin:0 0 var(--s4);
-  padding:var(--s1) var(--s4);border-radius:12px;background:rgb(28 33 39 / .86);color:var(--snow);text-decoration:none;font-size:var(--fs-sec)}
+  padding:var(--s1) var(--s4);border-radius:14px;background:rgb(12 24 34 / .9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.08);color:var(--snow);text-decoration:none;font-size:var(--fs-sec)}
 .home>.devline>b{font-size:var(--fs-sec);font-weight:600}
 .home>.devline:hover{background:var(--card)}
 .dchips{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}.dchip{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--snow)}
@@ -377,7 +377,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .qline:hover{background:var(--card)}.qline:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .chev{width:16px;height:16px;flex:none;color:var(--powder)}
 section.persona.folded{margin-top:var(--s2)}
-.persona.folded .ph{margin:0;padding:var(--s1) var(--s3);border-radius:12px;background:rgb(28 33 39 / .86)}
+.persona.folded .ph{margin:0;padding:var(--s1) var(--s3);border-radius:14px;background:rgb(12 24 34 / .9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.08)}
 .persona.folded .ph img{width:32px;height:32px}.persona.folded .ph h2{font-size:var(--fs-body)}
 .persona.folded .ph:hover{background:var(--card)}.persona.folded .ph:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .fold-go{display:flex;margin-left:auto;padding-left:var(--s2);color:var(--powder)}   /* the same chevron as Today's lines (4.54.0) */

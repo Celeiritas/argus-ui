@@ -76,7 +76,7 @@ async function targets(p) {        // every control on the page at least 44 x 44
 async function contrast(p, sel = '#main .phone') {   // computed: every piece of text against what is behind it (opaque panels)
   return p.evaluate(sel => {
     const rgb = s => (s.match(/[\d.]+/g) || []).map(Number), lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
-    const bg = e => { let c = [28, 33, 39]; const stack = []; for (let x = e; x; x = x.parentElement) { const v = rgb(getComputedStyle(x).backgroundColor); if (v.length === 4 && v[3] === 0) continue; stack.push(v); if (v.length === 3 || v[3] === 1) break; }
+    const bg = e => { let c = [8, 17, 24]; const stack = []; for (let x = e; x; x = x.parentElement) { const v = rgb(getComputedStyle(x).backgroundColor); if (v.length === 4 && v[3] === 0) continue; stack.push(v); if (v.length === 3 || v[3] === 1) break; }
       for (const v of stack.reverse()) { const a = v.length === 4 ? v[3] : 1; c = c.map((x, i) => x * (1 - a) + v[i] * a); } return c; };
     const bad = [], seen = [];
     for (const e of document.querySelectorAll(sel + ' *')) {

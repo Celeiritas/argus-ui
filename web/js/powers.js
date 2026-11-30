@@ -32,7 +32,7 @@ Object.entries(TOOLS).forEach(([name, T]) => {
     if (name === 'bolt') { place(shot, e.clientX, e.clientY, 56); drag.trail.push([performance.now(), e.clientX, e.clientY]); if (drag.trail.length > 8) drag.trail.shift(); }
     else place(T.el, e.clientX, e.clientY, T.size);
     const c = cardAt(e.clientX, e.clientY, name) || sceneTarget(name, e.clientX, e.clientY);
-    if (c !== drag.over) { drag.over?.classList.remove('target'); c?.classList.add('target'); drag.over = c; if (name === 'medusa') T.el.classList.toggle('awake', !!c); }
+    if (c !== drag.over) { drag.over?.classList.remove('target'); c?.classList.add('target'); if (c) haptic.tick(); drag.over = c; if (name === 'medusa') T.el.classList.toggle('awake', !!c); }
   });
   const end = () => {
     if (!drag || drag.name !== name) return; const drag0 = drag, {over: c, moved} = drag; c?.classList.remove('target'); drag = null;
@@ -52,7 +52,7 @@ Object.entries(TOOLS).forEach(([name, T]) => {
   T.home.addEventListener('click', () => { if (justDragged || busy) return; armed === name ? disarm(true) : arm(name); });
 });
 function arm(name, quiet) {
-  disarm(); armed = name; TOOLS[name].home.setAttribute('aria-pressed', 'true');
+  disarm(); armed = name; TOOLS[name].home.setAttribute('aria-pressed', 'true'); haptic.tick();
   const cards = $$('.card').filter(c => usable(name, c));
   cards.forEach(c => { c.tabIndex = 0; c.classList.add('armable', 'armed-target'); });
   if (!quiet) { toast(onOlympus ? `Choose ${name === 'poseidon' ? 'a mess' : 'a tree'} for ${TOOLS[name].label}: click it. Esc cancels.` : `Choose a task to ${name === 'medusa' ? 'pause or resume (Medusa)' : 'run or restart'}: click it, or Tab to it and press Enter. Esc cancels.`); cards[0]?.focus(); }
@@ -85,7 +85,7 @@ async function medusaCast(c, act, fromDrag) {
   const M = TOOLS.medusa.el, r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = Math.max(70, r.top - 14);
   if (!fromDrag) liftOff('medusa');
   M.classList.add('awake'); await flyTo(M, x, y, 150, 200);
-  M.classList.add(act === 'freeze' ? 'freezing' : 'thawing'); play(act);
+  M.classList.add(act === 'freeze' ? 'freezing' : 'thawing'); play(act); haptic.shift();
   const req = post(act, job).catch(() => ({ok: false, msg: 'no answer'}));
   if (act === 'freeze') await petrify(c, x, y); else await crumble(c, x, y);
   const res = await req;
@@ -159,7 +159,7 @@ async function strikeTree(t, held, flung) {
   const r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height * .35;
   const B = held || newShot(...homeOf('bolt')); if (held === shot) shot = null;
   if (!flung) await flyTo(B, x, Math.max(50, r.top - 30), 56, 150);
-  play('bolt');
+  play('bolt'); haptic.snap();
   t.classList.remove('target');
   if (!RM.matches) {
     B.style.opacity = '0'; boltFx(x, y);
@@ -198,7 +198,7 @@ function fling(b, x, y, vx, vy) {
   })(last);
 }
 function groundStrike(b, x) {
-  const y = scene.surface(); b.remove(); play('bolt');
+  const y = scene.surface(); b.remove(); play('bolt'); haptic.snap();
   if (!RM.matches) { boltFx(x, y);
     for (let i = 0; i < 16; i++) { const a = -Math.PI * (.15 + Math.random() * .7), d = 30 + Math.random() * 70, sz = 3 + Math.random() * 4;
       const p = particle(x, y, sz, sz, `background:${['#4b3a2a', '#6d7680', '#2f4a33'][i % 3]};clip-path:${ROCK[i % 3]}`);
@@ -211,7 +211,7 @@ async function stoneTree(t, fromDrag) {
   const M = TOOLS.medusa.el, r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = Math.max(70, r.top - 20), back = t.classList.contains('statue');
   if (!fromDrag) liftOff('medusa');
   M.classList.add('awake'); await flyTo(M, x, y, 130, 200);
-  M.classList.add(back ? 'thawing' : 'freezing'); play(back ? 'thaw' : 'freeze');
+  M.classList.add(back ? 'thawing' : 'freezing'); play(back ? 'thaw' : 'freeze'); haptic.shift();
   if (!RM.matches) for (let i = 0; i < 18; i++) {
     const px = r.left + Math.random() * r.width, py = r.top + Math.random() * r.height * .7, sz = 4 + Math.random() * 6;
     const p = particle(px, py, sz, sz, back ? `background:${['#FF7A2F', '#FFE27A', '#7BD88F'][i % 3]};border-radius:50%` : `background:${['#8FA39A', '#5E9C78', '#7E9486'][i % 3]};clip-path:${ROCK[i % 3]}`);
@@ -240,7 +240,7 @@ async function zeusStrike(c, fromDrag) {
   busy = true;
   const B = held || newShot(...homeOf('bolt')), r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   await flyTo(B, x, Math.max(50, r.top - 30), 56, 150);
-  play('bolt');
+  play('bolt'); haptic.snap();
   const req = post('bolt', job).catch(() => ({ok: false, msg: 'no answer'}));
   if (!RM.matches) {
     B.style.opacity = '0';

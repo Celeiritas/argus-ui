@@ -32,7 +32,15 @@ const only = side ? null : here === 'argus' ? (SEG[1] === 'argus' ? 'argus' : nu
 document.body.classList.toggle('side', side); document.body.classList.toggle('play', onOlympus); document.body.classList.toggle('today', here === 'home');
 let gaze = null, drag = null, armed = null, justDragged = false;   // what Argus watches; drag/armed belong to the god tools (powers.js)                                                // Argus watches whatever you throw on Olympus
 
-/* ---------- sound ---------- */
+/* ---------- sound & S26 Ultra LRA haptics (silent no-op outside LeafyLauncher's Portal sheet) ---------- */
+const haptic = {
+  tick: () => { try { window.LeafyHaptics?.tick?.(); } catch (e) {} },
+  confirm: () => { try { window.LeafyHaptics?.confirm?.(); } catch (e) {} },
+  hold: p => { try { window.LeafyHaptics?.holdProgress?.(p); } catch (e) {} },
+  snap: () => { try { window.LeafyHaptics?.heavySnap?.(); } catch (e) {} },
+  shift: () => { try { window.LeafyHaptics?.modeShift?.(); } catch (e) {} },
+};
+addEventListener('pointerdown', e => { if (!e.button && e.target.closest?.('.tab,.realm,nav.chips a,.qline,.srow')) haptic.tick(); }, {passive: true});
 let soundOn = true; try { soundOn = localStorage.getItem('argus-sound') !== 'off'; } catch (e) {}
 const SFX = {freeze: 'static/sfx/freeze.mp3', thaw: 'static/sfx/thaw.mp3', bolt: 'static/sfx/bolt.mp3', hammer: 'static/sfx/hammer.mp3', burn: 'static/sfx/burn.mp3',
   seed: 'static/sfx/seed.mp3', bow: 'static/sfx/bow.mp3', arrowhit: 'static/sfx/arrowhit.mp3', dirt: 'static/sfx/dirt.mp3', rattle: 'static/sfx/rattle.mp3', bonedeath: 'static/sfx/bonedeath.mp3'};
@@ -307,7 +315,7 @@ async function modePoll() {
   try { const r = await fetch(url('api/state'), {cache: 'no-store'}); if (r.ok) { const j = await r.json(); if (S) S.modes = j.modes; } } catch (e) {}
   if (modeWait !== w) return;                                          // another press started a new wait meanwhile
   const m = S?.modes;
-  if (!m || (m.current === w.to && !m.switching)) { modeWait = null; drawModes(); return; }
+  if (!m || (m.current === w.to && !m.switching)) { modeWait = null; haptic.shift(); drawModes(); return; }
   if (m.failed === w.to && !m.switching) {                             // its switch unit failed: said now, not after 2 minutes
     modeWait = null; drawModes(); look.react('wince');
     toast(`${m.name || 'The server'} couldn't switch to ${(m.modes || []).find(x => x.id === w.to)?.label || w.to} mode. Try again, or check the TV.`); return;

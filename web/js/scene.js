@@ -10,7 +10,7 @@ const scene = (() => {
   const tuft = c => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 16'><path d='M2 16 L5 6 L7 16 M12 16 L16 3 L18 16 M22 16 L24 8 L27 16 M34 16 L38 4 L40 16 M47 16 L49 9 L52 16 M58 16 L62 2 L64 16 M70 16 L72 7 L75 16 M82 16 L86 5 L88 16 M91 16 L93 9 L95 16' fill='${c}'/></svg>`)}")`;
   // ---- trees: brown trunk; crown by season (summer green, fall red/orange/yellow, winter bare + snow, spring green + blossom)
   const rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);
-  const PAL = {summer: ['#2f6b3a', '#3d8049', '#27592f', '#4a8f53'], fall: ['#b8452f', '#d9822b', '#d9b13b', '#a8382a', '#e09a34'], spring: ['#5d9a4c', '#74ad5a', '#4f8a42', '#86bb68']};
+  const PAL = {summer: ['#1d5238', '#286646', '#17402c', '#347a55'], fall: ['#9e3d2b', '#c47227', '#c9a236', '#8a3023', '#cf8b2e'], spring: ['#2f6e49', '#3f8459', '#255c3c', '#52996c']};
   function treeSVG(kind) {
     const wood = `<g class="wood" stroke="#6b4a2f" stroke-linecap="round" fill="none"><path d="M60 160 L59 104" stroke-width="9"/><path d="M59 118 Q46 98 34 84" stroke-width="5"/><path d="M59 108 Q72 88 86 76" stroke-width="5"/><path d="M59 104 L60 62" stroke-width="5"/><path d="M60 80 Q50 66 44 54" stroke-width="3"/><path d="M60 74 Q70 62 78 52" stroke-width="3"/><path d="M34 84 Q26 78 22 70 M86 76 Q94 70 98 62" stroke-width="2.5"/></g>`;
     if (kind === 'winter') return `<svg viewBox="0 0 120 162">${wood}<g class="snowcap" stroke="#E6ECF1" stroke-linecap="round" fill="none" opacity=".9"><path d="M36 82 Q46 92 56 112" stroke-width="2.2"/><path d="M84 74 Q74 84 62 104" stroke-width="2.2"/><path d="M46 54 Q52 64 58 76 M76 52 Q70 62 62 72" stroke-width="1.8"/><path d="M24 68 Q28 76 34 82 M96 60 Q92 68 86 74" stroke-width="1.6"/></g><ellipse cx="60" cy="160" rx="30" ry="4" fill="#E6ECF1" opacity=".75"/></svg>`;
@@ -30,16 +30,100 @@ const scene = (() => {
   }
   // ---- stars for clear nights
   $('#stars').innerHTML = Array.from({length: 70}, () => `<circle cx="${rnd() * 1000}" cy="${rnd() * 560}" r="${(.6 + rnd() * 1.2).toFixed(1)}" fill="#E6ECF1" opacity="${(.3 + rnd() * .6).toFixed(2)}"/>`).join('');
+  // ---- Lumina Loop optical canopy engine: 240p bilinear volumetric light shafts + cached matte screen bokeh + dew motes
+  const lv = $('#lumina'), lx = lv ? lv.getContext('2d') : null;
+  const lBuf = document.createElement('canvas'), lgx = lBuf.getContext('2d'), bCache = new Map();
+  const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const lrng = m32(4209);
+  const bokehItems = Array.from({length: 13}, (_, i) => ({
+    x: .08 + lrng() * .84, y: .08 + lrng() * .78, r: 68 + lrng() * 140,
+    ax: .03 + lrng() * .06, ay: .025 + lrng() * .05, p0: lrng() * 6.283, p1: lrng() * 6.283,
+    ci: i % 4, a: .14 + lrng() * .16
+  }));
+  const moteItems = Array.from({length: 18}, () => ({
+    x: lrng(), y: lrng() * .88, r: 1.1 + lrng() * 1.7,
+    ax: .018 + lrng() * .035, ay: .02 + lrng() * .04, p0: lrng() * 6.283, p1: lrng() * 6.283, a: .16 + lrng() * .26
+  }));
+  const LTHEMES = {
+    night: {c0: '#040a10', c1: '#091620', shaft: 'rgba(19,78,74,0.34)', core: 'rgba(52,211,153,0.20)', deg: 26, bokeh: [[20, 83, 74], [15, 118, 110], [56, 189, 248], [212, 180, 117]], mote: 'rgba(167,243,208,'},
+    wet:   {c0: '#050b12', c1: '#0a1824', shaft: 'rgba(30,64,96,0.36)', core: 'rgba(94,234,212,0.18)', deg: 21, bokeh: [[30, 58, 95], [21, 94, 117], [45, 212, 191], [147, 197, 253]], mote: 'rgba(186,230,253,'},
+    frost: {c0: '#060d14', c1: '#0d1d29', shaft: 'rgba(56,92,118,0.30)', core: 'rgba(186,230,253,0.18)', deg: 28, bokeh: [[30, 58, 76], [51, 92, 117], [125, 211, 252], [226, 232, 240]], mote: 'rgba(226,232,240,'},
+    day:   {c0: '#050d14', c1: '#0b1e28', shaft: 'rgba(21,94,84,0.34)', core: 'rgba(242,196,109,0.18)', deg: 31, bokeh: [[17, 94, 89], [13, 148, 136], [56, 189, 248], [243, 206, 122]], mote: 'rgba(204,251,241,'}
+  };
+  function bokehSprite(rgb) {
+    const k = rgb.join(','); if (bCache.has(k)) return bCache.get(k);
+    const s = document.createElement('canvas'); s.width = s.height = 192;
+    const sc = s.getContext('2d'), g = sc.createRadialGradient(96, 96, 0, 96, 96, 94);
+    g.addColorStop(0, `rgba(${k},0.42)`); g.addColorStop(.58, `rgba(${k},0.22)`);
+    g.addColorStop(.85, `rgba(${k},0.06)`); g.addColorStop(1, `rgba(${k},0)`);
+    sc.fillStyle = g; sc.beginPath(); sc.arc(96, 96, 94, 0, 6.2832); sc.fill();
+    bCache.set(k, s); return s;
+  }
+  function luminaTheme() {
+    if (W.sky === 'rain' || W.sky === 'storm') return LTHEMES.wet;
+    if (W.sky === 'snow' || W.sky === 'fog') return LTHEMES.frost;
+    return W.night ? LTHEMES.night : LTHEMES.day;
+  }
+  function drawLumina(tSec) {
+    if (!lx || !lgx || !innerWidth || !innerHeight) return;
+    const th = luminaTheme(), w = innerWidth, h = innerHeight, ang = (tSec % 24) / 24 * Math.PI * 2;
+    const bw = 240, bh = Math.max(135, Math.round(bw * h / w));
+    if (lBuf.width !== bw || lBuf.height !== bh) { lBuf.width = bw; lBuf.height = bh; }
+    const dg = lgx.createLinearGradient(0, 0, 0, bh);
+    dg.addColorStop(0, th.c0); dg.addColorStop(1, th.c1);
+    lgx.globalCompositeOperation = 'source-over'; lgx.globalAlpha = 1;
+    lgx.fillStyle = dg; lgx.fillRect(0, 0, bw, bh);
+    const md = Math.max(bw, bh), rad = th.deg * Math.PI / 180;
+    for (let b = 0; b < 2; b++) {
+      lgx.save(); lgx.globalCompositeOperation = 'screen';
+      const sway = Math.sin(ang + b * 1.8) * .09;
+      lgx.translate(bw * (b === 0 ? .56 + sway : .26 - sway), bh * .46);
+      lgx.rotate(rad + Math.sin(ang + b) * .035);
+      const hw = md * (b === 0 ? .28 : .19), hh = md * .98;
+      const tg = lgx.createLinearGradient(-hw, 0, hw, 0);
+      tg.addColorStop(0, 'rgba(0,0,0,0)'); tg.addColorStop(.28, th.shaft);
+      tg.addColorStop(.5, th.core); tg.addColorStop(.72, th.shaft); tg.addColorStop(1, 'rgba(0,0,0,0)');
+      lgx.globalAlpha = .72 + .18 * Math.sin(ang + b * 2.1);
+      lgx.fillStyle = tg; lgx.fillRect(-hw, -hh, hw * 2, hh * 2);
+      lgx.restore();
+    }
+    lx.save();
+    lx.globalCompositeOperation = 'source-over'; lx.globalAlpha = 1;
+    lx.imageSmoothingEnabled = true;
+    lx.drawImage(lBuf, 0, 0, w, h);
+    const sf = Math.max(.55, Math.min(1.25, Math.min(w, h) / 900));
+    lx.globalCompositeOperation = 'screen';
+    for (const q of bokehItems) {
+      const sp = bokehSprite(th.bokeh[q.ci]);
+      const px = (q.x + Math.cos(ang + q.p0) * q.ax) * w, py = (q.y + Math.sin(ang + q.p1) * q.ay) * h;
+      const rr = q.r * sf * (.92 + .08 * Math.sin(ang * 2 + q.p0));
+      lx.globalAlpha = q.a * (.82 + .18 * Math.cos(ang + q.p1));
+      lx.drawImage(sp, px - rr, py - rr, rr * 2, rr * 2);
+    }
+    for (const m of moteItems) {
+      const px = (m.x + Math.sin(ang + m.p0) * m.ax) * w, py = (m.y + Math.cos(ang + m.p1) * m.ay) * h;
+      const al = (m.a * (.6 + .4 * Math.sin(ang * 2 + m.p0))).toFixed(3);
+      lx.globalAlpha = 1; lx.fillStyle = th.mote + al + ')';
+      lx.beginPath(); lx.arc(px, py, m.r * sf, 0, 6.2832); lx.fill();
+    }
+    lx.restore();
+  }
   // ---- weather canvas: rain streaks / snowflakes; storms flash behind Olympus
-  const cv = $('#wx'), cx = cv.getContext('2d'); let parts = [], raf = 0, last = 0, flashT = 0;
-  function size() { const d = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); }
+  const cv = $('#wx'), cx = cv.getContext('2d'); let parts = [], raf = 0, last = 0, lastLum = -99, flashT = 0;
+  function size() {
+    const d = Math.min(2, devicePixelRatio || 1);
+    cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0);
+    if (lv && lx) { const ld = Math.min(1.5, devicePixelRatio || 1); lv.width = innerWidth * ld; lv.height = innerHeight * ld; lx.setTransform(ld, 0, 0, ld, 0, 0); }
+  }
   function seed() {
     const area = innerWidth * innerHeight, wet = W.sky === 'rain' || W.sky === 'storm', heavy = W.sky === 'storm' || W.precip > 2;
     const n = W.sky === 'snow' ? area / 9000 : wet ? area / (heavy ? 2600 : 5200) : 0;
     parts = Array.from({length: Math.min(900, n | 0)}, () => ({x: Math.random() * innerWidth, y: Math.random() * innerHeight, z: .4 + Math.random() * .6, p: Math.random() * 6.28}));
   }
-  function draw(dt) {
+  function draw(dt, tSec = 8.4) {
+    if (tSec - lastLum >= .03 || dt === 0) { lastLum = tSec; drawLumina(tSec); }
     cx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!parts.length) return;
     const snow = W.sky === 'snow', slant = Math.min(.5, W.wind / 60);
     cx.strokeStyle = 'rgba(167,182,196,.32)'; cx.fillStyle = 'rgba(230,236,241,.75)'; cx.lineWidth = 1;
     if (!snow) cx.beginPath();
@@ -52,7 +136,7 @@ const scene = (() => {
   }
   function loop(t) {
     const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
-    if (!document.hidden) draw(dt);
+    if (!document.hidden) draw(dt, t / 1000);
     if (W.sky === 'storm' && t > flashT) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
     raf = requestAnimationFrame(loop);
   }
@@ -76,9 +160,9 @@ const scene = (() => {
     SC.style.setProperty('--tufts', tuft(snowy ? '#9aa7b3' : '#24442f'));
     const glow = {clear: '#FFE27A', cloudy: '#E6D9A8', rain: '#9fc3ff', storm: '#cfe0ff', snow: '#ffffff', fog: '#d8dde2'}[W.sky];
     $$('.glow', SC).forEach(g => g.setAttribute('stop-color', glow));
-    plant(); fit(); size(); seed(); cancelAnimationFrame(raf); raf = 0;
-    if (RM.matches) draw(0);                 // reduced motion: a still picture of the weather
-    else if (parts.length || W.sky === 'storm') raf = requestAnimationFrame(loop); else draw(0);
+    plant(); fit(); size(); seed(); cancelAnimationFrame(raf); raf = 0; lastLum = -99;
+    if (RM.matches) draw(0);                 // reduced motion: one still frame of Lumina + weather
+    else raf = requestAnimationFrame(loop);
   }
   async function load() {
     try { const r = await (await fetch(url('api/sky'), {cache: 'no-store'})).json();
