@@ -3,15 +3,23 @@
    · page content (realms bar, header, nav, main) · the phone's bottom bar (z 45) · .floating tools (z 50) · #flash (48) · #fx effects (49) · toast (60) · dialog (top layer) */
 #scene{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,var(--sky1,#060f17) 0%,var(--sky2,#0c1e2a) 72%,var(--sky2,#0c1e2a) 100%);transition:background var(--t4)}
 #lumina{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#scene[data-sky=clear]{--sky1:#050d14;--sky2:#0d2230}#scene[data-sky=clear][data-night]{--sky1:#040a10;--sky2:#091620}
-#scene[data-sky=cloudy]{--sky1:#071018;--sky2:#10212d}#scene[data-sky=rain]{--sky1:#050b12;--sky2:#0b1925}
-#scene[data-sky=storm]{--sky1:#050910;--sky2:#0d1624}#scene[data-sky=snow]{--sky1:#07111a;--sky2:#132533}#scene[data-sky=fog]{--sky1:#08121b;--sky2:#142632}
+/* day skies stay dark at the top, where the header's words sit on the sky (muted grey at least 5.3:1 down to a quarter of the
+   screen), and open to a daytime blue lower down; nights are near black. Lumina paints over these same colours (scene.js) */
+#scene[data-sky=clear]{--sky1:#13283c;--sky2:#2b5274}#scene[data-sky=clear][data-night]{--sky1:#040a10;--sky2:#091620}
+#scene[data-sky=cloudy]{--sky1:#17242f;--sky2:#34495a}#scene[data-sky=rain]{--sky1:#111c26;--sky2:#24384a}
+#scene[data-sky=storm]{--sky1:#0f1722;--sky2:#1f2c3d}#scene[data-sky=snow]{--sky1:#1a2a38;--sky2:#3d5468}#scene[data-sky=fog]{--sky1:#1c2a35;--sky2:#3d4f5d}
 #scene[data-night]:not([data-sky=clear]){--sky1:#040a10;--sky2:#0a1722}
 #scene .stars{position:absolute;inset:0 0 40% 0;width:100%;height:60%;opacity:0;transition:opacity var(--t4)}#scene[data-night][data-sky=clear] .stars{opacity:.72}
 #scene{--gh:96px}
 #scene .olympus{position:absolute;left:0;right:0;bottom:calc(var(--gh) - 10px);width:100%;height:min(46vh,440px);overflow:visible;transition:opacity var(--t4)}   /* JS picks meet/slice so the summit always fits */
-body:not(.play) #scene .olympus{opacity:.3;bottom:0}
-body:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opacity:0;pointer-events:none}
+/* off Olympus the scene is calm (4.70.0): the mountain dimmed and the temple gone (the gods' home belongs to the playground).
+   Watch (body:not(.side)) keeps the land, dimmed: the mountain stands on the ground and Zeus's flung bolts still hit trees.
+   Today, Learn, Phone and plugin pages are a bare horizon: the mountain sinks to the bottom, ground and trees are hidden. */
+body:not(.play) #scene .olympus{opacity:.3}
+body:not(.play) #scene :is(.temple,.templeglow){display:none}
+body:not(.side) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opacity:.6}
+body.side:not(.play) #scene .olympus{bottom:0}
+body.side:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opacity:0;pointer-events:none}
 #scene .skyflash{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse 55% 45% at var(--sx,50%) var(--sy,40%),#dbe8ff66 0%,#cfe0ff26 45%,transparent 75%)}
 #scene .clouds{opacity:0;transition:opacity var(--t4)}#scene:is([data-sky=cloudy],[data-sky=rain],[data-sky=storm],[data-sky=snow],[data-sky=fog]) .clouds{opacity:1}
 #scene[data-sky=cloudy] .clouds{opacity:.75}#scene .clouds g{animation:drift 60s ease-in-out infinite alternate}#scene .clouds g:nth-child(2){animation-duration:80s;animation-direction:alternate-reverse}
@@ -96,7 +104,7 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
 @media (max-width:767.98px){header{grid-template-columns:1fr auto;grid-template-areas:"argus argus" "title tools";padding:var(--s2) var(--s3) 0}
  .argus{grid-area:argus;width:min(128px,36vw)}.title{grid-area:title}.tools{grid-area:tools;gap:var(--s2)}
  .side header{grid-template-areas:"hero hero" "title argus"}.side .argus{width:64px}.hero{width:min(140px,40vw)}.realm small{display:none}
- .tool,#medusa,#bolt,#poseidon{width:64px;height:64px}.tip{display:none}.tools{gap:var(--s4);padding-bottom:36px}.tools .tool:last-child .hint{left:auto;right:0;transform:none}   /* the tools keep their words on a phone; the last one's words end at its edge, not past the screen */main,nav.chips{padding-left:var(--s3);padding-right:var(--s3)}.grid{grid-template-columns:1fr}.ph .counts{display:none}}
+ .tool,#medusa,#bolt,#poseidon{width:64px;height:64px}.tip{display:none}.tools{gap:var(--s4);padding-bottom:36px;padding-right:var(--s4)}   /* the tools keep their words on a phone, each centred under its tool; the room on the right keeps the last one's words on the screen without pushing them into its neighbour's (4.70.0) */main,nav.chips{padding-left:var(--s3);padding-right:var(--s3)}.grid{grid-template-columns:1fr}.ph .counts{display:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:1ms!important}}   /* ::before too: Argus's red pulse */
 /* ultrawide (2:1 or wider, 1800px+): the sections bar becomes a rail down the left edge, giving the short screen its top band back
    (docs/ui-plan.md §14) */

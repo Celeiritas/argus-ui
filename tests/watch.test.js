@@ -71,6 +71,10 @@ run(async b => {
     check(await ph.locator('#boltHome .hint').isVisible() && await ph.locator('#medusaHome .hint').isVisible(), `phone ${w}: the two round tools have their words`);
     const hr = await ph.locator('#medusaHome .hint').evaluate(e => Math.round(e.getBoundingClientRect().right));
     check(hr <= w, `phone ${w}: the tools' words end inside the screen (${hr} px)`);
+    // the two labels sit apart, each centred under its own tool (4.70.0: the framed labels had grown into each other)
+    const tl = await ph.evaluate(() => ['#boltHome', '#medusaHome'].map(id => { const t = document.querySelector(id).getBoundingClientRect(), h = document.querySelector(id + ' .hint').getBoundingClientRect();
+      return {l: h.left, r: h.right, off: Math.abs((h.left + h.right) / 2 - (t.left + t.right) / 2)}; }));
+    check(tl[1].l - tl[0].r >= 4 && tl.every(x => x.off <= 2), `phone ${w}: the tools' words don't touch and sit under their tools (gap ${Math.round(tl[1].l - tl[0].r)} px, off centre ${tl.map(x => Math.round(x.off)).join('/')} px)`);
     const psm = await small(ph);
     check(psm.length === 0, `phone ${w}: every control is at least 44 by 44 px ` + JSON.stringify(psm));
     if (w === 412) await shot(ph, 'watch-phone');

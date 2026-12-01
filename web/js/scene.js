@@ -38,24 +38,27 @@ const scene = (() => {
   const bokehItems = Array.from({length: 13}, (_, i) => ({
     x: .08 + lrng() * .84, y: .08 + lrng() * .78, r: 68 + lrng() * 140,
     ax: .03 + lrng() * .06, ay: .025 + lrng() * .05, p0: lrng() * 6.283, p1: lrng() * 6.283,
-    ci: i % 4, a: .14 + lrng() * .16
+    ci: i % 4, a: (.14 + lrng() * .16) / 2   // half as strong as the laptop's first cut: soft glows, not smudges (4.70.0 review)
   }));
   const moteItems = Array.from({length: 18}, () => ({
     x: lrng(), y: lrng() * .88, r: 1.1 + lrng() * 1.7,
     ax: .018 + lrng() * .035, ay: .02 + lrng() * .04, p0: lrng() * 6.283, p1: lrng() * 6.283, a: .16 + lrng() * .26
   }));
+  // the light's colours per mood; the sky under it comes from the CSS (lumSky)
   const LTHEMES = {
-    night: {c0: '#040a10', c1: '#091620', shaft: 'rgba(19,78,74,0.34)', core: 'rgba(52,211,153,0.20)', deg: 26, bokeh: [[20, 83, 74], [15, 118, 110], [56, 189, 248], [212, 180, 117]], mote: 'rgba(167,243,208,'},
-    wet:   {c0: '#050b12', c1: '#0a1824', shaft: 'rgba(30,64,96,0.36)', core: 'rgba(94,234,212,0.18)', deg: 21, bokeh: [[30, 58, 95], [21, 94, 117], [45, 212, 191], [147, 197, 253]], mote: 'rgba(186,230,253,'},
-    frost: {c0: '#060d14', c1: '#0d1d29', shaft: 'rgba(56,92,118,0.30)', core: 'rgba(186,230,253,0.18)', deg: 28, bokeh: [[30, 58, 76], [51, 92, 117], [125, 211, 252], [226, 232, 240]], mote: 'rgba(226,232,240,'},
-    day:   {c0: '#050d14', c1: '#0b1e28', shaft: 'rgba(21,94,84,0.34)', core: 'rgba(242,196,109,0.18)', deg: 31, bokeh: [[17, 94, 89], [13, 148, 136], [56, 189, 248], [243, 206, 122]], mote: 'rgba(204,251,241,'}
+    night: {shaft: 'rgba(19,78,74,0.34)', core: 'rgba(52,211,153,0.20)', deg: 26, bokeh: [[20, 83, 74], [15, 118, 110], [56, 189, 248], [212, 180, 117]], mote: 'rgba(167,243,208,'},
+    wet:   {shaft: 'rgba(30,64,96,0.36)', core: 'rgba(94,234,212,0.18)', deg: 21, bokeh: [[30, 58, 95], [21, 94, 117], [45, 212, 191], [147, 197, 253]], mote: 'rgba(186,230,253,'},
+    frost: {shaft: 'rgba(56,92,118,0.30)', core: 'rgba(186,230,253,0.18)', deg: 28, bokeh: [[30, 58, 76], [51, 92, 117], [125, 211, 252], [226, 232, 240]], mote: 'rgba(226,232,240,'},
+    day:   {shaft: 'rgba(64,128,168,0.30)', core: 'rgba(246,212,140,0.20)', deg: 31, bokeh: [[64, 128, 168], [13, 148, 136], [125, 211, 252], [243, 206, 122]], mote: 'rgba(236,248,255,'}
   };
+  let lumSky = null;   // [--sky1, --sky2] of the sky Lumina paints over; apply() clears it when the weather changes
   function bokehSprite(rgb) {
     const k = rgb.join(','); if (bCache.has(k)) return bCache.get(k);
     const s = document.createElement('canvas'); s.width = s.height = 192;
     const sc = s.getContext('2d'), g = sc.createRadialGradient(96, 96, 0, 96, 96, 94);
-    g.addColorStop(0, `rgba(${k},0.42)`); g.addColorStop(.58, `rgba(${k},0.22)`);
-    g.addColorStop(.85, `rgba(${k},0.06)`); g.addColorStop(1, `rgba(${k},0)`);
+    // a smooth, roughly Gaussian falloff: no visible edge or ring
+    g.addColorStop(0, `rgba(${k},0.42)`); g.addColorStop(.3, `rgba(${k},0.30)`); g.addColorStop(.55, `rgba(${k},0.14)`);
+    g.addColorStop(.78, `rgba(${k},0.04)`); g.addColorStop(1, `rgba(${k},0)`);
     sc.fillStyle = g; sc.beginPath(); sc.arc(96, 96, 94, 0, 6.2832); sc.fill();
     bCache.set(k, s); return s;
   }
@@ -69,8 +72,11 @@ const scene = (() => {
     const th = luminaTheme(), w = innerWidth, h = innerHeight, ang = (tSec % 24) / 24 * Math.PI * 2;
     const bw = 240, bh = Math.max(135, Math.round(bw * h / w));
     if (lBuf.width !== bw || lBuf.height !== bh) { lBuf.width = bw; lBuf.height = bh; }
+    // the base is the CSS sky (--sky1 at the top, --sky2 from 72 % down: scene.css), so day and night, and each weather,
+    // look the same with and without Lumina; read once per apply()
+    if (!lumSky) { const cs = getComputedStyle(SC); lumSky = [cs.getPropertyValue('--sky1').trim() || '#050d14', cs.getPropertyValue('--sky2').trim() || '#0d2230']; }
     const dg = lgx.createLinearGradient(0, 0, 0, bh);
-    dg.addColorStop(0, th.c0); dg.addColorStop(1, th.c1);
+    dg.addColorStop(0, lumSky[0]); dg.addColorStop(.72, lumSky[1]); dg.addColorStop(1, lumSky[1]);
     lgx.globalCompositeOperation = 'source-over'; lgx.globalAlpha = 1;
     lgx.fillStyle = dg; lgx.fillRect(0, 0, bw, bh);
     const md = Math.max(bw, bh), rad = th.deg * Math.PI / 180;
@@ -160,7 +166,7 @@ const scene = (() => {
     SC.style.setProperty('--tufts', tuft(snowy ? '#9aa7b3' : '#24442f'));
     const glow = {clear: '#FFE27A', cloudy: '#E6D9A8', rain: '#9fc3ff', storm: '#cfe0ff', snow: '#ffffff', fog: '#d8dde2'}[W.sky];
     $$('.glow', SC).forEach(g => g.setAttribute('stop-color', glow));
-    plant(); fit(); size(); seed(); cancelAnimationFrame(raf); raf = 0; lastLum = -99;
+    plant(); fit(); size(); seed(); cancelAnimationFrame(raf); raf = 0; lastLum = -99; lumSky = null;
     // Lumina holds one still frame off Olympus (battery, e-ink, a calm page); it moves on the Olympus playground and while
     // rain, snow or a storm moves. Reduced motion: always one still frame of Lumina + weather.
     if (RM.matches || !(onOlympus || parts.length || W.sky === 'storm')) draw(0);

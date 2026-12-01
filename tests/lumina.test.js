@@ -8,15 +8,26 @@ run(async b => {
   const lit = p => p.evaluate(() => { const c = document.getElementById('lumina'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let n = 0; for (let i = 3; i < d.length; i += 4 * 97) if (d[i]) n++; return n; });
   const moving = async p => { const a = await frame(p); await p.waitForTimeout(700); return a !== await frame(p); };
+  // how light Lumina's picture is on average (0-255 luma): its sky is the CSS sky, day or night
+  const shade = p => p.evaluate(() => { const c = document.getElementById('lumina'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let s = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 101) { s += .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]; n++; } return s / n; });
 
   // ---- calm pages: one still frame (battery, e-ink, a page that does not pull the eye)
   const p = await page(b);
+  // the land under the light: ground, trees, the mountain's foot and the temple on its summit
+  const land = p => p.evaluate(() => { const o = s => getComputedStyle(document.querySelector('#scene ' + s));
+    return {ground: +o('.ground').opacity, trees: +o('.trees').opacity, mount: +o('.olympus').opacity, foot: o('.olympus').bottom, temple: o('.temple').display, glow: o('.templeglow').display}; });
+  let nightShade = 0;
   for (const [where, name] of [['home', 'Home'], ['argus', 'Watch'], ['mentor', 'Learn']]) {
     await p.goto(BASE + where + '?sky=clear&night=1'); await p.waitForTimeout(1200);
     check(await lit(p) > 0, `${name}: Lumina has drawn its light`);
     check(!await moving(p), `${name} on a clear night: Lumina holds one still frame`);
+    if (where === 'home') { nightShade = await shade(p); await shot(p, 'lumina-home-clear-night'); }
+    const l = await land(p);
+    check(l.temple === 'none' && l.glow === 'none' && l.mount > 0 && l.mount < 1, `${name}: the mountain is dimmed and its temple is not shown off Olympus ` + JSON.stringify(l));
+    if (where === 'argus') check(l.ground > 0 && l.ground < 1 && l.trees > 0 && l.trees < 1 && l.foot !== '0px', `Watch keeps the land, dimmed: ground and trees shown, the mountain standing on the ground ` + JSON.stringify(l));
+    else check(l.ground === 0 && l.trees === 0 && l.foot === '0px', `${name}: a bare horizon, ground and trees hidden and the mountain at the bottom ` + JSON.stringify(l));
   }
-  await shot(p, 'lumina-home-clear-night');
   await p.goto(BASE + 'home?sky=cloudy&night=0'); await p.waitForTimeout(1200);
   check(!await moving(p), 'Home on a cloudy day: still too (nothing falls)');
 
@@ -25,6 +36,10 @@ run(async b => {
   check(await moving(p), 'Home in the rain: Lumina moves with the rain');
   await p.goto(BASE + 'olympus?sky=clear&night=0'); await p.waitForTimeout(1200);
   check(await moving(p), 'Olympus on a clear day: Lumina moves (the playground)');
+  const ol = await land(p);
+  check(ol.temple !== 'none' && ol.glow !== 'none' && ol.ground === 1 && ol.mount === 1, 'Olympus: the whole land and the temple on the summit ' + JSON.stringify(ol));
+  const dayShade = await shade(p);
+  check(dayShade > nightShade + 20, `a clear day is clearly lighter than a clear night (Lumina's average ${Math.round(dayShade)} against ${Math.round(nightShade)})`);
   await shot(p, 'lumina-olympus-clear-day');
   check(p.errors.length === 0, 'no page errors ' + p.errors.join(' | '));
 

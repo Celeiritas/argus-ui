@@ -6,7 +6,7 @@
    Latin Extended; licence (SIL OFL 1.1) next to it in static/fonts/OFL.txt; made by scripts/make-font.py. The hashed name
    lets the server keep it a year; a new file gets a new name here and in index.html's preload. */
 @font-face{font-family:Nunito;src:url(../fonts/nunito.79fbd6fa.woff2) format("woff2");font-weight:400 600;font-style:normal;font-display:swap}
-:root{--night:#081118;--slate:#162a38;--card:#0f1e29;--line:#233f52;--snow:#F4F9FC;--powder:#B4CCDC;--frost:#92AEBF;
+:root{--night:#081118;--slate:#162a38;--card:#0f1e29;--line:#233f52;--edge:#6a8ea4;--snow:#F4F9FC;--powder:#B4CCDC;--frost:#92AEBF;   /* --line divides; --edge outlines a control that sits on the sky (3:1 on a day sky, a night sky and a card) */
  --teal:#2BB5A0;--ok:#6EE7B7;--bad:#F48FA2;--run:#F3CE7A;--stone:#8FC4A4;--bolt:#FFE27A;--danger:#F87171;
  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;
  --fs-body:16px;--fs-sec:14px;--fs-meta:12px;--fs-h2:18px;--fs-h1:24px;

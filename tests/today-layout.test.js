@@ -37,7 +37,7 @@ async function today(b, w, h, own = false, need = false) {
 const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 const anyGap = s => new RegExp(s.split('').map(c => /\s/.test(c) ? '\\s*' : c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*').join(''));
-const THEME = {bg: 'rgb(13, 32, 41)', name: 'rgb(94, 234, 212)', words: 'rgb(210, 231, 240)', border: 'rgb(36, 75, 92)'};
+const THEME = {bg: 'rgb(58, 42, 94)', name: 'rgb(123, 216, 143)', words: 'rgb(203, 184, 255)', border: 'rgb(91, 74, 133)'};   // the Leafy Realm server's own purple and green (kept in 4.70.0)
 // the calm band: "Nothing needs you" and the server's line in one panel, in the band's colours
 const calmBand = p => p.evaluate(() => { const c = document.querySelector('.home > .needs.calm'), n = c && c.querySelector('.now'), nm = n && n.querySelector('.nowname');
   if (!c || !n || !nm) return null; const s = getComputedStyle(c);
