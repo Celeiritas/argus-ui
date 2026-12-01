@@ -24,9 +24,20 @@ const pill = p => p.evaluate(() => {
 const lit = async (p, id, ms = 12000) => p.waitForFunction(id => {
   const on = document.querySelector('#modePill .mode-seg.on'); return on && on.dataset.mode === id && !document.getElementById('modeNote').textContent;
 }, id, {timeout: ms}).then(() => true, () => false);
+// Press and hold the middle of `loc`. Right after a load the page can still move under the pointer (the weather's greeting,
+// Today's tiles), so it waits until the button stands still for two looks 100 ms apart (up to 2 s). Returns whether the
+// press started a hold (holdConfirm's .holding), for the checks to say so: run 46656314990 got no toast at all.
 async function holdPointer(p, loc, ms = 3400) {
-  const bb = await loc.boundingBox(); await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
-  await p.mouse.down(); await p.waitForTimeout(ms); await p.mouse.up();
+  let bb = await loc.boundingBox();
+  for (let i = 0; i < 20; i++) {
+    await p.waitForTimeout(100); const nb = await loc.boundingBox();
+    if (nb && bb && ['x', 'y', 'width', 'height'].every(k => nb[k] === bb[k])) break;
+    bb = nb;
+  }
+  await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down();
+  const held = await loc.evaluate(b => b.classList.contains('holding')).catch(() => false);
+  await p.waitForTimeout(ms); await p.mouse.up();
+  return held;
 }
 const newStarts = async (before, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (started().length > before) break; await new Promise(r => setTimeout(r, 100)); } return started().slice(before); };
 
@@ -63,18 +74,18 @@ run(async b => {
   // ---- a refusal: its words in the toast, nothing started ----
   let before = started().length;
   await p.route('**/api/mode', r => r.fulfill({status: 409, json: {ok: false, msg: 'Box is already switching to Game mode.'}}));
-  await holdPointer(p, p.locator('#modePill button[data-mode-to=game]'));
+  const held = await holdPointer(p, p.locator('#modePill button[data-mode-to=game]'));
   // wait for the refusal's toast itself: a fixed 300 ms lost the race on a slow CI runner (run 45572287870, empty toast)
   await p.waitForFunction(() => document.querySelector('#toastText')?.textContent, null, {timeout: 6000}).catch(() => {});
-  check(await p.locator('#toastText').textContent() === 'Box is already switching to Game mode.', `a refusal says why in the toast: "${await p.locator('#toastText').textContent()}"`);
+  check(await p.locator('#toastText').textContent() === 'Box is already switching to Game mode.', `a refusal says why in the toast: "${await p.locator('#toastText').textContent()}"${held ? '' : ' (the press did not start a hold)'}`);
   check(started().length === before && (await pill(p)).segs[0].on, 'and nothing changes');
   await p.unroute('**/api/mode');
 
   // ---- hold Game: the fake systemctl starts the switch unit, the pill says it is switching ----
   before = started().length;
-  await holdPointer(p, p.locator('#modePill button[data-mode-to=game]'));
+  const held2 = await holdPointer(p, p.locator('#modePill button[data-mode-to=game]'));
   const st = await newStarts(before);
-  check(st.length === 1 && st[0] === 'start --no-block fake-to-game.service', `holding Game starts its switch unit, without waiting (${JSON.stringify(st)})`);
+  check(st.length === 1 && st[0] === 'start --no-block fake-to-game.service', `holding Game starts its switch unit, without waiting (${JSON.stringify(st)}${held2 ? '' : ', the press did not start a hold'})`);
   await p.waitForFunction(() => /Switching to Game…/.test(document.getElementById('modeNote').textContent), null, {timeout: 4000}).catch(() => {});
   s = await pill(p);
   check(s.note === 'Switching to Game…' && s.segs.every(x => x.tag === 'SPAN' || x.disabled) && await p.locator('#modePill button:not([disabled])').count() === 0,

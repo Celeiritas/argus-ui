@@ -138,6 +138,15 @@ const scene = (() => {
     x: lrng(), y: lrng() * .88, r: 1.1 + lrng() * 1.7,
     ax: .018 + lrng() * .035, ay: .02 + lrng() * .04, p0: lrng() * 6.283, p1: lrng() * 6.283, a: .16 + lrng() * .26
   }));
+  // the light's motion (4.71.0, Dax: livelier, on every page, battery-aware). Each beam, glow and mote keeps its own slow
+  // period, so the picture never visibly repeats. Beams sway and breathe (at their peak no brighter than the laptop's first
+  // cut), glows wander further, motes rise. A beam: x where it stands (share of the width), w its half width (share of the
+  // longer side), sway how far it swings, per seconds per swing, k its strength. Where they stand stays at least .12 of the
+  // width apart (.49-.75, .15-.37, .87-.95), and all three lean by one shared angle (drawLumina), so their centres keep that
+  // gap at every height: two bright cores never stack up behind the header's words
+  const BEAMS = [{x: .62, w: .28, sway: .13, per: 23, ph: 0, k: 1}, {x: .26, w: .19, sway: .11, per: 31, ph: 1.8, k: 1}, {x: .91, w: .11, sway: .04, per: 17, ph: 3.9, k: .6}];
+  for (const q of bokehItems) { q.ax *= 1.8; q.ay *= 1.8; q.per = 26 + q.p0 / 6.283 * 22; }   // 26-48 s per wander
+  for (const m of moteItems) { m.rise = .006 + m.p1 / 6.283 * .012; m.per = 9 + m.p0 / 6.283 * 8; }   // 55-170 s to climb the screen
   // the light's colours per mood; the sky under it comes from the CSS (lumSky)
   const LTHEMES = {
     night: {shaft: 'rgba(19,78,74,0.34)', core: 'rgba(52,211,153,0.20)', deg: 26, bokeh: [[20, 83, 74], [15, 118, 110], [56, 189, 248], [212, 180, 117]], mote: 'rgba(167,243,208,'},
@@ -164,7 +173,7 @@ const scene = (() => {
   }
   function drawLumina(tSec) {
     if (!lx || !lgx || !innerWidth || !innerHeight) return;
-    const th = luminaTheme(), w = innerWidth, h = innerHeight, ang = (tSec % 24) / 24 * Math.PI * 2;
+    const th = luminaTheme(), w = innerWidth, h = innerHeight;
     const bw = 240, bh = Math.max(135, Math.round(bw * h / w));
     if (lBuf.width !== bw || lBuf.height !== bh) { lBuf.width = bw; lBuf.height = bh; }
     // the base is the CSS sky (--sky1 at the top, --sky2 from 72 % down: scene.css), so day and night, and each weather,
@@ -174,20 +183,23 @@ const scene = (() => {
     dg.addColorStop(0, lumSky[0]); dg.addColorStop(.72, lumSky[1]); dg.addColorStop(1, lumSky[1]);
     lgx.globalCompositeOperation = 'source-over'; lgx.globalAlpha = 1;
     lgx.fillStyle = dg; lgx.fillRect(0, 0, bw, bh);
-    const md = Math.max(bw, bh), rad = th.deg * Math.PI / 180;
-    for (let b = 0; b < 2; b++) {
+    // one lean for every beam, rocking slowly: beams that each leaned their own way met near the top (4.71.0 review)
+    const md = Math.max(bw, bh), tilt = th.deg * Math.PI / 180 + Math.sin(6.2832 * tSec / 37) * .07;
+    BEAMS.forEach(b => {
+      const a = 6.2832 * tSec / b.per + b.ph;
       lgx.save(); lgx.globalCompositeOperation = 'screen';
-      const sway = Math.sin(ang + b * 1.8) * .09;
-      lgx.translate(bw * (b === 0 ? .56 + sway : .26 - sway), bh * .46);
-      lgx.rotate(rad + Math.sin(ang + b) * .035);
-      const hw = md * (b === 0 ? .28 : .19), hh = md * .98;
+      lgx.translate(bw * (b.x + Math.sin(a) * b.sway), bh * .46);
+      lgx.rotate(tilt);
+      // width a share of the screen's width, length from its longer side: on a phone held upright, shafts as wide as the
+      // screen is tall washed over the line under the title (4.71.0 CI: 4.34:1 on a clear day at 375 px)
+      const hw = bw * b.w, hh = md * .98;
       const tg = lgx.createLinearGradient(-hw, 0, hw, 0);
       tg.addColorStop(0, 'rgba(0,0,0,0)'); tg.addColorStop(.28, th.shaft);
       tg.addColorStop(.5, th.core); tg.addColorStop(.72, th.shaft); tg.addColorStop(1, 'rgba(0,0,0,0)');
-      lgx.globalAlpha = .72 + .18 * Math.sin(ang + b * 2.1);
+      lgx.globalAlpha = b.k * (.62 + .28 * Math.sin(a * 1.3 + b.ph * 2));   // breathes between .34 and .9
       lgx.fillStyle = tg; lgx.fillRect(-hw, -hh, hw * 2, hh * 2);
       lgx.restore();
-    }
+    });
     lx.save();
     lx.globalCompositeOperation = 'source-over'; lx.globalAlpha = 1;
     lx.imageSmoothingEnabled = true;
@@ -195,26 +207,29 @@ const scene = (() => {
     const sf = Math.max(.55, Math.min(1.25, Math.min(w, h) / 900));
     lx.globalCompositeOperation = 'screen';
     for (const q of bokehItems) {
-      const sp = bokehSprite(th.bokeh[q.ci]);
-      const px = (q.x + Math.cos(ang + q.p0) * q.ax) * w, py = (q.y + Math.sin(ang + q.p1) * q.ay) * h;
-      const rr = q.r * sf * (.92 + .08 * Math.sin(ang * 2 + q.p0));
-      lx.globalAlpha = q.a * (.82 + .18 * Math.cos(ang + q.p1));
+      const sp = bokehSprite(th.bokeh[q.ci]), a = 6.2832 * tSec / q.per;
+      const px = (q.x + Math.cos(a + q.p0) * q.ax) * w, py = (q.y + Math.sin(a * .8 + q.p1) * q.ay) * h;
+      const rr = q.r * sf * (.88 + .12 * Math.sin(a * 1.7 + q.p0));
+      lx.globalAlpha = q.a * (.6 + .4 * Math.cos(a * 1.3 + q.p1));   // swells and fades; at its peak as strong as before
       lx.drawImage(sp, px - rr, py - rr, rr * 2, rr * 2);
     }
     for (const m of moteItems.slice(0, th.motes ?? moteItems.length)) {   // how many motes this mood shows
-      const px = (m.x + Math.sin(ang + m.p0) * m.ax) * w, py = (m.y + Math.cos(ang + m.p1) * m.ay) * h;
-      const al = (m.a * (.6 + .4 * Math.sin(ang * 2 + m.p0))).toFixed(3);
-      lx.globalAlpha = 1; lx.fillStyle = th.mote + al + ')';
+      const a = 6.2832 * tSec / m.per, fr = ((m.y - tSec * m.rise) % 1 + 1) % 1;   // fr: how far down the screen; it rises and wraps
+      const env = ss(Math.min(1, fr / .1)) * ss(Math.min(1, (1 - fr) / .1));   // fades in at the bottom, out at the top
+      const px = (m.x + Math.sin(a + m.p0) * m.ax) * w, py = (.02 + .9 * fr) * h;
+      const al = m.a * env * (.55 + .45 * Math.sin(a * 2.3 + m.p0));
+      if (al < .005) continue;
+      lx.globalAlpha = 1; lx.fillStyle = th.mote + al.toFixed(3) + ')';
       lx.beginPath(); lx.arc(px, py, m.r * sf, 0, 6.2832); lx.fill();
     }
     lx.restore();
   }
   // ---- weather canvas: rain streaks / snowflakes; storms flash behind Olympus
-  const cv = $('#wx'), cx = cv.getContext('2d'); let parts = [], raf = 0, last = 0, lastLum = -99, flashT = 0;
+  const cv = $('#wx'), cx = cv.getContext('2d'); let parts = [], raf = 0, tick = 0, last = 0, lastLum = -99, flashT = 0;
   // ---- daytime leaves on the weather canvas (in place of motes): the season's own leaves drift down-wind on a 24 s loop,
   // each swaying and turning as it goes, a little bigger and stronger the nearer it is. Spring: cherry petals; summer: a few
   // green leaves; fall: maple, oak and plain leaves in reds and golds; winter: none. Only on Olympus and Watch (Watch: the
-  // lower half only and at 60 %, like its land), only by day; a still frame wherever Lumina holds one.
+  // lower half only and at 60 %, like its land), only by day; still with reduced motion, like Lumina.
   const LEAF = {   // drawn in an 80×84 box around 0,0
     petal: 'M0 36 C-18 26 -30 0 -16 -30 Q-8 -36 0 -26 Q8 -36 16 -30 C30 0 18 26 0 36Z',
     ovate: 'M0 -40 C22 -24 22 18 0 40 C-22 18 -22 -24 0 -40Z',
@@ -265,7 +280,8 @@ const scene = (() => {
   function size() {
     const d = Math.min(2, devicePixelRatio || 1);
     cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0);
-    if (lv && lx) { const ld = Math.min(1.5, devicePixelRatio || 1); lv.width = innerWidth * ld; lv.height = innerHeight * ld; lx.setTransform(ld, 0, 0, ld, 0, 0); }
+    // Lumina at one canvas pixel per CSS pixel: soft light gains nothing from more, and a phone draws a quarter as many
+    if (lv && lx) { const ld = Math.min(1, devicePixelRatio || 1); lv.width = innerWidth * ld; lv.height = innerHeight * ld; lx.setTransform(ld, 0, 0, ld, 0, 0); }
   }
   function seed() {
     const area = innerWidth * innerHeight, wet = W.sky === 'rain' || W.sky === 'storm', heavy = W.sky === 'storm' || W.precip > 2;
@@ -273,7 +289,7 @@ const scene = (() => {
     parts = Array.from({length: Math.min(900, n | 0)}, () => ({x: Math.random() * innerWidth, y: Math.random() * innerHeight, z: .4 + Math.random() * .6, p: Math.random() * 6.28}));
   }
   function draw(dt, tSec = 8.4) {
-    const lum = tSec - lastLum >= .03 || dt === 0;   // Lumina and the leaves: about 30 frames a second at most
+    const lum = tSec - lastLum >= .035 || dt === 0;   // Lumina and the leaves: about 20 frames a second (loop() paces them)
     if (lum) { lastLum = tSec; drawLumina(tSec); }
     if (!parts.length) { if (lum) { cx.clearRect(0, 0, innerWidth, innerHeight); drawLeaves(tSec); } return; }
     cx.clearRect(0, 0, innerWidth, innerHeight);
@@ -287,12 +303,33 @@ const scene = (() => {
     }
     if (!snow) cx.stroke(); cx.globalAlpha = 1;
   }
+  // Rain and snow need every frame; Lumina alone sleeps 40 ms between frames (about 20 a second) instead of waking the
+  // page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again. In the Library's
+  // e-ink mode (html.eink, plugins/memory) the scene is hidden: nothing is drawn, and the loop only looks once a second
+  // whether it is back.
   function loop(t) {
+    raf = 0;
+    if (still()) return motion();         // reduced motion or a slow screen came on, and no change event said so
     const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
-    if (!document.hidden) draw(dt, t / 1000);
-    if (W.sky === 'storm' && t > flashT) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
-    raf = requestAnimationFrame(loop);
+    const off = document.documentElement.classList.contains('eink');
+    if (!document.hidden && !off) draw(dt, t / 1000);
+    if (W.sky === 'storm' && t > flashT && !off) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
+    if (parts.length && !off) raf = requestAnimationFrame(loop);
+    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, off ? 1000 : 40);
   }
+  // Reduced motion, or a screen that says it updates slowly (e-ink): one still frame of Lumina + weather. Either can change
+  // while the page is open (a system setting, a tablet's display mode). The scene follows at once when the browser sends a
+  // change event, and within a second when it doesn't (CI's Chromium sent none for Playwright's emulateMedia, run
+  // 46663346014): the loop looks before each frame, and the still frame looks again once a second, drawing nothing.
+  const SLOW = matchMedia('(update: slow)'), still = () => RM.matches || SLOW.matches;
+  function motion() {
+    stop(); lastLum = -99;
+    if (still()) { draw(0); tick = setTimeout(stillCheck, 1000); }
+    else raf = requestAnimationFrame(loop);
+  }
+  function stillCheck() { tick = 0; if (still()) tick = setTimeout(stillCheck, 1000); else motion(); }
+  RM.addEventListener('change', motion); SLOW.addEventListener('change', motion);
+  function stop() { cancelAnimationFrame(raf); clearTimeout(tick); raf = tick = 0; }
   // the massif keeps its full height: 'meet' when the screen is wide (the ranges run on past the sides), 'slice' when narrow
   function fit() {
     const o = $('.olympus', SC), r = o.getBoundingClientRect();
@@ -313,11 +350,10 @@ const scene = (() => {
     SC.style.setProperty('--tufts', tuft(snowy ? '#9aa7b3' : '#24442f'));
     const glow = {clear: '#FFE27A', cloudy: '#E6D9A8', rain: '#9fc3ff', storm: '#cfe0ff', snow: '#ffffff', fog: '#d8dde2'}[W.sky];
     $$('.glow', SC).forEach(g => g.setAttribute('stop-color', glow));
-    plant(); fit(); size(); seed(); cancelAnimationFrame(raf); raf = 0; lastLum = -99; lumSky = null;
-    // Lumina holds one still frame off Olympus (battery, e-ink, a calm page); it moves on the Olympus playground and while
-    // rain, snow or a storm moves. Reduced motion: always one still frame of Lumina + weather.
-    if (RM.matches || !(onOlympus || parts.length || W.sky === 'storm')) draw(0);
-    else raf = requestAnimationFrame(loop);
+    plant(); fit(); size(); seed(); lumSky = null;
+    // Lumina moves on every page (4.71.0, Dax: livelier, battery-aware; it held a still frame off Olympus in 4.70.0, which
+    // read as static), except with reduced motion or on a slow screen (motion())
+    motion();
   }
   async function load() {
     try { const r = await (await fetch(url('api/sky'), {cache: 'no-store'})).json();
@@ -329,7 +365,7 @@ const scene = (() => {
     } catch (e) {}
     apply(); if ($('#liveNote')) labNote();
   }
-  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (!raf) draw(0); }, 200); });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (still()) draw(0); }, 200); });   // a moving scene draws its next frame anyway
   load(); setInterval(load, 20 * 60 * 1000);
   // ---- trees under the pointer (they sit behind the page, so hit-test them where nothing else covers them)
   const covered = (x, y) => { const el = document.elementFromPoint(x, y); return !!(el && el.closest('.card,.panel,.lab,.dock,button,a,input,textarea,label,.argus,.tools,.realms,.tabbar')); };
