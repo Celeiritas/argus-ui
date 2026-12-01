@@ -1,13 +1,20 @@
 // 4.70.0 Smoked Obsidian Glass: Lumina, the light behind the scene (web/js/scene.js drawLumina, docs/scene.md), and the
-// LeafyHaptics bridge (web/js/core.js `haptic`). Lumina holds one still frame on calm pages and moves on the Olympus
-// playground and while the weather moves; with reduced motion it is always still. The bridge calls window.LeafyHaptics
-// when the LeafyLauncher app provides it, and breaks nothing when it is missing (every other test) or when it throws.
+// LeafyHaptics bridge (web/js/core.js `haptic`). Since 4.71.0 Lumina moves on every page (Dax: livelier, battery-aware):
+// about 20 frames a second, nothing while the tab is hidden, one still frame with reduced motion, and the header's words
+// stay readable over the moving light. The bridge calls window.LeafyHaptics when the LeafyLauncher app provides it, and
+// breaks nothing when it is missing (every other test) or when it throws.
 const {BASE, check, page, center, shot, run} = require('./lib');
 run(async b => {
   const frame = p => p.evaluate(() => document.getElementById('lumina').toDataURL());
   const lit = p => p.evaluate(() => { const c = document.getElementById('lumina'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let n = 0; for (let i = 3; i < d.length; i += 4 * 97) if (d[i]) n++; return n; });
   const moving = async p => { const a = await frame(p); await p.waitForTimeout(700); return a !== await frame(p); };
+  // how much of the picture moves: the share (%) of sampled pixels (every 53rd) whose colour changes by 3 or more in 1.5 s
+  const stir = p => p.evaluate(async () => {
+    const c = document.getElementById('lumina'), g = c.getContext('2d'), snap = () => g.getImageData(0, 0, c.width, c.height).data;
+    const a = snap(); await new Promise(r => setTimeout(r, 1500)); const z = snap();
+    let n = 0, m = 0; for (let i = 0; i < a.length; i += 4 * 53) { m++; if (Math.max(Math.abs(a[i] - z[i]), Math.abs(a[i + 1] - z[i + 1]), Math.abs(a[i + 2] - z[i + 2])) >= 3) n++; }
+    return +(n / m * 100).toFixed(1); });
   // how light Lumina's picture is on average (0-255 luma): its sky is the CSS sky, day or night
   const shade = p => p.evaluate(() => { const c = document.getElementById('lumina'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let s = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 101) { s += .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]; n++; } return s / n; });
@@ -34,7 +41,7 @@ run(async b => {
     for (let i = 0; i < 3; i++) { const r = await behind(p); worst = worst ? worst.map((x, j) => r[j].ratio < x.ratio ? r[j] : x) : r; await p.waitForTimeout(500); }
     return worst; };
 
-  // ---- calm pages: one still frame (battery, e-ink, a page that does not pull the eye)
+  // ---- every page: the light moves (4.71.0, Dax: "rather static" when 4.70.0 held one still frame off Olympus)
   const p = await page(b);
   // the land under the light: ground, trees, the mountain's foot and the temple on its summit
   const land = p => p.evaluate(() => { const o = s => getComputedStyle(document.querySelector('#scene ' + s));
@@ -43,7 +50,8 @@ run(async b => {
   for (const [where, name] of [['home', 'Home'], ['argus', 'Watch'], ['mentor', 'Learn']]) {
     await p.goto(BASE + where + '?sky=clear&night=1'); await p.waitForTimeout(1200);
     check(await lit(p) > 0, `${name}: Lumina has drawn its light`);
-    check(!await moving(p), `${name} on a clear night: Lumina holds one still frame`);
+    const st = await stir(p);
+    check(st >= 2, `${name} on a clear night: Lumina moves (${st} % of its picture changes in 1.5 s)`);
     if (where === 'home') { nightShade = await shade(p); await shot(p, 'lumina-home-clear-night'); }
     const l = await land(p);
     check(l.temple === 'none' && l.glow === 'none' && l.mount > 0 && l.mount < 1, `${name}: the mountain is dimmed and its temple is not shown off Olympus ` + JSON.stringify(l));
@@ -51,15 +59,15 @@ run(async b => {
     else check(l.ground === 0 && l.trees === 0 && l.foot === '0px', `${name}: a bare horizon, ground and trees hidden and the mountain at the bottom ` + JSON.stringify(l));
   }
   await p.goto(BASE + 'home?sky=cloudy&night=0'); await p.waitForTimeout(1200);
-  check(!await moving(p), 'Home on a cloudy day: still too (nothing falls)');
+  const cl = await stir(p);
+  check(cl >= 2, `Home on a cloudy day: Lumina moves (${cl} % of its picture changes in 1.5 s)`);
   await p.goto(BASE + 'home?sky=clear&night=0'); await p.waitForTimeout(1200);
   const homeDay = await shade(p);
-
-  // ---- weather that moves, and the playground: Lumina moves with them
   await p.goto(BASE + 'home?sky=rain'); await p.waitForTimeout(1200);
-  check(await moving(p), 'Home in the rain: Lumina moves with the rain');
+  check(await moving(p), 'Home in the rain: Lumina moves');
   await p.goto(BASE + 'olympus?sky=clear&night=0'); await p.waitForTimeout(1200);
-  check(await moving(p), 'Olympus on a clear day: Lumina moves (the playground)');
+  const os = await stir(p);
+  check(os >= 2, `Olympus on a clear day: Lumina moves (${os} % of its picture changes in 1.5 s)`);
   const ol = await land(p);
   check(ol.temple !== 'none' && ol.glow !== 'none' && ol.ground === 1 && ol.mount === 1, 'Olympus: the whole land and the temple on the summit ' + JSON.stringify(ol));
   const dayShade = await shade(p);
@@ -117,7 +125,54 @@ run(async b => {
   const q = await page(b); await q.emulateMedia({reducedMotion: 'reduce'});
   await q.goto(BASE + 'olympus?sky=rain'); await q.waitForTimeout(1200);
   check(await lit(q) > 0 && !await moving(q), 'reduced motion: even on Olympus in the rain, Lumina is one still frame');
+  await q.goto(BASE + 'home?sky=clear&night=1'); await q.waitForTimeout(1200);
+  check(await lit(q) > 0 && !await moving(q), 'reduced motion: Home on a clear night, one still frame');
   check(q.errors.length === 0, 'no page errors ' + q.errors.join(' | '));
+
+  // ---- battery: Lumina draws about 20 times a second, not 60, and nothing while the tab is hidden. Counted as its big
+  // drawImage (the 240-px light buffer onto #lumina); document.hidden is faked, since a test page is never really hidden
+  const f = await page(b);
+  await f.addInitScript(() => {
+    window.lumDraws = 0; window.__hide = false;
+    const di = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (img, ...r) { if (this.canvas.id === 'lumina' && img.width === 240) lumDraws++; return di.call(this, img, ...r); };
+    Object.defineProperty(Document.prototype, 'hidden', {get: () => !!window.__hide, configurable: true});
+  });
+  const draws = async (ms, hide = false) => { await f.evaluate(h => { window.__hide = h; window.lumDraws = 0; }, hide); await f.waitForTimeout(ms); return f.evaluate(() => window.lumDraws); };
+  await f.goto(BASE + 'home?sky=clear&night=1'); await f.waitForTimeout(1200);
+  const calm = await draws(2000);
+  check(calm >= 10 && calm <= 56, `Home on a clear night: Lumina draws about 20 times a second (${calm} in 2 s; every frame would be 120)`);
+  const hid = await draws(1000, true), back = await draws(1000);
+  check(hid === 0 && back >= 5, `a hidden tab draws no light, and it comes back when shown (${hid} draws while hidden, ${back} in the next second)`);
+  await f.goto(BASE + 'home?sky=rain'); await f.waitForTimeout(1200);
+  const wet = await draws(2000);
+  check(wet >= 10 && wet <= 72, `Home in the rain: the rain falls every frame, the light still about 20 times a second (${wet} in 2 s)`);
+  check(f.errors.length === 0, 'no page errors ' + f.errors.join(' | '));
+
+  // ---- the header's words over the moving light: Home's title and the line under it against Lumina's pixels right behind
+  // them (behind(): no glass here), over about four minutes of the light's motion. The clock is paused and jumped ahead
+  // 4.9 s at a time, so each beam, glow and mote is caught at many points of its swing; the same sky and light lie behind
+  // Watch's and Learn's headers
+  const sweep = async (w, hgt, q) => {
+    const s = await page(b, w, hgt);
+    await s.clock.install({time: new Date('2026-04-20T12:00:00Z')});
+    await s.goto(BASE + 'home?' + q); await s.waitForTimeout(1200);
+    await s.clock.pauseAt(new Date('2026-04-20T12:01:00Z'));
+    let worst = null; const seen = new Set();
+    for (let i = 0; i < 48; i++) {
+      await s.clock.fastForward(4900); await s.clock.runFor(60);   // jump, then let one frame draw at the new time
+      const r = await behind(s); seen.add((await shade(s)).toFixed(2));
+      worst = worst ? worst.map((x, j) => r[j].ratio < x.ratio ? {...r[j], at: i} : x) : r.map(x => ({...x, at: i}));
+    }
+    check(s.errors.length === 0, 'no page errors in the sweep ' + s.errors.join(' | '));
+    await s.close(); return {worst, seen: seen.size};
+  };
+  for (const [w, hgt, q, name] of [[1440, 900, 'sky=clear&night=1', 'a clear night'], [1440, 900, 'sky=clear&night=0', 'a clear day'],
+    [1440, 900, 'sky=snow&night=0', 'a snowy day'], [375, 812, 'sky=clear&night=0', 'a clear day, phone 375'], [375, 812, 'sky=snow&night=1', 'a snowy night, phone 375']]) {
+    const {worst, seen} = await sweep(w, hgt, q);
+    check(seen >= 24, `Home on ${name}: the paused clock moved the light (${seen} different pictures in 48 steps)`);
+    check(worst.every(x => x.ratio >= 4.5), `Home on ${name}: the title and the line under it stay at least 4.5:1 while the light moves (worst of 48 moments) ` + JSON.stringify(worst));
+  }
 
   // ---- the LeafyHaptics bridge, with a stand-in for the launcher's window.LeafyHaptics
   const h = await page(b);

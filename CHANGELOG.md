@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.71.0 — 2026-12-01
+
+- Lumina moves on every page, and more than before: the light shafts sway further, each on its own slow swing, and brighten and dim; the soft glows wander and swell; the motes float slowly upward and fade at the edges. In 4.70.0 it held one still frame away from Olympus, which read as static.
+- Battery: Lumina is drawn about 20 times a second instead of 60 (the page sleeps between frames when no rain or snow is falling), nothing while the tab is hidden, and its canvas is drawn at the page's size rather than the screen's pixel ratio. With reduced motion it is still one still frame.
+- The shafts' centres stay apart, so the header's words keep their contrast while the light moves; a test sweeps four minutes of the motion and measures Home's title and the line under it against the light behind them (at least 4.5:1).
+
 ## 4.70.0 — 2026-11-30
 
 - Smoked Obsidian Glass: a darker blue-black palette with frosted-glass section bar, side rail and phone tab bar, and softer card edges. The Leafy Realm theme keeps its server's purple and green band on Today.
