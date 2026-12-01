@@ -9,7 +9,7 @@
 //     "Studio Test") right after Zeus and on the bar itself, with the opens-elsewhere mark; never a media player or a plain
 //     link;
 //   More, top to bottom: the sections the bar leaves out (each with its live line, and its count when it needs you), Media,
-//     Other pages, then Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Edit Today.
+//     Other pages, then Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Wallpaper, Edit Today.
 // The fixture: two players and two links (placeholders, written to the test HOME and removed after), Mnemosyne and Chiron
 // asking for him through routes; a failed task from tests/fixtures (Hermes) stays, so a broken thing leads.
 const {BASE, check, page, noOverflow, shot, run} = require('./lib');
@@ -110,7 +110,7 @@ run(async b => {
       check(JSON.stringify(await p.locator('#moreAway .srow b').allTextContents()) === '["Notes"]', `${w}: Other pages has the plain link, not the section`);
       check(await p.locator('#moreSetH').textContent() === 'Settings', `${w}: the heading says Settings`);
       const sets = await p.locator('#moreSet .srow').evaluateAll(es => es.filter(e => e.offsetWidth).map(e => (e.querySelector('b') || e).textContent.trim()));
-      const wantSets = phone ? ['Phone alerts', /^(Mute|Unmute) sounds$/, 'Edit Today'] : ['Phone alerts', 'Edit Today'];
+      const wantSets = phone ? ['Phone alerts', /^(Mute|Unmute) sounds$/, 'Wallpaper', 'Edit Today'] : ['Phone alerts', 'Wallpaper', 'Edit Today'];
       check(sets.length === wantSets.length && wantSets.every((x, i) => typeof x === 'string' ? sets[i] === x : x.test(sets[i])), `${w}: Settings holds ${sets.join(', ')}`);
       const secs = await p.locator('#moreList .srow').evaluateAll(es => es.map(e => ({id: e.dataset.id, word: e.querySelector('b')?.textContent, line: e.querySelector('small')?.textContent || '', dot: !!e.querySelector('.tabcount')})));
       if (phone) {

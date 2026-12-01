@@ -178,6 +178,32 @@ button.srow:hover,a.srow:hover{background:var(--slate)}
 /* a wider screen: the strip's More opens the same sheet as a small window in the middle; the strip keeps its own Mute */
 @media (min-width:600px){dialog.sheet{margin:auto;width:min(440px,calc(100vw - 2 * var(--s4)));max-height:80dvh;border-radius:12px;border-bottom:1px solid var(--line)}
  .setlist .setmute{display:none}}
+/* Settings > Wallpaper (4.72.0, wallpaper-panel.js): the backdrop stays clear, so the wallpaper changes live behind the
+   panel; a phone gets a low sheet (its top at 48 % of the screen or lower), a wider screen a panel down the right edge */
+dialog.wallsheet{max-height:52dvh;background:rgb(12 24 34 / .92)}
+dialog.wallsheet::backdrop{background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.wallsheet .sheet-in{min-height:100%}   /* a click below the last row stays inside the panel (the backdrop's click closes it) */
+.wpick{margin:0}
+.wrow{display:flex;align-items:center;gap:var(--s3);min-height:var(--hit);padding:var(--s1) var(--s2);border-radius:12px;color:var(--powder);cursor:pointer}
+.wrow:hover{background:var(--slate)}
+.wrow:has(:checked){background:var(--slate);box-shadow:inset 3px 0 0 var(--bolt)}
+.wrow:has(:focus-visible){outline:2px solid var(--powder);outline-offset:-2px}
+.wrow input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--bolt)}
+.wrow input:focus-visible{outline:none}   /* the row carries the ring */
+.wsw{flex:none;width:32px;height:32px;border-radius:8px;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .14)}
+.wtx{flex:1;min-width:0}
+.wtx b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sec);font-weight:600;line-height:1.3;color:var(--snow)}
+.wtx small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:var(--fs-meta);line-height:1.3}   /* the whole line is still read out */
+.wmine{display:flex;align-items:center;gap:var(--s2)}.wmine .wrow{flex:1;min-width:0}.wrm{flex:none}
+.wrange{display:grid;grid-template-columns:6.5em minmax(0,1fr) 3.5em;align-items:center;gap:var(--s2);min-height:var(--hit)}
+.wrange label{font-size:var(--fs-sec);font-weight:600;color:var(--snow)}
+.wrange input{width:100%;min-height:var(--hit);margin:0;accent-color:var(--bolt);cursor:pointer}
+.wrange output{font-size:var(--fs-sec);text-align:right;font-variant-numeric:tabular-nums;color:var(--powder)}
+.wbtns{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3)}
+.wnote{margin:var(--s2) 0 0;font-size:var(--fs-meta);color:var(--frost)}.wnote[hidden]{display:none}
+@media (min-width:600px){dialog.wallsheet{margin:0 0 0 auto;width:360px;max-width:calc(100vw - 2 * var(--s4));height:100dvh;max-height:none;border-radius:0;border-width:0 0 0 1px}}
+@media (min-width:600px) and (prefers-reduced-motion:no-preference){dialog.wallsheet[open]{animation:wallin var(--t3) ease-out}}
+@keyframes wallin{from{transform:translateX(24px);opacity:0}}
 /* Today on a phone (4.52.0): two short lines, the name with the Desktop/Game switch beside it and the greeting and date under
    them; Argus at 56 px beside both. Watch keeps its own header (the tools need their room). */
 @media (max-width:599.98px){

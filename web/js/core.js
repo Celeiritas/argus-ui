@@ -1,6 +1,6 @@
 // Argus UI - core: helpers, routing, sound, toasts, confirm dialog, rendering the task cards, Argus's eyes.
-// Load order matters (classic scripts share one global scope): core, fx, hold, wallpapers (data), wallpaper, scene,
-// powers, olympus, plugins, alerts, devices, home, today-edit, main.
+// Load order matters (classic scripts share one global scope): core, fx, hold, wallpapers (data), wallpaper,
+// wallpaper-panel, scene, powers, olympus, plugins, alerts, devices, home, today-edit, main.
 let S = INIT, busy = false;
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -424,7 +424,8 @@ const isPlace = e => (!e.kind || e.section) && e.id !== 'phone';
 //   its count;
 //   Media: the players (media.json; Mealie has its own section), another site each, so a plain link that sends no referrer;
 //   Other pages: the links (links.json) that are not sections, and sections still to come;
-//   Settings: Phone alerts, Mute sounds (a phone; the strip has its own) and Edit Today (the owner's).
+//   Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Wallpaper and Edit Today (the owner's;
+//   wallpaper-panel.js, today-edit.js).
 // Media and the links in the owner's order and under his names (Edit Today). The strip's More pill carries the sections'
 // count and, on a place inside the sheet, is the current one (like the phone's More).
 function drawMore(strip) {
@@ -441,8 +442,8 @@ function drawMore(strip) {
   put($('#moreAway'), away.map(row).join('')); $('#moreAwayH').hidden = $('#moreAway').hidden = !away.length;
   const ph = all.find(e => e.id === 'phone');
   put($('#morePhone'), ph ? srow({...ph, mark: ''}) : ''); $('#morePhone').hidden = !ph;
-  $('#moreEdit').hidden = !owner;
-  const sets = (ph ? 1 : 0) + (owner ? 1 : 0) + (strip ? 0 : 1);   // Mute sounds is in the sheet on a phone only
+  $('#moreWall').hidden = $('#moreEdit').hidden = !owner;
+  const sets = (ph ? 1 : 0) + (owner ? 2 : 0) + (strip ? 0 : 1);   // Mute sounds is in the sheet on a phone only
   $('#moreSetH').hidden = $('#moreSet').hidden = !sets;
   const b = $('#realmMore'), open = [...secs, ...(ph ? [ph] : [])].find(e => e.on), n = sumNeeds([...secs, ...(ph ? [ph] : [])]);
   b.hidden = !secs.length && !media.length && !away.length && !sets; b.classList.toggle('on', !!open);

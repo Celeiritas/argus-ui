@@ -147,4 +147,64 @@ run(async b => {
   check(calm >= 10 && calm <= 72, `a preset draws about 30 times a second (${calm} in 2 s; every frame would be 120)`);
   check(hid === 0 && back >= 5, `a hidden tab draws no wallpaper, and it comes back when shown (${hid} while hidden, ${back} in the next second)`);
   check(f.errors.length === 0, 'no page errors ' + f.errors.join(' | '));
+  await f.close();
+
+  // ---- Settings > Wallpaper (web/js/wallpaper-panel.js): reached from More by keyboard alone, the background changes live
+  // behind the panel's clear backdrop, and Esc gives the keyboard back to the More button
+  const w = await page(b);
+  const panel = async () => { await w.locator('[data-more]:visible').first().click(); await w.locator('#wallOpen').click(); await w.locator('#wallSheet[open]').waitFor({timeout: 3000}); await w.waitForTimeout(200); };
+  await w.goto(BASE + 'home?sky=clear&night=1'); await w.waitForTimeout(1000);
+  await w.locator('[data-more]:visible').first().focus(); await w.keyboard.press('Enter');
+  await w.locator('#moreSheet[open]').waitFor({timeout: 3000});
+  check(await w.locator('#moreSet #wallOpen').isVisible(), 'the owner has Wallpaper in More\'s Settings');
+  await w.locator('#wallOpen').focus(); await w.keyboard.press('Enter');
+  await w.locator('#wallSheet[open]').waitFor({timeout: 3000}); await w.waitForTimeout(300);
+  const opened = await w.evaluate(() => { const a = document.activeElement; return {more: document.getElementById('moreSheet').open, on: `${a.name}:${a.value}:${a.checked}`}; });
+  check(!opened.more && opened.on === 'wallpick:weather:true', 'Wallpaper closes More and opens its panel with the keyboard on the wallpaper showing (today\'s weather) ' + JSON.stringify(opened));
+  await w.keyboard.press('ArrowDown'); await w.waitForTimeout(300);
+  const live = await look(w);
+  check(live.id === 'open-canopy-shaft' && live.stars === 'none' && await lit(w) > 0 && await w.locator('#wallSheet[open]').count() === 1,
+    'an arrow key picks the next wallpaper (Open Canopy) and it is drawn at once behind the open panel ' + JSON.stringify(live));
+  const bd = await w.evaluate(() => { const s = getComputedStyle(document.getElementById('wallSheet'), '::backdrop'); return [s.backgroundColor, s.backdropFilter]; });
+  check(bd[0] === 'rgba(0, 0, 0, 0)' && (!bd[1] || bd[1] === 'none'), 'the panel\'s backdrop is clear, so the wallpaper shows as it changes ' + bd.join(' / '));
+  const tiny = await w.locator('#wallSheet').evaluate(s => [...s.querySelectorAll('label.wrow, input[type=range], button')].filter(e => e.getClientRects().length)
+    .map(e => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim().slice(0, 24), Math.round(r.width), Math.round(r.height)]; }).filter(([, x, y]) => x < 44 || y < 44));
+  check(tiny.length === 0, 'every wallpaper, slider and button in the panel is at least 44 by 44 px ' + JSON.stringify(tiny));
+  await w.locator('#wall-speed').focus(); await w.keyboard.press('ArrowRight'); await w.waitForTimeout(100);
+  const kb = await w.evaluate(() => [wallpaper.prefs().speed, document.getElementById('wall-speed-v').textContent]);
+  check(kb[0] === 1.25 && kb[1] === '1.25×', 'an arrow key moves the Speed slider a step and it says so ' + kb.join(' '));
+  await shot(w, 'wallpaper-panel-1440');
+  await w.keyboard.press('Escape'); await w.waitForTimeout(200);
+  const esc0 = await w.evaluate(() => { const a = document.activeElement; return {open: document.getElementById('wallSheet').open, more: !!a?.matches('[data-more]'), exp: a?.getAttribute('aria-expanded')}; });
+  check(!esc0.open && esc0.more && esc0.exp === 'false', 'Esc closes the panel and the keyboard goes back to the More button ' + JSON.stringify(esc0));
+  check((await look(w)).id === 'open-canopy-shaft', 'the wallpaper picked stays once the panel is closed');
+
+  // ---- Save this look, kept over a reload, then Remove: its preset stays on screen at the same tune
+  await panel();
+  await w.locator('#wall-speed').evaluate(i => { i.value = '2'; i.dispatchEvent(new Event('input', {bubbles: true})); });
+  check(await w.locator('#wall-speed-v').textContent() === '2×' && await w.evaluate(() => wallpaper.prefs().speed) === 2, 'dragging Speed to 2× tunes the wallpaper and says 2×');
+  await w.locator('#wallSave').click(); await w.waitForTimeout(200);
+  const kept = await w.evaluate(() => { const r = document.querySelector('#wallSheet input[value="mine:0"]');
+    return {checked: r?.checked, focus: document.activeElement === r, text: r?.closest('.wrow').textContent, save: document.getElementById('wallSave').disabled, note: document.getElementById('wallNote').textContent}; });
+  check(kept.checked && kept.focus && /Open Canopy/.test(kept.text) && /Speed 2×/.test(kept.text) && kept.save && /saved/.test(kept.note),
+    'Save this look adds it under Saved, picked, the keyboard on it, and Save waits for a new tune ' + JSON.stringify(kept));
+  await w.reload(); await w.waitForTimeout(800); await panel();
+  check(await w.locator('#wallSheet input[value="mine:0"]').isChecked(), 'after a reload the saved look is still the one picked');
+  check(await w.locator('#wallSheet input[value="deep-moss-fern"]').evaluate(i => i.closest('.wrow').querySelector('b').textContent) === 'Deep Moss & Fern', 'names are shown as written (Deep Moss & Fern)');
+  await w.locator('#wallSheet [data-rm="0"]').click(); await w.waitForTimeout(200);
+  const gone = await w.evaluate(() => ({n: document.querySelectorAll('#wallSheet input[value^="mine:"]').length, pick: document.querySelector('#wallSheet input[name=wallpick]:checked')?.value,
+    focus: document.activeElement?.value, speed: wallpaper.prefs().speed}));
+  check(gone.n === 0 && gone.pick === 'open-canopy-shaft' && gone.focus === 'open-canopy-shaft' && gone.speed === 2,
+    'Remove takes it off; its preset stays picked at its tune, the keyboard on it ' + JSON.stringify(gone));
+  check(w.errors.length === 0, 'no page errors ' + w.errors.join(' | '));
+  await w.close();
+
+  // ---- on a phone the panel takes the lower half, so the wallpaper shows above it
+  const ph = await page(b, 375, 812);
+  await ph.goto(BASE + 'home?sky=clear'); await ph.waitForTimeout(800);
+  await ph.locator('[data-more]:visible').first().click(); await ph.locator('#wallOpen').click(); await ph.locator('#wallSheet[open]').waitFor({timeout: 3000}); await ph.waitForTimeout(500);
+  const pb = await ph.locator('#wallSheet').boundingBox(), inner = await ph.locator('#wallSheet').evaluate(s => s.scrollWidth <= s.clientWidth);
+  check(pb.y >= .45 * 812 && inner && await noOverflow(ph), `375: the panel's top at ${Math.round(pb.y)} px (the lower half), nothing wider than the panel, no sideways scroll`);
+  await shot(ph, 'wallpaper-panel-375');
+  check(ph.errors.length === 0, '375: no page errors ' + ph.errors.join(' | '));
 });
