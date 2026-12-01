@@ -1,9 +1,12 @@
 // Argus UI - core: helpers, routing, sound, toasts, confirm dialog, rendering the task cards, Argus's eyes.
-// Load order matters (classic scripts share one global scope): core, scene, powers, olympus, plugins, home, main.
+// Load order matters (classic scripts share one global scope): core, fx, hold, wallpapers (data), wallpaper, scene,
+// powers, olympus, plugins, alerts, devices, home, today-edit, main.
 let S = INIT, busy = false;
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const wait = ms => new Promise(z => setTimeout(z, ms));
+// a small seeded random (mulberry32): the same seed gives the same numbers on every visit (scene's trees, the wallpapers)
+const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const RM = matchMedia('(prefers-reduced-motion: reduce)');      // reduced motion: skip particles/strikes, fade only
 // a phone: the width where the bottom bar shows (scene.css). Today and Watch put what matters first and fold the rest (4.52.0,
 // docs/home.md "On a phone"); crossing the line (a phone turned, a window narrowed) draws the page again

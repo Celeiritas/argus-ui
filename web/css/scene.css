@@ -14,6 +14,8 @@ body.play #scene[data-sky=clear]:not([data-night]){--sky1:#2f6da3;--sky2:#8ec3e6
 #scene[data-sky=storm]{--sky1:#0f1722;--sky2:#1f2c3d}#scene[data-sky=snow]{--sky1:#1a2a38;--sky2:#3d5468}#scene[data-sky=fog]{--sky1:#1c2a35;--sky2:#3d4f5d}
 #scene[data-night]:not([data-sky=clear]){--sky1:#040a10;--sky2:#0a1722}
 #scene .stars{position:absolute;inset:0 0 40% 0;width:100%;height:60%;opacity:0;transition:opacity var(--t4)}#scene[data-night][data-sky=clear] .stars{opacity:.72}
+/* a wallpaper (Settings > Wallpaper, 4.72.0) brings its own light: the weather's stars stay with the weather look */
+html:not([data-wallpaper=weather]) #scene .stars{display:none}
 #scene{--gh:96px}
 #scene .olympus{position:absolute;left:0;right:0;bottom:calc(var(--gh) - 10px);width:100%;height:min(46vh,440px);overflow:visible;transition:opacity var(--t4)}   /* JS picks meet/slice so the summit always fits */
 /* off Olympus the scene is calm (4.70.0): the mountain dimmed and the temple gone (the gods' home belongs to the playground).
