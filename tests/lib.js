@@ -104,14 +104,28 @@ const RUNS = async () => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', {willReadFrequently: true});
   const rgba = col => { g.clearRect(0, 0, 1, 1); g.fillStyle = '#000'; g.fillStyle = col; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
   const name = e => e.id ? '#' + e.id : e.tagName.toLowerCase() + [...e.classList].map(c => '.' + c).join('');
+  // a closed <details> lays out its contents but paints only its own summary, and elementFromPoint then finds the box
+  // around it, so words folded away would be measured as if they sat on the bare sky (CI run 46728662252)
+  const folded = x => { for (let d = x.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) {
+    const s = d.querySelector(':scope > summary'); if (!s || !s.contains(x)) return true; } return false; };
   const out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const e = n.parentElement; if (!e || !n.data.trim()) continue;
-    if (e.closest('dialog, #scene, svg, [aria-hidden="true"], :disabled, [aria-disabled="true"], script, style, noscript')) continue;
+    if (e.closest('dialog, #scene, svg, [aria-hidden="true"], :disabled, [aria-disabled="true"], script, style, noscript') || folded(e)) continue;
     const cs = getComputedStyle(e); if (cs.visibility !== 'visible') continue;
     let op = 1; for (let x = e; x; x = x.parentElement) op *= +getComputedStyle(x).opacity; if (op < .05) continue;
+    // only the part inside the screen and inside every ancestor that clips (overflow, clip, clip-path) counts: a screen
+    // reader's .sr words sit in a 1×1 clipped box, yet the range still reports their full line boxes; a fixed element
+    // leaves the clipping of everything above it behind
+    let cl = [0, 0, innerWidth, innerHeight];
+    for (let x = e; x && x !== document.body; x = x.parentElement) {
+      const s = getComputedStyle(x);
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible' || s.clip !== 'auto' || s.clipPath !== 'none') {
+        const c = x.getBoundingClientRect(); cl = [Math.max(cl[0], c.left), Math.max(cl[1], c.top), Math.min(cl[2], c.right), Math.min(cl[3], c.bottom)]; }
+      if (s.position === 'fixed') break;
+    }
     const r = document.createRange(); r.selectNodeContents(n);
-    const boxes = [...r.getClientRects()].map(b => [Math.max(0, b.left), Math.max(0, b.top), Math.min(innerWidth, b.right), Math.min(innerHeight, b.bottom)])
+    const boxes = [...r.getClientRects()].map(b => [Math.max(cl[0], b.left), Math.max(cl[1], b.top), Math.min(cl[2], b.right), Math.min(cl[3], b.bottom)])
       .filter(([l, t, rt, bt]) => rt - l >= 2 && bt - t >= 2);
     if (!boxes.length) continue;
     const seen = boxes.filter(([l, t, rt, bt]) => { const hit = document.elementFromPoint((l + rt) / 2, (t + bt) / 2); return hit && (e.contains(hit) || hit.contains(e)); });
@@ -123,13 +137,22 @@ const RUNS = async () => {
   return out;
 };
 const CLEAR = 'html.nowords *,html.nowords *::before,html.nowords *::after,html.nowords ::placeholder{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;transition:none!important}';
+// nothing transitions while the words are measured, cleared and brought back: under reduced motion the page gives every
+// property a 1 ms transition (scene.css), so bringing the words back started a colour transition from transparent on each
+// one, and the next measurement on the same page read some of them at that first frame, as invisible (CI run 46731766190)
+const NOTRANS = 'html.notrans *,html.notrans *::before,html.notrans *::after{transition:none!important}';
 // -> {runs: [{sel, text, ratio, need, big}], worst}: each run's ratio is the 5th percentile over its pixels (the worst 5 %
 // left out, so one bright speck drifting past does not decide it); need is 4.5, or 3 for large text (WCAG 2 AA)
 async function skyWords(p) {
-  const runs = await p.evaluate(RUNS);
   await p.evaluate(css => { if (!document.getElementById('nowords')) { const s = document.createElement('style'); s.id = 'nowords'; s.textContent = css; document.head.append(s); }
-    document.documentElement.classList.add('nowords'); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }, CLEAR);
-  let img; try { img = png(await p.screenshot()); } finally { await p.evaluate(() => document.documentElement.classList.remove('nowords')); }
+    document.documentElement.classList.add('notrans'); }, CLEAR + NOTRANS);
+  let runs, img;
+  try {
+    runs = await p.evaluate(RUNS);
+    await p.evaluate(() => { document.documentElement.classList.add('nowords'); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); });
+    try { img = png(await p.screenshot()); } finally {
+      await p.evaluate(() => { document.documentElement.classList.remove('nowords'); document.body.getBoundingClientRect(); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }); }
+  } finally { await p.evaluate(() => document.documentElement.classList.remove('notrans')); }
   const res = runs.map(u => {
     const fl = lum3(...u.fg), rs = [];
     for (const [l, t, r, b] of u.boxes)

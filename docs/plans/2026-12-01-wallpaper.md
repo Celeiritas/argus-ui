@@ -20,7 +20,7 @@
 - No dependencies. Script order in `web/index.html`: core → fx → hold → **wallpapers → wallpaper → wallpaper-panel** → scene → powers → … (each `<script src="static/js/X.js?v=__V__">`).
 - At most one wallpaper draw per 1/30 s: when no rain or snow falls, the loop sleeps until the next frame is due (`1000/30 − 4 −` the time this frame took, in ms); under `requestAnimationFrame` (rain, snow) the draw gate is `.028` s. Nothing is drawn while the tab is hidden or `html.eink` is set; one still frame with `prefers-reduced-motion` or `(update: slow)`.
 - Every drawn frame puts exactly one 240-px-wide buffer onto `#lumina` (the battery tests count these).
-- localStorage key `argus-wallpaper`: `{"v":1,"pick":"weather"|"<preset id>"|"mine:<n>","speed":1,"bright":1,"amount":1,"mine":[{"base":"<preset id>","speed":…,"bright":…,"amount":…}]}`. Missing, unparsable or out-of-range values fall back to the defaults; an unknown pick falls back to `weather`.
+- localStorage key `argus-wallpaper`: `{"pick":"weather"|"<preset id>"|"mine:<n>","speed":1,"bright":1,"amount":1,"mine":[{"base":"<preset id>","speed":…,"bright":…,"amount":…}]}`. Missing, unparsable or out-of-range values fall back to the defaults; an unknown pick falls back to `weather`.
 - Sliders: Speed 0.25–3 step 0.25 (shown "1×"); Brightness 50–150 % step 10; Amount 25–200 % step 25. Defaults 1×, 100 %, 100 %. At most 6 saved.
 - Owner only: learners have no More (tests/people.test.js), so they keep the weather look.
 - Leaf shapes: sakura → petal, maple → maple, oak → oak, willow → ovate drawn at 55 % width; ginkgo → the fan from the owner's Lumina Loop (their OK, 2026-12-01: `M0 26 C-10 10 -42 -4 -36 -24 C-28 -38 -8 -38 -2 -20 L2 -20 C8 -38 28 -38 36 -24 C42 -4 10 10 0 26Z`, with a stem from 0,25 to 0,44 in place of the midrib).
@@ -191,7 +191,7 @@
     - at 375: `ginkgo-sunlit-sanctuary`, `sakura-moonlight-breeze`, `autumn-kyoto-twilight` and `nordic-willow-aurora`.
   - `skyWords` grows out of lib's `behind` (same pixel reading and glass compositing), for every word instead of the title only.
   - `check(worst.ratio >= 4.5, …)` names the selector and the text.
-- [ ] **Step 2: Add the plate.** `html.plated .title` gets the same dark glass as `.play .title` (olympus.css:5). Every selector the sweep flags joins that rule; then run the sweep again.
+- [ ] **Step 2: Add the plate.** `html.plated .title` gets the same dark glass as `.play .title` (olympus.css:5). Every selector the sweep flags joins that rule; then run the sweep again. (Done: the sweep flagged Watch's unpicked chips, `html.plated nav.chips a:not(.on)`, which got the glass; its other findings were the measurement's own: `.sr` words, words in a closed `<details>`, and colour transitions from clearing the words under reduced motion, all fixed in `skyWords`.)
 - [ ] **Step 3: Commit:** `git commit -m "Wallpaper: words keep 4.5:1 on every preset"`.
 
 ### Task 4: Battery and motion at 30 fps
@@ -212,7 +212,7 @@
 ### Task 5: Release notes, docs, CI and review
 
 **Files:**
-- Modify: `VERSION`, `CHANGELOG.md`, `docs/scene.md` ("Layers": `#lumina` draws the weather look or the chosen wallpaper; a new "Wallpaper" section covering prefs, sliders and the 30 fps rules), `docs/ui-plan.md` (Settings)
+- Modify: `VERSION`, `CHANGELOG.md`, `docs/scene.md` ("Layers": `#lumina` draws the weather look or the chosen wallpaper; a new "Wallpaper" section covering prefs, sliders and the 30 fps rules), `docs/home.md` (More's Settings list; `docs/ui-plan.md` has no Settings section)
 
 - [ ] **Step 1:** Set `VERSION` to 4.72.0. Add a CHANGELOG entry in the 4.71.0 style (plain words, what the owner sees, battery). Update the docs.
 - [ ] **Step 2: Check privacy.** Run `bash scripts/check-private.sh`. Expected: "no findings".
