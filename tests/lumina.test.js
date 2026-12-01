@@ -106,6 +106,11 @@ run(async b => {
   await p.goto(BASE + 'olympus?sky=clear&night=0&season=winter'); await p.waitForTimeout(1200);
   const winter = await grove(p);
   check(await wxLit(p) === 0 && winter.every(t => t.falling === 0 && /^\d+$/.test(t.top)), 'winter: no leaves on the canvas or falling from the bare trees ' + JSON.stringify(winter.map(t => t.kind + ':' + t.top)));
+  // a bare willow is its two arches and hanging twigs: no limb rising above the arches (they peak near y 67 of 162;
+  // the old centre limb reached y 40)
+  const willowTop = await p.$$eval('#trees .tree[data-kind="willow"] .wood path', ps => ps.length ? Math.round(Math.min(...ps.map(e => e.getBBox().y))) : -1);
+  check(willowTop >= 50, 'winter: a willow stands on Olympus and no limb pokes up through its arches (highest wood at y ' + willowTop + ')');
+  await shot(p, 'lumina-olympus-winter-day');
   check(p.errors.length === 0, 'no page errors with the seasons ' + p.errors.join(' | '));
 
   // ---- reduced motion: always one still frame

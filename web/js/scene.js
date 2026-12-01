@@ -97,13 +97,14 @@ const scene = (() => {
       }
     } else {                                    // willow: an arching dome and long strands that hang to the ground
       const br = [['M60 84 Q40 60 26 70', 4], ['M62 82 Q82 58 96 68', 4], ['M61 82 Q60 56 60 40', 3.5]];
-      wood = F('M55 160 Q58 136 57 112 Q56 96 60 80 L64 80 Q62 98 63 112 Q64 136 67 160 Z', bark) + F('M61 160 Q61 136 60.5 112 Q60 96 62 80 L64 80 Q62 98 63 112 Q64 136 67 160 Z', '#000', SH) + limbs(br);
+      // the centre limb only carries the summer dome: bare, it would poke up through the arches like a lamp post
+      wood = F('M55 160 Q58 136 57 112 Q56 96 60 80 L64 80 Q62 98 63 112 Q64 136 67 160 Z', bark) + F('M61 160 Q61 136 60.5 112 Q60 96 62 80 L64 80 Q62 98 63 112 Q64 136 67 160 Z', '#000', SH) + limbs(winter ? br.slice(0, 2) : br);
       const strands = n => Array.from({length: n}, () => { const x = 22 + r() * 76, y0 = 44 + r() * 12, y1 = 104 + r() * 32, dx = 3 + r() * 7;
         return `M${f1(x)} ${f1(y0)} Q${f1(x + dx * .2)} ${f1((y0 + y1) / 2)} ${f1(x + dx)} ${f1(y1)}`; }).join(' ');
       if (winter) {                             // bare golden twigs hanging from the two arches
         wood += L(Array.from({length: 10}, (_, k) => { const [a, c, b] = k % 2 ? [[60, 84], [40, 60], [26, 70]] : [[62, 82], [82, 58], [96, 68]], t = .3 + .14 * (k >> 1);
           const x = qp(a[0], c[0], b[0], t), y = qp(a[1], c[1], b[1], t), y1 = y + 42 + r() * 30; return `M${f1(x)} ${f1(y)} Q${f1(x + 1)} ${f1((y + y1) / 2)} ${f1(x + 4)} ${f1(y1)}`; }).join(' '), '#9a7a3a', 1.2);
-        after = snowOn([br[0], br[1]]); top = 38;
+        after = snowOn([br[0], br[1]]); top = 62;   // an owl lands on the arches
       } else {
         // the dome: a row of soft clumps along the arches (lit rims), strands hanging behind and in front
         crown = L(strands(8), sh, 3.2) + blobs([[30, 56, 13], [46, 46, 17], [66, 42, 18], [86, 52, 14], [60, 56, 16]], sh, 2)
