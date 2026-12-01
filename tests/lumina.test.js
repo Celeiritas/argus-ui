@@ -1,6 +1,6 @@
 // 4.70.0 Smoked Obsidian Glass: Lumina, the light behind the scene (web/js/scene.js drawLumina, docs/scene.md), and the
 // LeafyHaptics bridge (web/js/core.js `haptic`). Since 4.71.0 Lumina moves on every page (Dax: livelier, battery-aware):
-// since 4.72.0 about 30 frames a second (Dax: "Studio speed, 30 fps"), nothing while the tab is hidden or in e-ink mode,
+// since 4.72.0 about 30 frames a second (the owner: "Studio speed, 30 fps"), nothing while the tab is hidden or in e-ink mode,
 // one still frame with reduced motion (also when it is switched on mid-visit), and the header's words
 // stay readable over the moving light. The bridge calls window.LeafyHaptics when the LeafyLauncher app provides it, and
 // breaks nothing when it is missing (every other test) or when it throws. The light's measures (lit, stir, shade, behind,
@@ -95,7 +95,7 @@ run(async b => {
   check(await lit(q) > 0 && !await moving(q), 'reduced motion: Home on a clear night, one still frame');
   check(q.errors.length === 0, 'no page errors ' + q.errors.join(' | '));
 
-  // ---- battery: Lumina draws about 30 times a second (4.72.0, Dax: "Studio speed, 30 fps"), not 60, and nothing while the
+  // ---- battery: Lumina draws about 30 times a second (4.72.0, the owner: "Studio speed, 30 fps"), not 60, and nothing while the
   // tab is hidden. Counted as its big drawImage (the 240-px light buffer onto #lumina); document.hidden is faked, since a
   // test page is never really hidden. The scene's own wake-ups are counted too (animation frames asked for by its loop()),
   // against the frames the page actually got (a counter of our own), so the share holds on a slow test machine: calm, the

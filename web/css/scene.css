@@ -179,11 +179,17 @@ button.srow:hover,a.srow:hover{background:var(--slate)}
 @media (min-width:600px){dialog.sheet{margin:auto;width:min(440px,calc(100vw - 2 * var(--s4)));max-height:80dvh;border-radius:12px;border-bottom:1px solid var(--line)}
  .setlist .setmute{display:none}}
 /* Settings > Wallpaper (4.72.0, wallpaper-panel.js): the backdrop stays clear, so the wallpaper changes live behind the
-   panel; a phone gets a low sheet (its top at 48 % of the screen or lower), a wider screen a panel down the right edge */
-dialog.wallsheet{max-height:52dvh;background:rgb(12 24 34 / .92)}
+   panel; a phone gets a low sheet (its top at 48 % of the screen or lower), a wider screen a panel down the right edge.
+   The panel itself is solid (its words never sit on the picture), and while it is open the page fades back
+   (html.wallopen) so the wallpaper being tuned is what shows */
+dialog.wallsheet{max-height:52dvh;background:rgb(12 24 34)}
 dialog.wallsheet::backdrop{background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+body > :is(.realms,header,nav.chips,.people-problem,.phone-hint,main,nav.tabbar){transition:opacity var(--t3)}
+html.wallopen body > :is(.realms,header,nav.chips,.people-problem,.phone-hint,main,nav.tabbar){opacity:.12}
 .wallsheet .sheet-in{min-height:100%}   /* a click below the last row stays inside the panel (the backdrop's click closes it) */
-.wpick{margin:0}
+.wpick{margin:var(--s4) 0 0;padding-top:var(--s1);border-top:1px solid var(--line)}   /* the list, under the sliders */
+#wallNow{font-size:var(--fs-meta);font-weight:400;letter-spacing:0;text-transform:none;color:var(--powder)}
+.wallsheet h3#wallTuneH{margin-top:var(--s2)}
 .wrow{display:flex;align-items:center;gap:var(--s3);min-height:var(--hit);padding:var(--s1) var(--s2);border-radius:12px;color:var(--powder);cursor:pointer}
 .wrow:hover{background:var(--slate)}
 .wrow:has(:checked){background:var(--slate);box-shadow:inset 3px 0 0 var(--bolt)}

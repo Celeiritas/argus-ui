@@ -62,7 +62,7 @@ const wallpaper = (() => {
     const j = mineIx(P.pick), pick = j === i ? P.mine[i].base : j > i ? 'mine:' + (j - 1) : P.pick;
     P = clean(Object.assign({}, P, {pick, mine: P.mine.filter((_, k) => k !== i)})); store(); apply();
   }
-  let cache = null, prepped = null, pieces = 0;
+  let cache = null, prepped = null, prepKey = '', pieces = 0, builds = 0;
   function preset() {
     const id = baseId(); if (!id) return null;
     if (!cache || cache.id !== id) { const d = BY.get(id);
@@ -73,7 +73,6 @@ const wallpaper = (() => {
     const p = preset(), root = document.documentElement;
     root.dataset.wallpaper = p ? p.id : 'weather';
     root.classList.toggle('plated', !!p || P.bright > 1);   // the header's words get a glass plate over a brighter picture
-    prepped = null;
     document.dispatchEvent(new CustomEvent('wallpaper', {detail: prefs()}));
   }
   const prefs = () => JSON.parse(JSON.stringify(P));
@@ -299,21 +298,29 @@ const wallpaper = (() => {
   // has; no picture draws more than CAP of them (a phone's battery)
   const MAKE = {gradients, bokeh, particles, leaves}, PER = {bokeh: 120, particles: 250, leaves: 120};
   const want = L => L.type === 'gradients' ? 0 : Math.min(PER[L.type], Math.round((L.type === 'particles' ? Math.max(5, L.config.density) : L.config.count) * P.amount));
+  // the pieces and their sprites are built again only when the preset, Brightness (the sprites' colours) or Amount (how
+  // many) changes; Speed only moves the clock, so dragging it rebuilds nothing. A new preset or brightness also drops the
+  // old sprites, so memory holds one look's
   function prep(p) {
+    const key = [p.id, P.bright, P.amount].join('|');
+    if (prepped && key === prepKey) return;
+    const [id, bright] = prepKey.split('|');
+    if (id !== p.id || +bright !== P.bright) { bCache.clear(); pCache.clear(); lCache.clear(); }
+    prepKey = key; builds++;
     const n = p.layers.map(want), all = n.reduce((s, v) => s + v, 0), k = all > CAP ? CAP / all : 1;
     pieces = 0;
     prepped = p.layers.filter(L => MAKE[L.type]).map(L => { const c = Math.floor(want(L) * k); pieces += c; return {blend: L.blendMode || 'source-over', fn: MAKE[L.type](L, p.loop, c)}; });
   }
   function draw(ctx, w, h, t) {
     const p = preset(); if (!ctx || !p || !w || !h) return;
-    if (!prepped) prep(p);
+    prep(p);
     ctx.save();
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#060810'; ctx.fillRect(0, 0, w, h);
     const sf = Math.min(w, h) / 1080;
     for (const L of prepped) { ctx.globalCompositeOperation = L.blend; ctx.globalAlpha = 1; L.fn(ctx, w, h, t, sf); }
     ctx.restore();
   }
-  function stats() { const p = preset(); if (p && !prepped) prep(p); return {pieces: p ? pieces : 0}; }
+  function stats() { const p = preset(); if (p) prep(p); return {pieces: p ? pieces : 0, builds}; }
 
   apply();
   return {LEAF, RANGE, MAX_MINE, list, prefs, set, save, remove, preset, clock, draw, stats,

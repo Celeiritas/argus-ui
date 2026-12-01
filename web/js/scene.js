@@ -291,7 +291,7 @@ const scene = (() => {
     parts = Array.from({length: Math.min(900, n | 0)}, () => ({x: Math.random() * innerWidth, y: Math.random() * innerHeight, z: .4 + Math.random() * .6, p: Math.random() * 6.28}));
   }
   // The background on #lumina: the owner's wallpaper (wallpaper.js) or, with 'weather' picked, today's Lumina. Both run on
-  // wallpaper.clock, which follows the Speed slider; Lumina's own periods are twice its seconds (4.72.0, Dax: "boring and slow")
+  // wallpaper.clock, which follows the Speed slider; Lumina's own periods are twice its seconds (4.72.0, the owner: "boring and slow")
   function draw(dt, tSec) {
     const fixed = tSec == null; if (fixed) tSec = 8.4;   // draw(0): one still frame (reduced motion, a slow screen, a resize)
     const lum = fixed || tSec - lastLum >= .028;         // the background and the leaves: about 30 frames a second (loop() paces them)

@@ -1,7 +1,8 @@
 // Argus UI - Settings > Wallpaper (4.72.0): the owner picks, tunes and keeps a wallpaper (wallpaper.js holds the choice).
 // Opened from More's Settings list; More closes first, and closing this panel gives the keyboard back to the More button.
-// The backdrop stays clear, so the background changes live behind it. Native radios and range inputs: the keyboard path is
-// the browser's own (Tab between parts, arrows through the wallpapers and along a slider). Loads after wallpaper.js.
+// The backdrop stays clear and the page fades back, so the background changes live behind it. The sliders sit above the
+// list. Native radios and range inputs: the keyboard path is the browser's own (Tab between parts, arrows through the
+// wallpapers and along a slider). Loads after wallpaper.js.
 const wallpaperPanel = (() => {
   const sheet = $('#wallSheet'), body = $('.sheet-in', sheet);
   const DATA = new Map(WALLPAPERS.map(p => [p.id, p])), HEX = /^#[0-9a-f]{6}$/i;
@@ -29,13 +30,14 @@ const wallpaperPanel = (() => {
       `<h3>${word}</h3>${ps.map(p => row(p.id, swatch(p.id), p.name, p.subtitle)).join('')}` : ''; }).join('');
     const mine = P.mine.length ? `<h3>Saved</h3>${P.mine.map((m, i) => `<div class="wmine">${row('mine:' + i, swatch(m.base), nameOf(m.base), tuned(m))}` +
       `<button type="button" class="wrm" data-rm="${i}" aria-label="Remove ${esc(`${nameOf(m.base)}, ${tuned(m)}`)}">Remove</button></div>`).join('')}` : '';
+    // the sliders come first, so they are in reach without scrolling past the list (a phone's sheet is half the screen)
     body.innerHTML = `<div class="sheet-head"><h2 id="wallH">Wallpaper</h2><button type="button" id="wallClose">Close</button></div>
-<fieldset class="wpick"><legend class="sr">Pick a wallpaper</legend><h3>Weather</h3>${row('weather', weatherSwatch, 'Today’s weather', 'The sky as it is now')}${groups}${mine}</fieldset>
-<h3 id="wallTuneH">Tune</h3><div class="wtune" role="group" aria-labelledby="wallTuneH">${TUNE.map(([k, w]) => { const [lo, hi, st] = wallpaper.RANGE[k];
+<h3 id="wallTuneH">Tune <span id="wallNow"></span></h3><div class="wtune" role="group" aria-labelledby="wallTuneH">${TUNE.map(([k, w]) => { const [lo, hi, st] = wallpaper.RANGE[k];
       return `<div class="wrange"><label for="wall-${k}">${w}</label><input type="range" id="wall-${k}" data-k="${k}" min="${lo}" max="${hi}" step="${st}" value="${P[k]}">` +
         `<output id="wall-${k}-v" for="wall-${k}">${show(k, P[k])}</output></div>`; }).join('')}</div>
 <div class="wbtns"><button type="button" id="wallSave" aria-describedby="wallNote">Save this look</button><button type="button" id="wallReset">Reset sliders</button></div>
-<p class="wnote" id="wallNote"></p>`;
+<p class="wnote" id="wallNote"></p>
+<fieldset class="wpick"><legend class="sr">Pick a wallpaper</legend><h3>Weather</h3>${row('weather', weatherSwatch, 'Today’s weather', 'The sky as it is now')}${groups}${mine}</fieldset>`;
     sig = JSON.stringify(P.mine);
     sync();
     if (keep === 'pick' || (inside && !keep)) focusPick(); else if (keep) $('#' + keep, sheet)?.focus();
@@ -45,6 +47,8 @@ const wallpaperPanel = (() => {
     const P = wallpaper.prefs();
     for (const r of $$('input[name=wallpick]', sheet)) r.checked = r.value === P.pick;
     for (const [k] of TUNE) { const i = $('#wall-' + k, sheet); if (+i.value !== P[k]) i.value = P[k]; $('#wall-' + k + '-v', sheet).textContent = show(k, P[k]); }
+    const m = /^mine:(\d)$/.exec(P.pick);   // the heading names what the sliders tune
+    $('#wallNow', sheet).textContent = '· ' + (P.pick === 'weather' ? 'Today’s weather' : m ? `${nameOf(P.mine[+m[1]].base)} (saved)` : nameOf(P.pick));
     const why = P.pick === 'weather' ? 'Pick a preset to save a tuned copy of it.'
       : P.pick.startsWith('mine:') ? 'This look is saved. Move a slider to tune a new one.'
       : P.mine.length >= wallpaper.MAX_MINE ? 'Six saved. Remove one to save another.' : '';
@@ -57,9 +61,12 @@ const wallpaperPanel = (() => {
     // More's 'close' (core.js) would give the keyboard back to the More button while this panel opens
     from = moreFrom; moreFrom?.setAttribute('aria-expanded', 'false'); moreFrom = null;
     const more = $('#moreSheet'); if (more?.open) more.close();
-    render(); sheet.showModal(); focusPick();
+    // the page fades back while the panel is open (scene.css), so the wallpaper is what shows; the keyboard starts on the
+    // first slider, at the top, where focusing a pick lower in the list would scroll the sliders away on a phone
+    render(); document.documentElement.classList.add('wallopen'); sheet.showModal(); $('#wall-speed', sheet).focus();
   }
   sheet.addEventListener('close', () => {
+    document.documentElement.classList.remove('wallopen');
     const b = from?.isConnected && from.getClientRects().length ? from : $$('[data-more]').find(x => !x.hidden && x.getClientRects().length);
     from = null; b?.focus();
   });
