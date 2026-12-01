@@ -99,9 +99,13 @@ run(async b => {
   // tab is hidden. Counted as its big drawImage (the 240-px light buffer onto #lumina); document.hidden is faked, since a
   // test page is never really hidden. The scene's own wake-ups are counted too (animation frames asked for by its loop()),
   // against the frames the page actually got (a counter of our own), so the share holds on a slow test machine: calm, the
-  // loop sleeps until its next frame is due and wakes for about half the frames; in rain it wakes for every frame
-  const f = await page(b);
-  await f.addInitScript(() => {
+  // loop sleeps until its next frame is due and wakes for about half the frames; in rain it wakes for every frame.
+  // Everything runs twice: on today's weather look and with a wallpaper picked (Settings > Wallpaper: deep-moss-fern, its
+  // fireflies, bokeh and leaves the most pieces at Amount 100 %), drawn by wallpaper.js on the same paced loop
+  for (const pick of [null, 'deep-moss-fern']) {
+  const f = await page(b), on = pick ? `, wallpaper ${pick}` : '';
+  await f.addInitScript(pk => {
+    if (pk) try { localStorage.setItem('argus-wallpaper', JSON.stringify({pick: pk})); } catch (e) {}
     window.lumDraws = 0; window.__hide = false; window.loops = 0; window.frames = 0;
     const di = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (img, ...r) { if (this.canvas.id === 'lumina' && img.width === 240) lumDraws++; return di.call(this, img, ...r); };
@@ -109,24 +113,24 @@ run(async b => {
     const rq = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = cb => { if (cb && cb.name === 'loop') loops++; return rq(cb); };
     const count = () => { frames++; rq(count); }; rq(count);
-  });
+  }, pick);
   const draws = async (ms, hide = false) => { await f.evaluate(h => { window.__hide = h; window.lumDraws = 0; }, hide); await f.waitForTimeout(ms); return f.evaluate(() => window.lumDraws); };
   const wakes = async () => { await f.evaluate(() => { window.loops = 0; window.frames = 0; }); await f.waitForTimeout(2000); return f.evaluate(() => ({loops, frames, share: +(loops / Math.max(1, frames)).toFixed(2)})); };
   await f.goto(BASE + 'home?sky=clear&night=1'); await f.waitForTimeout(1200);
   const calm = await draws(2000);
-  check(calm >= 10 && calm <= 72, `Home on a clear night: Lumina draws about 30 times a second (${calm} in 2 s, at most 72 with its 28 ms gate; every frame would be 120)`);
+  check(calm >= 15 && calm <= 72, `Home on a clear night${on}: the light draws about 30 times a second (${calm} in 2 s, at least 15, at most 72 with its 28 ms gate; every frame would be 120)`);
   const cw = await wakes();
   // the loop sleeps until its next frame is due (1000/30 ms less 4 and less the frame's own time), so it wakes about 60
   // times in 2 s and never every frame (that would be 120 at 60 Hz, and more on a faster screen)
-  check(cw.loops >= 5 && cw.loops <= 70, `Home on a clear night: the scene sleeps until its next frame, about 30 a second (it woke ${cw.loops} times in 2 s, at most about 70 with the sleep; the page drew ${cw.frames} frames, share ${cw.share})`);
+  check(cw.loops >= 5 && cw.loops <= 70, `Home on a clear night${on}: the scene sleeps until its next frame, about 30 a second (it woke ${cw.loops} times in 2 s, at most about 70 with the sleep; the page drew ${cw.frames} frames, share ${cw.share})`);
   const hid = await draws(1000, true), back = await draws(1000);
-  check(hid === 0 && back >= 5, `a hidden tab draws no light, and it comes back when shown (${hid} draws while hidden, ${back} in the next second)`);
+  check(hid === 0 && back >= 5, `a hidden tab draws no light${on}, and it comes back when shown (${hid} draws while hidden, ${back} in the next second)`);
   // the Library's e-ink mode hides the scene (html.eink): nothing is drawn and the loop looks only once a second
   await f.evaluate(() => document.documentElement.classList.add('eink')); await f.waitForTimeout(300);
   const ink = await draws(2000), iw = await wakes();
   await f.evaluate(() => document.documentElement.classList.remove('eink'));
   const inkBack = await draws(2000);
-  check(ink === 0 && iw.loops <= 4 && inkBack >= 5, `e-ink mode: no light drawn and the loop all but asleep (${ink} draws, ${iw.loops} wake-ups in 2 s), back once it ends (${inkBack} draws in the next 2 s)`);
+  check(ink === 0 && iw.loops <= 4 && inkBack >= 5, `e-ink mode${on}: no light drawn and the loop all but asleep (${ink} draws, ${iw.loops} wake-ups in 2 s), back once it ends (${inkBack} draws in the next 2 s)`);
   // reduced motion switched on while the page is open: the light stops (one still frame) and asks for no frames, and moves
   // again when it is off. The browser may send no change event (CI's Chromium sent none for emulateMedia, run 46663346014),
   // so the scene looks for itself: before each frame, and once a second while still; the light is back within a second
@@ -134,13 +138,15 @@ run(async b => {
   const rmOn = await draws(2000), rmLoops = await f.evaluate(() => loops);
   await f.emulateMedia({reducedMotion: 'no-preference'}); await f.waitForTimeout(1100);
   const rmOff = await draws(1500);
-  check(rmOn === 0 && rmLoops === 0 && rmOff >= 5, `reduced motion turned on mid-visit stops the light (${rmOn} draws, ${rmLoops} frames asked for in 2 s), and it moves again within a second once off (${rmOff} in 1.5 s)`);
+  check(rmOn === 0 && rmLoops === 0 && rmOff >= 5, `reduced motion turned on mid-visit stops the light${on} (${rmOn} draws, ${rmLoops} frames asked for in 2 s), and it moves again within a second once off (${rmOff} in 1.5 s)`);
   await f.goto(BASE + 'home?sky=rain'); await f.waitForTimeout(1200);
   const wet = await draws(2000);
-  check(wet >= 10 && wet <= 76, `Home in the rain: the light still about 30 times a second (${wet} in 2 s)`);
+  check(wet >= 15 && wet <= 75, `Home in the rain${on}: the light still about 30 times a second (${wet} in 2 s, at least 15, at most 75)`);
   const ww = await wakes();
-  check(ww.frames >= 20 && ww.share >= .9, `Home in the rain: the rain falls every frame (the scene asked for ${ww.loops} of ${ww.frames} frames in 2 s, share ${ww.share})`);
-  check(f.errors.length === 0, 'no page errors ' + f.errors.join(' | '));
+  check(ww.frames >= 20 && ww.share >= .9, `Home in the rain${on}: the rain falls every frame (the scene asked for ${ww.loops} of ${ww.frames} frames in 2 s, share ${ww.share})`);
+  check(f.errors.length === 0, `no page errors${on} ` + f.errors.join(' | '));
+  await f.close();
+  }
 
   // ---- the header's words over the moving light: Home's title and the line under it against Lumina's pixels right behind
   // them (behind(): no glass here), over about two and a half hours of the light's motion. The clock is paused and jumped

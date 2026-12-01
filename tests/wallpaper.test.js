@@ -118,6 +118,14 @@ run(async b => {
   check((await look(r)).id === 'sakura-moonlight-breeze' && await lit(r) > 0 && await stir(r) === 0, 'reduced motion: a preset is one still frame');
   await r.evaluate(() => wallpaper.set({pick: 'ginkgo-sunlit-sanctuary'})); await r.waitForTimeout(300);
   check((await look(r)).id === 'ginkgo-sunlit-sanctuary' && await lit(r) > 0 && await stir(r) === 0, 'reduced motion: picking another preset draws its still frame, and it stays still');
+  // Brightness on the same still moment (nothing moves, so only the slider changes the picture): the darkest preset,
+  // emerald-piano-nocturne, at 150 % is clearly lighter than at 50 %
+  await r.evaluate(() => wallpaper.set({pick: 'emerald-piano-nocturne', bright: .5})); await r.waitForTimeout(300);
+  const rDim = await shade(r);
+  await r.evaluate(() => wallpaper.set({bright: 1.5})); await r.waitForTimeout(300);
+  const rBright = await shade(r);
+  check(rBright > rDim * 1.5 && rBright - rDim >= 5 && await stir(r) === 0,
+    `reduced motion: Brightness 150 % lights the same still moment of emerald-piano-nocturne more than 50 % (average ${rBright.toFixed(1)} against ${rDim.toFixed(1)}), and it stays still`);
   check(r.errors.length === 0, 'no page errors ' + r.errors.join(' | '));
   await r.close();
 
@@ -189,7 +197,7 @@ run(async b => {
   const draws = async (ms, hide = false) => { await f.evaluate(h => { window.__hide = h; window.lumDraws = 0; }, hide); await f.waitForTimeout(ms); return f.evaluate(() => window.lumDraws); };
   await f.goto(BASE + 'home?sky=clear'); await f.waitForTimeout(1000);
   const calm = await draws(2000), hid = await draws(1000, true), back = await draws(1000);
-  check(calm >= 10 && calm <= 72, `a preset draws about 30 times a second (${calm} in 2 s; every frame would be 120)`);
+  check(calm >= 15 && calm <= 72, `a preset draws about 30 times a second (${calm} in 2 s, at least 15, at most 72; every frame would be 120)`);
   check(hid === 0 && back >= 5, `a hidden tab draws no wallpaper, and it comes back when shown (${hid} while hidden, ${back} in the next second)`);
   check(f.errors.length === 0, 'no page errors ' + f.errors.join(' | '));
   await f.close();
