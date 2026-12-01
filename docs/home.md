@@ -94,7 +94,8 @@ The owner's decisions (2026-11-16) replace *Sections or Open* (4.45.0): **the ba
   2. **Media**: Jellyfin and Audiobookshelf (`media.json`; never on the top bar; a section of their own, like Mealie, is not
      repeated here);
   3. **Other pages**: the `links.json` entries that are not sections;
-  4. **Settings**: Phone alerts, Mute sounds (a phone; the strip has its own on a computer) and Edit Today (the owner's).
+  4. **Settings**: Phone alerts, Mute sounds (a phone; the strip has its own on a computer), Wallpaper (the owner's, 4.72.0:
+     a panel to pick and tune the background, docs/scene.md "Wallpaper") and Edit Today (the owner's).
   An empty part has no heading. Esc, Close or a tap outside gives focus back to More.
 - **An integration** (a recipe app, a workout log) is a section when LeafyGrove reads from it, through status v2 (below);
   Mealie is the first (4.53.0, docs/mealie.md). Its own site is in Media when `media.json` names it, never twice.
@@ -172,7 +173,7 @@ Backups, Playground) are kept in `WORDS` as `was`, for the search the next build
   laptop, a phone on its side), the pills first drop their second line (a link's or a coming one's; still read out), then the weather goes, then the last
   pills fold into More, never Today or the place you are on; widen the window and they come back. Nothing scrolls sideways and
   nothing passes under Mute. More here holds the folded places, the media, the links to other pages and Settings (**Phone
-  alerts**, Edit Today), so Phone
+  alerts**, Wallpaper, Edit Today), so Phone
   alerts has a way in at every width; on a place inside it, More is the current one and a screen reader hears its name (no
   second line on screen: it made More, and so the strip, change shape from page to page). The strip has one shape on every
   page at a given width.

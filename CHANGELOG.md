@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.72.0 — 2026-12-01
+
+- Choose your own wallpaper: More → Settings → **Wallpaper** opens a panel, and the background changes behind it as you pick. Pick today's weather (the light that follows the sky, as before) or one of ten presets from the Lumina Loop studio, in two groups: Green (Open Canopy, Dense Canopy, Emerald Nocturne, Twilight Canopy, Jade Mist Pools, Deep Moss & Fern) and Classic (Kyoto Maple Dusk, Sakura Moonlight Drift, Golden Ginkgo Sanctuary, Nordic Willow & Borealis). Each draws its own light shafts, soft glows, fireflies or motes, and drifting leaves: maple, oak, cherry petals, willow leaves and the ginkgo's fan.
+- Three sliders tune what you picked: **Speed** (a quarter as fast to three times as fast), **Brightness** (50 to 150 %) and **Amount** (how many glows and motes, 25 to 200 %). **Save this look** keeps a tuned copy under Saved (up to six; Remove takes one away), and **Reset sliders** goes back to 1×, 100 % and 100 %. Your choice is kept on this device, like Mute sounds. Only the owner has the Wallpaper row; a learner keeps the weather.
+- Livelier by default: the weather look moves twice as fast as in 4.71.0, and every background is drawn about 30 times a second instead of 20. Still for the battery: nothing is drawn while the tab is hidden or in the Library's e-ink mode, and with reduced motion or a slow (e-ink) screen it is one still frame, now at whatever Brightness you chose.
+- Over a preset, or with Brightness above 100 %, the page title sits on a plate of dark glass like Olympus's, and so do Watch's agent chips (All, Argus, Hermes…) that are not picked, so their words stay easy to read; the stars hide behind a preset (they belong to the weather's night). The mountain stays with every wallpaper.
+- Tests: each preset is drawn and moves on a wide screen and a phone, loops without a seam, and stays under 400 pieces at Amount 200 %; the words on the sky on every page keep at least 4.5:1 against every preset at Brightness 150 %, at three moments of its loop and at both ends of the page; the battery tests (draws a second, wake-ups, hidden tab, e-ink, reduced motion) run with the weather look and again with a preset; the panel is checked by keyboard (arrow keys, Esc back to More), for 44 px targets, after a reload and at 375 px.
+
 ## 4.71.0 — 2026-12-01
 
 - Lumina moves on every page, and more than before: the light shafts sway further, each on its own slow swing, and brighten and dim; the soft glows wander and swell; the motes float slowly upward and fade at the edges. In 4.70.0 it held one still frame away from Olympus, which read as static.
