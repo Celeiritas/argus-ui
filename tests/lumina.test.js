@@ -1,6 +1,7 @@
 // 4.70.0 Smoked Obsidian Glass: Lumina, the light behind the scene (web/js/scene.js drawLumina, docs/scene.md), and the
 // LeafyHaptics bridge (web/js/core.js `haptic`). Since 4.71.0 Lumina moves on every page (Dax: livelier, battery-aware):
-// about 20 frames a second, nothing while the tab is hidden, one still frame with reduced motion, and the header's words
+// about 20 frames a second, nothing while the tab is hidden or in e-ink mode, one still frame with reduced motion (also
+// when it is switched on mid-visit), and the header's words
 // stay readable over the moving light. The bridge calls window.LeafyHaptics when the LeafyLauncher app provides it, and
 // breaks nothing when it is missing (every other test) or when it throws.
 const {BASE, check, page, center, shot, run} = require('./lib');
@@ -130,29 +131,54 @@ run(async b => {
   check(q.errors.length === 0, 'no page errors ' + q.errors.join(' | '));
 
   // ---- battery: Lumina draws about 20 times a second, not 60, and nothing while the tab is hidden. Counted as its big
-  // drawImage (the 240-px light buffer onto #lumina); document.hidden is faked, since a test page is never really hidden
+  // drawImage (the 240-px light buffer onto #lumina); document.hidden is faked, since a test page is never really hidden.
+  // The scene's own wake-ups are counted too (animation frames asked for by its loop()), against the frames the page
+  // actually got (a counter of our own), so the share holds on a slow test machine: calm, the loop sleeps 40 ms and wakes
+  // for a fraction of the frames; in rain it wakes for every frame
   const f = await page(b);
   await f.addInitScript(() => {
-    window.lumDraws = 0; window.__hide = false;
+    window.lumDraws = 0; window.__hide = false; window.loops = 0; window.frames = 0;
     const di = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (img, ...r) { if (this.canvas.id === 'lumina' && img.width === 240) lumDraws++; return di.call(this, img, ...r); };
     Object.defineProperty(Document.prototype, 'hidden', {get: () => !!window.__hide, configurable: true});
+    const rq = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = cb => { if (cb && cb.name === 'loop') loops++; return rq(cb); };
+    const count = () => { frames++; rq(count); }; rq(count);
   });
   const draws = async (ms, hide = false) => { await f.evaluate(h => { window.__hide = h; window.lumDraws = 0; }, hide); await f.waitForTimeout(ms); return f.evaluate(() => window.lumDraws); };
+  const wakes = async () => { await f.evaluate(() => { window.loops = 0; window.frames = 0; }); await f.waitForTimeout(2000); return f.evaluate(() => ({loops, frames, share: +(loops / Math.max(1, frames)).toFixed(2)})); };
   await f.goto(BASE + 'home?sky=clear&night=1'); await f.waitForTimeout(1200);
   const calm = await draws(2000);
   check(calm >= 10 && calm <= 56, `Home on a clear night: Lumina draws about 20 times a second (${calm} in 2 s; every frame would be 120)`);
+  const cw = await wakes();
+  // each wake-up is at least 40 ms after the last, so at most about 50 in 2 s whatever the machine; without the sleep it
+  // would be every frame the page drew
+  check(cw.loops >= 5 && cw.loops <= 54, `Home on a clear night: the scene sleeps 40 ms between frames (it woke ${cw.loops} times in 2 s, at most 50 with the sleep; the page drew ${cw.frames} frames, share ${cw.share})`);
   const hid = await draws(1000, true), back = await draws(1000);
   check(hid === 0 && back >= 5, `a hidden tab draws no light, and it comes back when shown (${hid} draws while hidden, ${back} in the next second)`);
+  // the Library's e-ink mode hides the scene (html.eink): nothing is drawn and the loop looks only once a second
+  await f.evaluate(() => document.documentElement.classList.add('eink')); await f.waitForTimeout(300);
+  const ink = await draws(2000), iw = await wakes();
+  await f.evaluate(() => document.documentElement.classList.remove('eink'));
+  const inkBack = await draws(2000);
+  check(ink === 0 && iw.loops <= 4 && inkBack >= 5, `e-ink mode: no light drawn and the loop all but asleep (${ink} draws, ${iw.loops} wake-ups in 2 s), back once it ends (${inkBack} draws in the next 2 s)`);
+  // reduced motion switched on while the page is open: the light stops at once (one still frame), and moves again when it is off
+  await f.emulateMedia({reducedMotion: 'reduce'}); await f.waitForTimeout(300);
+  const rmOn = await draws(2000);
+  await f.emulateMedia({reducedMotion: 'no-preference'});
+  const rmOff = await draws(1500);
+  check(rmOn === 0 && rmOff >= 5, `reduced motion turned on mid-visit stops the light (${rmOn} draws in 2 s), and it moves again once off (${rmOff} in 1.5 s)`);
   await f.goto(BASE + 'home?sky=rain'); await f.waitForTimeout(1200);
   const wet = await draws(2000);
-  check(wet >= 10 && wet <= 72, `Home in the rain: the rain falls every frame, the light still about 20 times a second (${wet} in 2 s)`);
+  check(wet >= 10 && wet <= 72, `Home in the rain: the light still about 20 times a second (${wet} in 2 s)`);
+  const ww = await wakes();
+  check(ww.frames >= 20 && ww.share >= .9, `Home in the rain: the rain falls every frame (the scene asked for ${ww.loops} of ${ww.frames} frames in 2 s, share ${ww.share})`);
   check(f.errors.length === 0, 'no page errors ' + f.errors.join(' | '));
 
   // ---- the header's words over the moving light: Home's title and the line under it against Lumina's pixels right behind
-  // them (behind(): no glass here), over about four minutes of the light's motion. The clock is paused and jumped ahead
-  // 4.9 s at a time, so each beam, glow and mote is caught at many points of its swing; the same sky and light lie behind
-  // Watch's and Learn's headers
+  // them (behind(): no glass here), over about two and a half hours of the light's motion. The clock is paused and jumped
+  // ahead by turns 4.9 s (a beam caught along its swing) and 377 s (the beams, glows and motes in a new line-up), so the
+  // sweep sees both the swing and many rare line-ups; the same sky and light lie behind Watch's and Learn's headers
   const sweep = async (w, hgt, q) => {
     const s = await page(b, w, hgt);
     await s.clock.install({time: new Date('2026-04-20T12:00:00Z')});
@@ -160,7 +186,7 @@ run(async b => {
     await s.clock.pauseAt(new Date('2026-04-20T12:01:00Z'));
     let worst = null; const seen = new Set();
     for (let i = 0; i < 48; i++) {
-      await s.clock.fastForward(4900); await s.clock.runFor(60);   // jump, then let one frame draw at the new time
+      await s.clock.fastForward(i % 2 ? 377000 : 4900); await s.clock.runFor(60);   // jump, then let one frame draw at the new time
       const r = await behind(s); seen.add((await shade(s)).toFixed(2));
       worst = worst ? worst.map((x, j) => r[j].ratio < x.ratio ? {...r[j], at: i} : x) : r.map(x => ({...x, at: i}));
     }

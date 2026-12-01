@@ -141,8 +141,9 @@ const scene = (() => {
   // the light's motion (4.71.0, Dax: livelier, on every page, battery-aware). Each beam, glow and mote keeps its own slow
   // period, so the picture never visibly repeats. Beams sway and breathe (at their peak no brighter than the laptop's first
   // cut), glows wander further, motes rise. A beam: x where it stands (share of the width), w its half width (share of the
-  // longer side), sway how far it swings, per seconds per swing, k its strength. The centres stay at least .12 of the width
-  // apart, as in 4.70.0 (.49-.75, .15-.37, .87-.95), so two bright cores never stack up behind the header's words
+  // longer side), sway how far it swings, per seconds per swing, k its strength. Where they stand stays at least .12 of the
+  // width apart (.49-.75, .15-.37, .87-.95), and all three lean by one shared angle (drawLumina), so their centres keep that
+  // gap at every height: two bright cores never stack up behind the header's words
   const BEAMS = [{x: .62, w: .28, sway: .13, per: 23, ph: 0, k: 1}, {x: .26, w: .19, sway: .11, per: 31, ph: 1.8, k: 1}, {x: .91, w: .11, sway: .04, per: 17, ph: 3.9, k: .6}];
   for (const q of bokehItems) { q.ax *= 1.8; q.ay *= 1.8; q.per = 26 + q.p0 / 6.283 * 22; }   // 26-48 s per wander
   for (const m of moteItems) { m.rise = .006 + m.p1 / 6.283 * .012; m.per = 9 + m.p0 / 6.283 * 8; }   // 55-170 s to climb the screen
@@ -182,12 +183,13 @@ const scene = (() => {
     dg.addColorStop(0, lumSky[0]); dg.addColorStop(.72, lumSky[1]); dg.addColorStop(1, lumSky[1]);
     lgx.globalCompositeOperation = 'source-over'; lgx.globalAlpha = 1;
     lgx.fillStyle = dg; lgx.fillRect(0, 0, bw, bh);
-    const md = Math.max(bw, bh), rad = th.deg * Math.PI / 180;
-    BEAMS.forEach((b, i) => {
+    // one lean for every beam, rocking slowly: beams that each leaned their own way met near the top (4.71.0 review)
+    const md = Math.max(bw, bh), tilt = th.deg * Math.PI / 180 + Math.sin(6.2832 * tSec / 37) * .07;
+    BEAMS.forEach(b => {
       const a = 6.2832 * tSec / b.per + b.ph;
       lgx.save(); lgx.globalCompositeOperation = 'screen';
       lgx.translate(bw * (b.x + Math.sin(a) * b.sway), bh * .46);
-      lgx.rotate(rad + Math.sin(a * .7 + i) * .07);
+      lgx.rotate(tilt);
       const hw = md * b.w, hh = md * .98;
       const tg = lgx.createLinearGradient(-hw, 0, hw, 0);
       tg.addColorStop(0, 'rgba(0,0,0,0)'); tg.addColorStop(.28, th.shaft);
@@ -300,15 +302,27 @@ const scene = (() => {
     if (!snow) cx.stroke(); cx.globalAlpha = 1;
   }
   // Rain and snow need every frame; Lumina alone sleeps 40 ms between frames (about 20 a second) instead of waking the
-  // page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again.
+  // page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again. In the Library's
+  // e-ink mode (html.eink, plugins/memory) the scene is hidden: nothing is drawn, and the loop only looks once a second
+  // whether it is back.
   function loop(t) {
     raf = 0;
     const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
-    if (!document.hidden) draw(dt, t / 1000);
-    if (W.sky === 'storm' && t > flashT) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
-    if (parts.length) raf = requestAnimationFrame(loop);
-    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, 40);
+    const off = document.documentElement.classList.contains('eink');
+    if (!document.hidden && !off) draw(dt, t / 1000);
+    if (W.sky === 'storm' && t > flashT && !off) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
+    if (parts.length && !off) raf = requestAnimationFrame(loop);
+    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, off ? 1000 : 40);
   }
+  // Reduced motion, or a screen that says it updates slowly (e-ink): one still frame of Lumina + weather. Either can change
+  // while the page is open (a system setting, a tablet's display mode); the scene follows at once.
+  const SLOW = matchMedia('(update: slow)'), still = () => RM.matches || SLOW.matches;
+  function motion() {
+    stop(); lastLum = -99;
+    if (still()) draw(0);
+    else raf = requestAnimationFrame(loop);
+  }
+  RM.addEventListener('change', motion); SLOW.addEventListener('change', motion);
   function stop() { cancelAnimationFrame(raf); clearTimeout(tick); raf = tick = 0; }
   // the massif keeps its full height: 'meet' when the screen is wide (the ranges run on past the sides), 'slice' when narrow
   function fit() {
@@ -330,11 +344,10 @@ const scene = (() => {
     SC.style.setProperty('--tufts', tuft(snowy ? '#9aa7b3' : '#24442f'));
     const glow = {clear: '#FFE27A', cloudy: '#E6D9A8', rain: '#9fc3ff', storm: '#cfe0ff', snow: '#ffffff', fog: '#d8dde2'}[W.sky];
     $$('.glow', SC).forEach(g => g.setAttribute('stop-color', glow));
-    plant(); fit(); size(); seed(); stop(); lastLum = -99; lumSky = null;
+    plant(); fit(); size(); seed(); lumSky = null;
     // Lumina moves on every page (4.71.0, Dax: livelier, battery-aware; it held a still frame off Olympus in 4.70.0, which
-    // read as static). Reduced motion: one still frame of Lumina + weather.
-    if (RM.matches) draw(0);
-    else raf = requestAnimationFrame(loop);
+    // read as static), except with reduced motion or on a slow screen (motion())
+    motion();
   }
   async function load() {
     try { const r = await (await fetch(url('api/sky'), {cache: 'no-store'})).json();
