@@ -3,7 +3,7 @@
 // at about 30 frames a second (each loops seamlessly), the weather look stays the default, Speed, Brightness and Amount tune
 // either, a tuned preset can be kept as one of his own, and the choice is kept per device (localStorage, like Mute sounds).
 // The light's measures (lit, stir, shade) are shared with lumina.test.js through lib.js.
-const {BASE, check, page, shot, run, noOverflow, lit, stir, shade} = require('./lib');
+const {BASE, check, page, shot, run, noOverflow, lit, stir, shade, skyWords} = require('./lib');
 run(async b => {
   const KEY = 'argus-wallpaper';
   const look = p => p.evaluate(() => ({id: document.documentElement.dataset.wallpaper, stars: getComputedStyle(document.getElementById('stars')).display}));
@@ -120,6 +120,51 @@ run(async b => {
   check((await look(r)).id === 'ginkgo-sunlit-sanctuary' && await lit(r) > 0 && await stir(r) === 0, 'reduced motion: picking another preset draws its still frame, and it stays still');
   check(r.errors.length === 0, 'no page errors ' + r.errors.join(' | '));
   await r.close();
+
+  // ---- every word on every page stays readable over every preset at its brightest (Brightness 150 %): WCAG AA, 4.5:1
+  // (3:1 for large text), measured by lib.js skyWords on a screenshot with the words made clear, so the mountain, the
+  // cards and the header's glass all count. Three moments of each loop, drawn on purpose on a still page (reduced
+  // motion), at the top and the bottom of the page; winter, the lightest season and the one live now.
+  const PAGES = ['home', 'argus', 'mentor', 'olympus'], PHONE = ['ginkgo-sunlit-sanctuary', 'sakura-moonlight-breeze', 'autumn-kyoto-twilight', 'nordic-willow-aurora'];
+  for (const [w, h, set] of [[1440, 900, ids], [375, 812, PHONE]]) {
+    const bad = new Map(); let samples = 0, fewest = Infinity, titled = 0;
+    for (const pg of PAGES) {
+      const q = await page(b, w, h); await q.emulateMedia({reducedMotion: 'reduce'});
+      await q.goto(BASE + pg + '?sky=clear&night=0&season=winter'); await q.waitForTimeout(1200);
+      const ends = await q.evaluate(() => document.documentElement.scrollHeight > innerHeight + 4) ? ['top', 'bottom'] : ['top'];
+      for (const id of set) {
+        await q.evaluate(id => wallpaper.set({pick: id, bright: 1.5, speed: 1, amount: 1}), id); await q.waitForTimeout(150);
+        const T = await q.evaluate(() => wallpaper.preset().loop);
+        for (const t of [0, T / 3, 2 * T / 3]) {
+          await q.evaluate(t => wallpaper.draw(document.getElementById('lumina').getContext('2d'), innerWidth, innerHeight, t), t);
+          for (const end of ends) {
+            await q.evaluate(end => scrollTo({top: end === 'top' ? 0 : document.documentElement.scrollHeight, behavior: 'instant'}), end);
+            const m = await skyWords(q); samples++; fewest = Math.min(fewest, m.runs.length);
+            if (end === 'top' && m.runs.some(u => /title > h1$/.test(u.sel))) titled++;
+            for (const u of m.runs) if (u.ratio < u.need) {
+              const key = `${pg} ${u.sel} "${u.text}"`, was = bad.get(key);
+              if (!was || u.ratio < was.ratio) bad.set(key, {ratio: u.ratio, need: u.need, at: `${end}, ${id} at ${t.toFixed(1)} s`, n: (was?.n || 0) + 1});
+              else was.n++;
+            }
+          }
+        }
+      }
+      check(q.errors.length === 0, `${w} ${pg}: no page errors ` + q.errors.join(' | '));
+      await q.close();
+    }
+    const list = [...bad].sort((x, y) => x[1].ratio / x[1].need - y[1].ratio / y[1].need).slice(0, 12).map(([k, v]) => `${k} ${v.ratio}:1 (needs ${v.need}; ${v.at}; ${v.n} times)`);
+    check(samples >= PAGES.length * set.length * 3 && fewest >= 1 && titled >= PAGES.length * set.length * 3,
+      `${w}: measured ${samples} screens, every one with words on it (fewest runs ${fewest}), the header's title in each at the top`);
+    check(bad.size === 0, `${w}: every word on every page keeps WCAG AA over every preset at Brightness 150 % (${bad.size} runs short)` + (list.length ? '\n        ' + list.join('\n        ') : ''));
+  }
+  // and the measure can fail: the header's title, its glass taken away, over a white sky
+  const c0 = await page(b); await c0.emulateMedia({reducedMotion: 'reduce'});
+  await c0.goto(BASE + 'home?sky=clear&night=0&season=winter'); await c0.waitForTimeout(1200);
+  await c0.evaluate(() => { document.documentElement.classList.remove('plated'); const c = document.getElementById('lumina'), g = c.getContext('2d');
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.restore(); });
+  const ctl = (await skyWords(c0)).runs.find(u => /title > h1$/.test(u.sel));
+  check(ctl && ctl.ratio < ctl.need, 'the measure catches a title with no glass over a white sky ' + JSON.stringify(ctl));
+  await c0.close();
 
   // ---- a phone turned or a window narrowed: the preset fills the new size, no sideways scroll
   const v = await page(b);
