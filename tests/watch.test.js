@@ -44,6 +44,10 @@ run(async b => {
   await p.evaluate(() => refresh()); await p.waitForTimeout(600);
   const fz = p.locator('.card[data-state="frozen"]').first();
   check(await fz.locator('.pill').textContent() === 'frozen' && await fz.locator('button[data-act="thaw"]').textContent() === 'Resume' && /\d+ frozen/.test(await p.locator('.ph .counts').allTextContents().then(t => t.join(' '))), 'a paused card says frozen and offers Resume; the group counts it as frozen');
+  // every god's header sits on dark glass, so the dimmed trees and snow never show through its words (4.70.0)
+  const glass = await p.evaluate(() => [...document.querySelectorAll('.persona .ph')].map(e => getComputedStyle(e).backgroundColor));
+  check(glass.length > 0 && glass.every(b => { const a = b.match(/[\d.]+/g).map(Number); return a.length === 4 && a[3] >= .85 && a[0] < 40 && a[1] < 40 && a[2] < 50; }),
+    'each god header has a dark backing behind its name and line ' + JSON.stringify([...new Set(glass)]));
   await shot(p, 'watch');
   // a failed task whose state says why shows it in words
   await p.evaluate(() => { const j = S.jobs.find(j => j.state === 'failed') || S.jobs[0]; j.state = 'failed'; j.reason = 'could not reach the share'; render(); });

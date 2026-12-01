@@ -303,9 +303,9 @@ run(async b => {
   const ph = await page(b, 375, 760); await ph.goto(BASE + 'mentor'); await ph.waitForTimeout(800);
   await ph.selectOption('#mdeck', 'argus-code'); await ph.waitForTimeout(600);
   check(await noOverflow(ph), 'phone: no sideways scrolling on a code card');
-  // the view buttons sit on the sky: the others keep a visible outline (--edge, 3:1), the chosen one is lighter with a bar (4.70.0)
-  const vb = await ph.evaluate(() => [...document.querySelectorAll('.views button')].map(e => { const s = getComputedStyle(e); return {on: e.getAttribute('aria-pressed') === 'true', edge: s.borderTopColor, bar: s.boxShadow}; }));
-  check(vb.filter(v => !v.on).every(v => v.edge === 'rgb(106, 142, 164)' && v.bar === 'none') && vb.filter(v => v.on).length === 1 && vb.filter(v => v.on).every(v => v.edge !== 'rgb(106, 142, 164)' && v.bar !== 'none'),
+  // the view buttons sit on the sky: the others keep a visible outline (--edge, 3:1), the chosen one has a teal fill, a brighter edge and a bar (4.70.0)
+  const vb = await ph.evaluate(() => [...document.querySelectorAll('.views button')].map(e => { const s = getComputedStyle(e); return {on: e.getAttribute('aria-pressed') === 'true', edge: s.borderTopColor, bar: s.boxShadow, fill: s.backgroundColor}; }));
+  check(vb.filter(v => !v.on).every(v => v.edge === 'rgb(106, 142, 164)' && v.bar === 'none') && vb.filter(v => v.on).length === 1 && vb.filter(v => v.on).every(v => v.edge !== 'rgb(106, 142, 164)' && v.bar !== 'none' && v.fill === 'rgb(35, 90, 88)'),
     'phone: the view buttons have outlines you can see, and the chosen one stands out ' + JSON.stringify(vb));
   await shot(ph, 'mentor-phone');
   await ph.locator('[data-view=modules]').click(); await ph.waitForTimeout(600);

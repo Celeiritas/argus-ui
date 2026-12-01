@@ -6,6 +6,10 @@
 /* day skies stay dark at the top, where the header's words sit on the sky (muted grey at least 5.3:1 down to a quarter of the
    screen), and open to a daytime blue lower down; nights are near black. Lumina paints over these same colours (scene.js) */
 #scene[data-sky=clear]{--sky1:#13283c;--sky2:#2b5274}#scene[data-sky=clear][data-night]{--sky1:#040a10;--sky2:#091620}
+/* Olympus on a clear day is brighter lower down (4.70.0 review): its only words on the open sky are the title and the line
+   under it, at the top, which stays dark; every other word there sits on glass (dock, pills, lab, dock hint). Other pages
+   keep the darker day, because their headings and muted lines sit on the sky further down */
+body.play #scene[data-sky=clear]:not([data-night]){--sky1:#122a42;--sky2:#4f8cbc}
 #scene[data-sky=cloudy]{--sky1:#17242f;--sky2:#34495a}#scene[data-sky=rain]{--sky1:#111c26;--sky2:#24384a}
 #scene[data-sky=storm]{--sky1:#0f1722;--sky2:#1f2c3d}#scene[data-sky=snow]{--sky1:#1a2a38;--sky2:#3d5468}#scene[data-sky=fog]{--sky1:#1c2a35;--sky2:#3d4f5d}
 #scene[data-night]:not([data-sky=clear]){--sky1:#040a10;--sky2:#0a1722}

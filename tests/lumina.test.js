@@ -11,6 +11,24 @@ run(async b => {
   // how light Lumina's picture is on average (0-255 luma): its sky is the CSS sky, day or night
   const shade = p => p.evaluate(() => { const c = document.getElementById('lumina'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let s = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 101) { s += .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]; n++; } return s / n; });
+  // the contrast of the title and the line under it against Lumina's own pixels right behind their words (WCAG 2 formula);
+  // the brightest 5 % of those pixels are left out, so a dust mote drifting past does not decide it
+  const behind = p => p.evaluate(() => {
+    const c = document.getElementById('lumina'), k = c.width / innerWidth, g = c.getContext('2d');
+    const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, lum = a => .2126 * lin(a[0]) + .7152 * lin(a[1]) + .0722 * lin(a[2]);
+    return ['.title h1', '.title .sub'].map(s => {
+      const e = document.querySelector(s), r = document.createRange(); r.selectNodeContents(e); const bx = r.getBoundingClientRect();
+      if (!bx.width || !bx.height) return {s, ratio: 0, why: 'no words to measure'};
+      const d = g.getImageData(Math.floor(bx.left * k), Math.floor(bx.top * k), Math.ceil(bx.width * k), Math.ceil(bx.height * k)).data, ls = [];
+      for (let i = 0; i < d.length; i += 4) ls.push(lum([d[i], d[i + 1], d[i + 2]]));
+      ls.sort((x, y) => x - y); const bg = ls[Math.floor(ls.length * .95)], fg = lum(getComputedStyle(e).color.match(/[\d.]+/g).map(Number));
+      return {s, ratio: +((Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05)).toFixed(2)};
+    });
+  });
+  // the worst of three moments, since Olympus's light sways
+  const words = async p => { let worst = null;
+    for (let i = 0; i < 3; i++) { const r = await behind(p); worst = worst ? worst.map((x, j) => r[j].ratio < x.ratio ? r[j] : x) : r; await p.waitForTimeout(500); }
+    return worst; };
 
   // ---- calm pages: one still frame (battery, e-ink, a page that does not pull the eye)
   const p = await page(b);
@@ -30,6 +48,8 @@ run(async b => {
   }
   await p.goto(BASE + 'home?sky=cloudy&night=0'); await p.waitForTimeout(1200);
   check(!await moving(p), 'Home on a cloudy day: still too (nothing falls)');
+  await p.goto(BASE + 'home?sky=clear&night=0'); await p.waitForTimeout(1200);
+  const homeDay = await shade(p);
 
   // ---- weather that moves, and the playground: Lumina moves with them
   await p.goto(BASE + 'home?sky=rain'); await p.waitForTimeout(1200);
@@ -40,8 +60,19 @@ run(async b => {
   check(ol.temple !== 'none' && ol.glow !== 'none' && ol.ground === 1 && ol.mount === 1, 'Olympus: the whole land and the temple on the summit ' + JSON.stringify(ol));
   const dayShade = await shade(p);
   check(dayShade > nightShade + 20, `a clear day is clearly lighter than a clear night (Lumina's average ${Math.round(dayShade)} against ${Math.round(nightShade)})`);
+  // Olympus's clear day is brighter than the calm pages' (4.70.0 review), and its words on the open sky still pass 4.5:1
+  check(dayShade > homeDay + 15, `Olympus on a clear day is lighter than Home's clear day (Lumina's average ${Math.round(dayShade)} against ${Math.round(homeDay)})`);
+  const ow = await words(p);
+  check(ow.every(x => x.ratio >= 4.5), 'Olympus on a clear day: the title and the line under it are at least 4.5:1 against the light behind them ' + JSON.stringify(ow));
+  const dh = await p.locator('#dockHelp').evaluate(e => getComputedStyle(e).backgroundColor);
+  check((a => a.length === 4 && a[3] >= .85 && a[0] < 40 && a[1] < 40 && a[2] < 50)(dh.match(/[\d.]+/g).map(Number)), 'the dock hint sits on dark glass, like the pills above it ' + dh);
   await shot(p, 'lumina-olympus-clear-day');
   check(p.errors.length === 0, 'no page errors ' + p.errors.join(' | '));
+  const op = await page(b, 375, 812); await op.goto(BASE + 'olympus?sky=clear&night=0'); await op.waitForTimeout(1200);
+  const opw = await words(op);
+  check(opw.every(x => x.ratio >= 4.5), 'phone 375, Olympus on a clear day: the title and the line under it are at least 4.5:1 ' + JSON.stringify(opw));
+  await shot(op, 'lumina-olympus-clear-day-phone');
+  check(op.errors.length === 0, 'no page errors on the phone ' + op.errors.join(' | '));
 
   // ---- reduced motion: always one still frame
   const q = await page(b); await q.emulateMedia({reducedMotion: 'reduce'});

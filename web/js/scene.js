@@ -49,7 +49,8 @@ const scene = (() => {
     night: {shaft: 'rgba(19,78,74,0.34)', core: 'rgba(52,211,153,0.20)', deg: 26, bokeh: [[20, 83, 74], [15, 118, 110], [56, 189, 248], [212, 180, 117]], mote: 'rgba(167,243,208,'},
     wet:   {shaft: 'rgba(30,64,96,0.36)', core: 'rgba(94,234,212,0.18)', deg: 21, bokeh: [[30, 58, 95], [21, 94, 117], [45, 212, 191], [147, 197, 253]], mote: 'rgba(186,230,253,'},
     frost: {shaft: 'rgba(56,92,118,0.30)', core: 'rgba(186,230,253,0.18)', deg: 28, bokeh: [[30, 58, 76], [51, 92, 117], [125, 211, 252], [226, 232, 240]], mote: 'rgba(226,232,240,'},
-    day:   {shaft: 'rgba(64,128,168,0.30)', core: 'rgba(246,212,140,0.20)', deg: 31, bokeh: [[64, 128, 168], [13, 148, 136], [125, 211, 252], [243, 206, 122]], mote: 'rgba(236,248,255,'}
+    // by day the motes are a few faint warm specks of dust in the sun, not white points that read as stars (4.70.0 review)
+    day:   {shaft: 'rgba(64,128,168,0.30)', core: 'rgba(246,212,140,0.20)', deg: 31, bokeh: [[64, 128, 168], [13, 148, 136], [125, 211, 252], [243, 206, 122]], mote: 'rgba(246,222,170,', motes: 8, moteA: .5}
   };
   let lumSky = null;   // [--sky1, --sky2] of the sky Lumina paints over; apply() clears it when the weather changes
   function bokehSprite(rgb) {
@@ -106,9 +107,10 @@ const scene = (() => {
       lx.globalAlpha = q.a * (.82 + .18 * Math.cos(ang + q.p1));
       lx.drawImage(sp, px - rr, py - rr, rr * 2, rr * 2);
     }
-    for (const m of moteItems) {
+    const nm = th.motes ?? moteItems.length, ma = th.moteA ?? 1;   // how many motes this mood shows, and how strong
+    for (const m of moteItems.slice(0, nm)) {
       const px = (m.x + Math.sin(ang + m.p0) * m.ax) * w, py = (m.y + Math.cos(ang + m.p1) * m.ay) * h;
-      const al = (m.a * (.6 + .4 * Math.sin(ang * 2 + m.p0))).toFixed(3);
+      const al = (m.a * ma * (.6 + .4 * Math.sin(ang * 2 + m.p0))).toFixed(3);
       lx.globalAlpha = 1; lx.fillStyle = th.mote + al + ')';
       lx.beginPath(); lx.arc(px, py, m.r * sf, 0, 6.2832); lx.fill();
     }
