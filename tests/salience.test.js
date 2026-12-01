@@ -198,8 +198,13 @@ run(async b => {
     await td.waitForTimeout(400); await shot(td, 'W-today-trouble-412-night'); await td.close();
     // a learner never sees any of it
     const ln = await page(b, 412, 915); await ln.goto(BASE + '?night=1'); await ln.waitForTimeout(800);
-    await ln.evaluate(() => { S.role = 'learner'; render(); }); await ln.waitForTimeout(300);
-    check(await ln.locator('.sat, .fixbtn, .need[data-key^="check-"], #satEdge:not([hidden])').count() === 0 && (await ln.locator('#satSay').textContent()) === '', 'a learner: no eye, no fix, no rows about the owner\'s programs, no sentence');
+    // the rows a learner does not see fade out for 200 ms first (.leaving, home.js draw()); a fixed 300 ms wait lost that race on
+    // a slow runner (run 46580942238), so wait until they are gone, then count each kind in one step and say what was found
+    await ln.evaluate(() => { S.role = 'learner'; render(); });
+    await ln.waitForFunction(() => !document.querySelector('#main .leaving'), null, {timeout: 3000}).catch(() => {});
+    const lv = await ln.evaluate(() => ({eye: $$('.sat').length, fix: $$('.fixbtn').length, rows: $$('.need[data-key^="check-"]').length,
+      edge: $$('#satEdge:not([hidden])').length, leaving: $$('#main .leaving').length, say: $('#satSay').textContent}));
+    check(!lv.eye && !lv.fix && !lv.rows && !lv.edge && lv.say === '', `a learner: no eye, no fix, no rows about the owner's programs, no sentence ${JSON.stringify(lv)}`);
     await ln.close();
     // reduced motion: no travel and no pulse, the eye is simply at the block
     const rm = await b.newPage({viewport: {width: 412, height: 915}, reducedMotion: 'reduce'}); await rm.addInitScript(spy);
