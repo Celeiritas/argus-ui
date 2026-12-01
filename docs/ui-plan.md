@@ -146,7 +146,8 @@ little height on chrome**, because ultrawides are short and phones are narrow.
 - **16:9:** the sections bar across the top. From 1200 px Today (once Home) puts the rows that need you beside the Open row, and the
   section cards across the whole width under them (docs/home.md). Argus is at most 22% of the height.
 - **Ultrawide** (2:1 or wider and 1800 px+): the sections bar is a 200 px rail down the left edge (weather and Mute at its foot),
-  content may run to 2400 px (`--wide`), and `--gutter` subtracts the rail (`--rail`).
+  content may run to 2400 px (`--wide`), and `--gutter` subtracts the rail (`--rail`). Watch is the exception (4.70.0): about
+  1700 px, centred, so each god's counts stay near his name and his cards fill the row under it.
 - Pages inside `main` never add `--gutter` themselves: `main` already centres and pads. (Home and plugin pages did, and that
   squeezed them to a one-word column on ultrawides before 4.19.0.)
 - Next: plugin pages can use the width too. The Throne caps itself at 880 px (zeus `plugin/page.css`); on wide screens it could

@@ -8,24 +8,118 @@ const scene = (() => {
   const seasonOf = (d, south) => { const m = (d.getMonth() + (south ? 6 : 0)) % 12; return m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'fall'; };
   // grass tufts (one tile, repeated along the ground)
   const tuft = c => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 16'><path d='M2 16 L5 6 L7 16 M12 16 L16 3 L18 16 M22 16 L24 8 L27 16 M34 16 L38 4 L40 16 M47 16 L49 9 L52 16 M58 16 L62 2 L64 16 M70 16 L72 7 L75 16 M82 16 L86 5 L88 16 M91 16 L93 9 L95 16' fill='${c}'/></svg>`)}")`;
-  // ---- trees: brown trunk; crown by season (summer green, fall red/orange/yellow, winter bare + snow, spring green + blossom)
-  const rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);
-  const PAL = {summer: ['#1d5238', '#286646', '#17402c', '#347a55'], fall: ['#9e3d2b', '#c47227', '#c9a236', '#8a3023', '#cf8b2e'], spring: ['#2f6e49', '#3f8459', '#255c3c', '#52996c']};
-  function treeSVG(kind) {
-    const wood = `<g class="wood" stroke="#6b4a2f" stroke-linecap="round" fill="none"><path d="M60 160 L59 104" stroke-width="9"/><path d="M59 118 Q46 98 34 84" stroke-width="5"/><path d="M59 108 Q72 88 86 76" stroke-width="5"/><path d="M59 104 L60 62" stroke-width="5"/><path d="M60 80 Q50 66 44 54" stroke-width="3"/><path d="M60 74 Q70 62 78 52" stroke-width="3"/><path d="M34 84 Q26 78 22 70 M86 76 Q94 70 98 62" stroke-width="2.5"/></g>`;
-    if (kind === 'winter') return `<svg viewBox="0 0 120 162">${wood}<g class="snowcap" stroke="#E6ECF1" stroke-linecap="round" fill="none" opacity=".9"><path d="M36 82 Q46 92 56 112" stroke-width="2.2"/><path d="M84 74 Q74 84 62 104" stroke-width="2.2"/><path d="M46 54 Q52 64 58 76 M76 52 Q70 62 62 72" stroke-width="1.8"/><path d="M24 68 Q28 76 34 82 M96 60 Q92 68 86 74" stroke-width="1.6"/></g><ellipse cx="60" cy="160" rx="30" ry="4" fill="#E6ECF1" opacity=".75"/></svg>`;
-    const pal = PAL[kind], blobs = [[60, 56, 30], [38, 72, 22], [82, 68, 24], [50, 40, 20], [72, 38, 20], [60, 80, 22]];
-    let crown = blobs.map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${pal[i % pal.length]}"/>`).join('');
-    crown += blobs.slice(0, 4).map(([x, y, r]) => `<circle cx="${x - r * .3}" cy="${y - r * .35}" r="${r * .45}" fill="#ffffff" opacity=".06"/>`).join('');
-    if (kind === 'spring') crown += Array.from({length: 14}, () => `<circle cx="${30 + rnd() * 60}" cy="${30 + rnd() * 55}" r="2.2" fill="#f2b6c6"/>`).join('');
-    const leaves = kind === 'fall' ? Array.from({length: 4}, (_, i) => `<ellipse class="leaf" cx="${40 + rnd() * 40}" cy="${60 + rnd() * 20}" rx="3" ry="1.8" fill="${pal[i % pal.length]}" style="--fd:${7 + rnd() * 6}s;--fdl:${rnd() * 8}s;--fx:${-50 + rnd() * 40}px"/>`).join('') : '';
-    return `<svg viewBox="0 0 120 162">${wood}<g class="crown">${crown}</g>${leaves}</svg>`;
+  // ---- trees: five kinds (cherry, oak, pine, birch, willow), each in three tones of its own (shade, mid, light; the light
+  // comes from the upper left). Spring: cherries in blossom and fresh greens; summer greens; fall reds and golds; winter bare
+  // branches under snow, the pine keeps its needles. Each tree has its own seeded random, so it looks the same on every
+  // visit and resize. data-top: where its crown (in winter its top branch) starts in the 120×162 drawing, for the owls.
+  const rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);   // the stars
+  const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const KINDS = ['cherry', 'oak', 'pine', 'birch', 'willow', 'cherry', 'birch', 'oak', 'pine', 'cherry'], SNOW = '#E6ECF1';
+  const TP = {   // [shade, mid, light] per kind and season (winter: bare, or the pine's summer needles)
+    oak:    {summer: ['#1b4a31', '#2a6644', '#3f8a58'], fall: ['#7a2f1f', '#b4532a', '#d98b35'], spring: ['#2a6a40', '#3f8a52', '#7cbf6a']},
+    cherry: {summer: ['#1f5234', '#2f6f45', '#4a9160'], fall: ['#8c2a22', '#c2442c', '#e27a3c'], spring: ['#d9849f', '#f2adc3', '#fcd9e4']},
+    birch:  {summer: ['#2c5a2e', '#4a8040', '#7aa856'], fall: ['#a8771d', '#d9a62b', '#f2cd5c'], spring: ['#4f8a3a', '#79b04f', '#b5d67a']},
+    pine:   {summer: ['#0f3326', '#1a4d36', '#2b6a4a']},
+    willow: {summer: ['#3b6a2c', '#5b8a3a', '#8cb35a'], fall: ['#9a8a2a', '#c9b240', '#e8d670'], spring: ['#5f8f36', '#86b54c', '#b9d878']}
+  };
+  const BARK = {oak: '#6b4a2f', cherry: '#5a3a32', birch: '#e9e5db', pine: '#5b4030', willow: '#6a5238'};
+  const f1 = v => +(+v).toFixed(1);
+  const C = (x, y, r, f, o = '') => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${f}"${o}/>`;
+  const E = (x, y, rx, ry, f, o = '') => `<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(rx)}" ry="${f1(ry)}" fill="${f}"${o}/>`;
+  const F = (d, f, o = '') => `<path d="${d}" fill="${f}"${o}/>`;
+  const L = (d, c, w, o = '') => `<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round"${o}/>`;
+  const qp = (a, c, b, t) => a + 2 * (c - a) * t + (a - 2 * c + b) * t * t;   // a point on a quadratic curve
+  function treeSVG(kind, season, r) {
+    const winter = season === 'winter', [sh, md, li] = TP[kind][season] || TP[kind].summer, bark = BARK[kind];
+    const j = (v, a) => v + (r() - .5) * 2 * a, SH = ' opacity=".28"';
+    const blobs = (list, f, a = 3) => list.map(([x, y, rr]) => C(j(x, a), j(y, a), rr, f)).join('');
+    const within = (list, n, f, r0, r1, o = '') => Array.from({length: n}, () => { const [x, y, rr] = list[Math.floor(r() * list.length)], a = r() * 6.283, d = r() * rr * .8;
+      return C(x + Math.cos(a) * d, y + Math.sin(a) * d, r0 + r() * (r1 - r0), f, o); }).join('');
+    // clumps with a lit rim on their upper left: each in the light tone, then again in the mid tone nudged down-right
+    const lit = (list, m, l) => list.map(([x, y, R]) => C(x, y, R, l)).join('') + list.map(([x, y, R]) => C(x + R * .16, y + R * .16, R * .93, m)).join('');
+    const limbs = (list, c = bark) => list.map(([d, w]) => L(d, c, w)).join('');
+    const snowOn = list => `<g class="snowcap" transform="translate(0 -1.6)" opacity=".92">${list.map(([d, w]) => L(d, SNOW, f1(w * .55))).join('')}</g>`;
+    // falling leaves or petals (CSS .leaf); they drift right, like the daytime leaves on the weather canvas
+    const drops = (n, cols, rx, ry, x0, x1, y0, y1) => Array.from({length: n}, (_, i) => `<ellipse class="leaf" cx="${f1(x0 + r() * (x1 - x0))}" cy="${f1(y0 + r() * (y1 - y0))}" rx="${rx}" ry="${ry}" fill="${cols[i % cols.length]}" style="--fd:${f1(7 + r() * 6)}s;--fdl:${f1(r() * 8)}s;--fx:${Math.round(10 + r() * 40)}px"/>`).join('');
+    let wood = '', crown = '', after = '', top = 20;
+    if (kind === 'oak') {                       // a broad round crown of big clumps
+      const br = [['M58 116 Q46 100 34 88', 5], ['M62 110 Q74 94 88 82', 5], ['M60 106 L60 70', 5]];
+      const tw = [['M60 82 Q50 68 44 56', 3], ['M60 76 Q70 64 78 54', 3], ['M34 88 Q26 82 22 74', 2.5], ['M88 82 Q96 76 100 68', 2.5]];
+      wood = F('M53 160 Q56 132 56 104 L64 104 Q64 132 67 160 Z', bark) + F('M60 160 Q60.5 132 60.5 104 L64 104 Q64 132 67 160 Z', '#000', SH) + limbs(winter ? br.concat(tw) : br);
+      if (winter) { after = snowOn([br[0], br[1], ...tw]); top = 52; }
+      else {
+        const mid = [[58, 56, 28], [36, 70, 20], [82, 64, 22], [48, 40, 18], [72, 38, 19]].map(([x, y, R]) => [j(x, 3), j(y, 3), R]);
+        crown = blobs([[64, 64, 30], [40, 78, 22], [86, 74, 22], [56, 92, 18], [76, 90, 18]], sh) + lit(mid, md, li)
+          + within(mid, 6, sh, 1.5, 2.5, ' opacity=".4"') + within(mid, 5, li, 1.8, 2.8, ' opacity=".55"');
+        if (season === 'fall') after = drops(4, [sh, md, li], 3, 1.8, 36, 84, 60, 84);
+      }
+    } else if (kind === 'cherry') {             // spreading limbs, a wide flat cloud of a crown; pink in spring
+      const br = [['M59 124 Q44 108 26 92', 5], ['M62 122 Q78 104 98 88', 5], ['M60 122 Q58 96 62 66', 4], ['M45 108 Q40 92 44 78', 3], ['M80 104 Q86 90 82 76', 3], ['M26 92 Q18 86 14 78', 2], ['M98 88 Q106 84 110 76', 2]];
+      wood = F('M55 160 Q57 140 58 122 L63 122 Q63 140 66 160 Z', bark) + F('M60.5 160 Q60.5 140 60.5 122 L63 122 Q63 140 66 160 Z', '#000', SH) + limbs(br)
+        + L('M57 150 h5 M58 140 h4 M58 132 h4', '#8a6a60', 1.2);   // the cherry's banded bark
+      if (winter) { after = snowOn([br[0], br[1], br[5], br[6]]); top = 66; }
+      else {
+        const mid = [[24, 76, 12], [38, 72, 14], [50, 80, 10], [82, 70, 13], [96, 68, 12], [104, 78, 9], [48, 44, 15], [64, 36, 16], [76, 46, 13]];
+        crown = E(32, 84, 24, 13, sh) + E(90, 80, 24, 13, sh) + E(60, 52, 30, 18, sh) + blobs(mid, md, 2) + blobs([[20, 70, 5], [36, 64, 6], [60, 28, 7], [80, 60, 5], [94, 60, 5], [46, 38, 6]], li, 2);
+        if (season === 'spring') { crown += within(mid, 16, '#fff0f4', 1.6, 2.6) + within(mid, 6, '#c9607f', .7, 1); after = drops(5, ['#f7c3d3', '#fbd9e3'], 2.6, 1.6, 22, 100, 50, 88); }
+        else if (season === 'fall') after = drops(4, [sh, md, li], 3, 1.8, 22, 100, 60, 88);
+      }
+    } else if (kind === 'birch') {              // a thin white trunk with dark marks, small airy clumps
+      const br = [['M60 96 Q48 84 40 70', 2.4], ['M60 84 Q72 72 80 58', 2.4], ['M60 70 Q54 56 50 44', 2], ['M61 62 Q66 46 70 34', 2]];
+      const tw = [['M40 70 Q33 66 30 58', 1.3], ['M80 58 Q87 54 90 46', 1.3], ['M50 44 Q46 38 46 30', 1.2], ['M48 80 Q42 78 38 82', 1.1], ['M72 70 Q78 70 82 74', 1.1]];
+      wood = F('M57 160 Q58 120 59 60 L62 60 Q62 120 63 160 Z', bark) + F('M60.4 160 Q60.6 120 60.6 60 L62 60 Q62 120 63 160 Z', '#8a8478', ' opacity=".35"')
+        + L('M58 150 h3 M59 138 h2.5 M58.5 126 h2 M59.6 112 h2 M58.8 98 h2.4 M59.4 86 h1.8 M59.4 74 h2', '#3b3633', 1.4) + limbs(winter ? br.concat(tw) : br, '#a9a49a');
+      if (winter) { after = snowOn([br[0], br[1], tw[0], tw[1], tw[3], tw[4]]); top = 40; }
+      else {
+        const mid = [[46, 92, 9], [66, 86, 10], [42, 72, 10], [70, 66, 10], [50, 52, 10], [64, 44, 10], [56, 28, 9], [78, 84, 7], [38, 84, 7]];
+        crown = blobs([[50, 96, 11], [70, 92, 11], [46, 76, 12], [74, 72, 12], [54, 56, 12], [68, 50, 11], [60, 34, 11]], sh, 2) + blobs(mid, md, 2)
+          + blobs([[42, 88, 4], [62, 80, 4], [38, 68, 4], [66, 60, 4], [46, 48, 4], [60, 40, 4], [52, 24, 4]], li, 1.5);
+        top = 18;
+        if (season === 'spring') crown += L(Array.from({length: 8}, () => { const [x, y] = mid[Math.floor(r() * mid.length)]; return `M${f1(j(x, 5))} ${f1(j(y, 4))} q1 3 0 6`; }).join(' '), '#c9c46a', 1.6);
+        else if (season === 'fall') after = drops(4, [sh, md, li], 2.4, 1.6, 40, 80, 40, 90);
+      }
+    } else if (kind === 'pine') {               // four tiers of boughs with jagged hems; evergreen, snow on the tips in winter
+      wood = F('M57 160 L58 120 L62 120 L63 160 Z', bark) + F('M60 160 L60 120 L62 120 L63 160 Z', '#000', SH);
+      top = 12;
+      const pts = p => p.map(([x, y]) => `${f1(x)} ${f1(y)}`).join(' L');
+      for (const [ay, by, hw] of [[64, 132, 45], [42, 104, 36], [22, 76, 27], [6, 50, 17]]) {   // bottom tier first
+        const hem = Array.from({length: 7}, (_, k) => [60 + hw - k * hw / 3, k % 2 ? by - 5 : by]);
+        crown += F(`M60 ${ay} L${pts(hem)} Z`, md) + F(`M60 ${ay} L${pts(hem.slice(0, 4))} Z`, sh)
+          + F(`M59 ${ay + 4} L${f1(60 - hw + 5)} ${by - 4} L${f1(60 - hw * .55)} ${by - 6} Z`, li, ' opacity=".8"');
+        // spring: short pale new shoots at the bough tips
+        if (season === 'spring') crown += L(hem.filter((_, k) => !(k % 2)).map(([x, y]) => `M${f1(x + (x > 60 ? -3 : x < 60 ? 3 : 0))} ${by - 2} l0 -4`).join(' '), '#9ad67f', 1.6);
+        if (winter) {   // a band of snow resting along each tier's hem, its top edge in soft drifts; a cap on the very top
+          const f = 1 - 7 / (by - ay), xl = 60 - hw * f, xr = 60 + hw * f, yt = by - 7;
+          let d = `M${60 + hw} ${by} L${pts(hem.slice(1))} L${f1(xl)} ${yt}`;
+          for (let s = 0; s < 6; s++) { const x0 = xl + (xr - xl) * s / 6, x1 = xl + (xr - xl) * (s + 1) / 6; d += ` Q${f1((x0 + x1) / 2)} ${yt - 3} ${f1(x1)} ${yt}`; }
+          crown += `<g class="snowcap">${F(d + ' Z', SNOW, ' opacity=".92"')}${ay === 6 ? F('M60 6 L65 18 L62 16 L60 19 L57 16 L55 18 Z', SNOW) : ''}</g>`;
+        }
+      }
+    } else {                                    // willow: an arching dome and long strands that hang to the ground
+      const br = [['M60 84 Q40 60 26 70', 4], ['M62 82 Q82 58 96 68', 4], ['M61 82 Q60 56 60 40', 3.5]];
+      wood = F('M55 160 Q58 136 57 112 Q56 96 60 80 L64 80 Q62 98 63 112 Q64 136 67 160 Z', bark) + F('M61 160 Q61 136 60.5 112 Q60 96 62 80 L64 80 Q62 98 63 112 Q64 136 67 160 Z', '#000', SH) + limbs(br);
+      const strands = n => Array.from({length: n}, () => { const x = 22 + r() * 76, y0 = 44 + r() * 12, y1 = 104 + r() * 32, dx = 3 + r() * 7;
+        return `M${f1(x)} ${f1(y0)} Q${f1(x + dx * .2)} ${f1((y0 + y1) / 2)} ${f1(x + dx)} ${f1(y1)}`; }).join(' ');
+      if (winter) {                             // bare golden twigs hanging from the two arches
+        wood += L(Array.from({length: 10}, (_, k) => { const [a, c, b] = k % 2 ? [[60, 84], [40, 60], [26, 70]] : [[62, 82], [82, 58], [96, 68]], t = .3 + .14 * (k >> 1);
+          const x = qp(a[0], c[0], b[0], t), y = qp(a[1], c[1], b[1], t), y1 = y + 42 + r() * 30; return `M${f1(x)} ${f1(y)} Q${f1(x + 1)} ${f1((y + y1) / 2)} ${f1(x + 4)} ${f1(y1)}`; }).join(' '), '#9a7a3a', 1.2);
+        after = snowOn([br[0], br[1]]); top = 38;
+      } else {
+        // the dome: a row of soft clumps along the arches (lit rims), strands hanging behind and in front
+        crown = L(strands(8), sh, 3.2) + blobs([[30, 56, 13], [46, 46, 17], [66, 42, 18], [86, 52, 14], [60, 56, 16]], sh, 2)
+          + lit([[34, 52, 11], [50, 42, 15], [68, 38, 15], [84, 48, 11]].map(([x, y, R]) => [j(x, 2), j(y, 2), R]), md, li) + L(strands(8), md, 3.2) + L(strands(6), li, 1.4);
+        top = 26;
+        if (season === 'fall') after = drops(4, [md, li], 3.4, 1.2, 26, 94, 70, 110);
+      }
+    }
+    const ground = winter ? E(60, 160, 30, 4, SNOW, ' opacity=".75"') : E(60, 160, 30, 3.5, '#0b1a12', ' opacity=".35"');
+    return {svg: `<svg viewBox="0 0 120 162">${winter ? '' : ground}<g class="wood">${wood}</g><g class="crown">${crown}</g>${after}${winter ? ground : ''}</svg>`, top};
   }
   function plant(fresh) {
     const w = innerWidth, keep = fresh ? {} : Object.fromEntries($$('.tree').map(t => [t.dataset.tree, ['struck', 'statue'].filter(k => t.classList.contains(k))]));
     const spots = onOlympus ? (w < 768 ? [.07, .3, .7, .93] : [.03, .09, .16, .24, .32, .68, .76, .84, .91, .97]) : w < 768 ? [.08, .92] : w < 1600 ? [.05, .15, .85, .95] : [.04, .12, .21, .79, .88, .96];
-    $('#trees').innerHTML = spots.map((x, i) => { const h = 130 + ((i * 37) % 4) * 18 + (w < 768 ? -30 : 0);
-      return `<div class="tree" data-tree="${i}" style="left:${x * 100}%;width:${h * .74}px"><div class="sway" style="--sway:${6 + i % 3}s;--lean:${(.6 + W.wind / 25).toFixed(2)}deg">${treeSVG(season)}</div></div>`; }).join('');
+    $('#trees').innerHTML = spots.map((x, i) => { const h = 130 + ((i * 37) % 4) * 18 + (w < 768 ? -30 : 0), kind = KINDS[i % KINDS.length], t = treeSVG(kind, season, m32(97 + i * 131));
+      return `<div class="tree" data-tree="${i}" data-kind="${kind}" data-top="${t.top}" style="left:${x * 100}%;width:${h * .74}px"><div class="sway" style="--sway:${6 + i % 3}s;--lean:${(.6 + W.wind / 25).toFixed(2)}deg">${t.svg}</div></div>`; }).join('');
     $$('.tree').forEach(t => (keep[t.dataset.tree] || []).forEach(k => t.classList.add(k)));
   }
   // ---- stars for clear nights
@@ -33,7 +127,6 @@ const scene = (() => {
   // ---- Lumina Loop optical canopy engine: 240p bilinear volumetric light shafts + cached matte screen bokeh + dew motes
   const lv = $('#lumina'), lx = lv ? lv.getContext('2d') : null;
   const lBuf = document.createElement('canvas'), lgx = lBuf.getContext('2d'), bCache = new Map();
-  const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const lrng = m32(4209);
   const bokehItems = Array.from({length: 13}, (_, i) => ({
     x: .08 + lrng() * .84, y: .08 + lrng() * .78, r: 68 + lrng() * 140,
@@ -49,8 +142,8 @@ const scene = (() => {
     night: {shaft: 'rgba(19,78,74,0.34)', core: 'rgba(52,211,153,0.20)', deg: 26, bokeh: [[20, 83, 74], [15, 118, 110], [56, 189, 248], [212, 180, 117]], mote: 'rgba(167,243,208,'},
     wet:   {shaft: 'rgba(30,64,96,0.36)', core: 'rgba(94,234,212,0.18)', deg: 21, bokeh: [[30, 58, 95], [21, 94, 117], [45, 212, 191], [147, 197, 253]], mote: 'rgba(186,230,253,'},
     frost: {shaft: 'rgba(56,92,118,0.30)', core: 'rgba(186,230,253,0.18)', deg: 28, bokeh: [[30, 58, 76], [51, 92, 117], [125, 211, 252], [226, 232, 240]], mote: 'rgba(226,232,240,'},
-    // by day the motes are a few faint warm specks of dust in the sun, not white points that read as stars (4.70.0 review)
-    day:   {shaft: 'rgba(64,128,168,0.30)', core: 'rgba(246,212,140,0.20)', deg: 31, bokeh: [[64, 128, 168], [13, 148, 136], [125, 211, 252], [243, 206, 122]], mote: 'rgba(246,222,170,', motes: 8, moteA: .5}
+    // by day no motes (they read as stars): the season's leaves drift on the weather canvas instead (drawLeaves, 4.70.0 review round 3)
+    day:   {shaft: 'rgba(64,128,168,0.30)', core: 'rgba(246,212,140,0.20)', deg: 31, bokeh: [[64, 128, 168], [13, 148, 136], [125, 211, 252], [243, 206, 122]], mote: 'rgba(246,222,170,', motes: 0}
   };
   let lumSky = null;   // [--sky1, --sky2] of the sky Lumina paints over; apply() clears it when the weather changes
   function bokehSprite(rgb) {
@@ -107,10 +200,9 @@ const scene = (() => {
       lx.globalAlpha = q.a * (.82 + .18 * Math.cos(ang + q.p1));
       lx.drawImage(sp, px - rr, py - rr, rr * 2, rr * 2);
     }
-    const nm = th.motes ?? moteItems.length, ma = th.moteA ?? 1;   // how many motes this mood shows, and how strong
-    for (const m of moteItems.slice(0, nm)) {
+    for (const m of moteItems.slice(0, th.motes ?? moteItems.length)) {   // how many motes this mood shows
       const px = (m.x + Math.sin(ang + m.p0) * m.ax) * w, py = (m.y + Math.cos(ang + m.p1) * m.ay) * h;
-      const al = (m.a * ma * (.6 + .4 * Math.sin(ang * 2 + m.p0))).toFixed(3);
+      const al = (m.a * (.6 + .4 * Math.sin(ang * 2 + m.p0))).toFixed(3);
       lx.globalAlpha = 1; lx.fillStyle = th.mote + al + ')';
       lx.beginPath(); lx.arc(px, py, m.r * sf, 0, 6.2832); lx.fill();
     }
@@ -118,6 +210,57 @@ const scene = (() => {
   }
   // ---- weather canvas: rain streaks / snowflakes; storms flash behind Olympus
   const cv = $('#wx'), cx = cv.getContext('2d'); let parts = [], raf = 0, last = 0, lastLum = -99, flashT = 0;
+  // ---- daytime leaves on the weather canvas (in place of motes): the season's own leaves drift down-wind on a 24 s loop,
+  // each swaying and turning as it goes, a little bigger and stronger the nearer it is. Spring: cherry petals; summer: a few
+  // green leaves; fall: maple, oak and plain leaves in reds and golds; winter: none. Only on Olympus and Watch (Watch: the
+  // lower half only and at 60 %, like its land), only by day; a still frame wherever Lumina holds one.
+  const LEAF = {   // drawn in an 80×84 box around 0,0
+    petal: 'M0 36 C-18 26 -30 0 -16 -30 Q-8 -36 0 -26 Q8 -36 16 -30 C30 0 18 26 0 36Z',
+    ovate: 'M0 -40 C22 -24 22 18 0 40 C-22 18 -22 -24 0 -40Z',
+    maple: 'M0 -42 L8 -20 L28 -30 L20 -8 L40 4 L16 10 L22 30 L4 20 L2 42 L-2 42 L-4 20 L-22 30 L-16 10 L-40 4 L-20 -8 L-28 -30 L-8 -20Z',
+    oak: 'M0 -40 C12 -40 16 -30 10 -24 C24 -24 26 -10 12 -6 C24 0 22 14 8 16 C16 22 12 32 2 30 L0 40 L-2 30 C-12 32 -16 22 -8 16 C-22 14 -24 0 -12 -6 C-26 -10 -24 -24 -10 -24 C-16 -30 -12 -40 0 -40Z'
+  };
+  const LSEASON = {
+    spring: {shapes: ['petal'], cols: [[246, 193, 209], [242, 167, 191], [251, 217, 227], [233, 138, 169]], n: 16, s0: 10, s1: 20, cyc: 2, op: .6},
+    summer: {shapes: ['ovate'], cols: [[52, 122, 85], [40, 102, 70], [90, 150, 90]], n: 7, s0: 14, s1: 24, cyc: 1, op: .45},
+    fall:   {shapes: ['maple', 'oak', 'ovate'], cols: [[196, 68, 44], [214, 120, 46], [217, 166, 43], [158, 61, 43]], n: 14, s0: 16, s1: 30, cyc: 1, op: .55}
+  };
+  const leafItems = Array.from({length: 16}, (_, i) => { const r = m32(7001 + i * 6151); return {x: r(), y: r(), depth: .2 + .8 * r(), ph: r(), rot: r() * 6.283, sw: r() * 6.283, cm: r(), sz: r()}; });
+  const leafCache = new Map(), cl = v => Math.max(0, Math.min(255, Math.round(v)));
+  function leafSprite(shape, rgb) {   // lit from the upper left: light at the top-left tip, the base colour, a darker lower right
+    const k = shape + rgb; if (leafCache.has(k)) return leafCache.get(k);
+    const s = document.createElement('canvas'); s.width = s.height = 96;
+    const g = s.getContext('2d'), p = new Path2D(LEAF[shape]), [r0, g0, b0] = rgb;
+    g.translate(48, 48);
+    const lg = g.createLinearGradient(-30, -30, 30, 30);
+    lg.addColorStop(0, `rgb(${cl(r0 + 28)},${cl(g0 + 22)},${cl(b0 + 15)})`); lg.addColorStop(.6, `rgb(${r0},${g0},${b0})`); lg.addColorStop(1, `rgb(${cl(r0 - 35)},${cl(g0 - 35)},${cl(b0 - 25)})`);
+    g.fillStyle = lg; g.fill(p);
+    g.strokeStyle = `rgba(${cl(r0 - 60)},${cl(g0 - 60)},${cl(b0 - 45)},.5)`; g.lineWidth = 1.5; g.stroke(p);
+    if (shape !== 'petal') { g.beginPath(); g.moveTo(0, -34); g.lineTo(0, 36); g.lineWidth = 1.6; g.stroke(); }   // the midrib
+    leafCache.set(k, s); return s;
+  }
+  const ss = t => t * t * (3 - 2 * t), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const edge = v => ss(clamp((v - .04) / .06, 0, 1)) * ss(clamp((.96 - v) / .06, 0, 1));   // fade out near each side
+  function drawLeaves(tSec) {
+    const L = LSEASON[season];
+    if (!L || luminaTheme() !== LTHEMES.day || !(onOlympus || !side)) return;
+    const w = innerWidth, h = innerHeight, wind = clamp(W.wind / 25, .2, 1), dir = 36 * Math.PI / 180, sway = .5;
+    const loop = (tSec % 24) / 24, sf = clamp(Math.min(w, h) / 900, .7, 1.2), yt = onOlympus ? .22 : .45, fade = onOlympus ? 1 : .6;
+    for (let i = 0; i < L.n; i++) {
+      const q = leafItems[i], lp = ((loop * L.cyc + q.ph) % 1 + 1) % 1, a = 2 * Math.PI * lp, c = lp - .5;
+      const travel = .65 * (.35 + .65 * wind) * (.5 + .5 * q.depth), sa = .085 * sway * (.4 + .6 * q.depth);
+      const so = sa * Math.sin(2 * a + q.sw) + sa * .35 * Math.cos(3 * a + q.rot);   // the side-to-side sway across the path
+      const x = (((q.x + Math.cos(dir) * c * travel + Math.cos(dir + Math.PI / 2) * so) % 1) + 1) % 1;
+      const y = (((q.y + Math.sin(dir) * c * travel + Math.sin(dir + Math.PI / 2) * so) % 1) + 1) % 1;
+      const rot = q.rot + dir * .5 + .65 * sway * Math.sin(a + q.sw), fy = .32 + .68 * Math.abs(Math.cos(a + q.rot));   // fy: the leaf turning over
+      const env = ss(Math.min(1, lp / .12)) * ss(Math.min(1, (1 - lp) / .12));
+      const al = env * edge(x) * edge(y) * L.op * (.55 + .45 * q.depth) * fade;
+      if (al < .01) continue;
+      const sp = leafSprite(L.shapes[i % L.shapes.length], L.cols[Math.floor(q.cm * L.cols.length)]), ds = (L.s0 + (L.s1 - L.s0) * q.sz) * sf * 1.45;
+      cx.save(); cx.globalAlpha = al; cx.translate(x * w, (yt + (1 - yt) * y) * h); cx.rotate(rot); cx.scale(1, fy);
+      cx.drawImage(sp, -ds / 2, -ds / 2, ds, ds); cx.restore();
+    }
+  }
   function size() {
     const d = Math.min(2, devicePixelRatio || 1);
     cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0);
@@ -129,9 +272,10 @@ const scene = (() => {
     parts = Array.from({length: Math.min(900, n | 0)}, () => ({x: Math.random() * innerWidth, y: Math.random() * innerHeight, z: .4 + Math.random() * .6, p: Math.random() * 6.28}));
   }
   function draw(dt, tSec = 8.4) {
-    if (tSec - lastLum >= .03 || dt === 0) { lastLum = tSec; drawLumina(tSec); }
+    const lum = tSec - lastLum >= .03 || dt === 0;   // Lumina and the leaves: about 30 frames a second at most
+    if (lum) { lastLum = tSec; drawLumina(tSec); }
+    if (!parts.length) { if (lum) { cx.clearRect(0, 0, innerWidth, innerHeight); drawLeaves(tSec); } return; }
     cx.clearRect(0, 0, innerWidth, innerHeight);
-    if (!parts.length) return;
     const snow = W.sky === 'snow', slant = Math.min(.5, W.wind / 60);
     cx.strokeStyle = 'rgba(167,182,196,.32)'; cx.fillStyle = 'rgba(230,236,241,.75)'; cx.lineWidth = 1;
     if (!snow) cx.beginPath();

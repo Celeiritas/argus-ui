@@ -78,6 +78,8 @@ run(async b => {
   const grey = await card.evaluate(e => { const c = v => { const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.append(s); const x = getComputedStyle(s).color; s.remove(); return x; };
     return {name: getComputedStyle(e.querySelector('.job')).color, value: getComputedStyle(e.querySelector('dd')).color, powder: c('--powder')}; });
   check(grey.name === grey.powder && grey.value === grey.powder, `the whole card is quiet: its name and values in the grey too (${JSON.stringify(grey)})`);
+  const calm = await card.evaluate(e => /3px 0px 0px/.test(getComputedStyle(e).boxShadow));
+  check(!calm, 'a known failure loses the failed card\'s red bar and tint');
   check(await card.locator('button.knownbtn').textContent() === 'Unmark', 'the card offers Unmark');
   // the phone's All view: Hermes, its only failure known, is one line that counts it and opens Hermes' page
   const a = await page(b, 412, 915); await a.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));

@@ -11,16 +11,20 @@ run(async b => {
   // how light Lumina's picture is on average (0-255 luma): its sky is the CSS sky, day or night
   const shade = p => p.evaluate(() => { const c = document.getElementById('lumina'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let s = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 101) { s += .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]; n++; } return s / n; });
-  // the contrast of the title and the line under it against Lumina's own pixels right behind their words (WCAG 2 formula);
-  // the brightest 5 % of those pixels are left out, so a dust mote drifting past does not decide it
+  // the contrast of the title and the line under it against Lumina's own pixels right behind their words (WCAG 2 formula),
+  // seen through the title's plate of glass where it has one (each pixel under the plate's colour at its alpha; the blur
+  // only evens them out, so leaving it out is the stricter reading); the brightest 5 % are left out, so a leaf drifting past
+  // does not decide it
   const behind = p => p.evaluate(() => {
     const c = document.getElementById('lumina'), k = c.width / innerWidth, g = c.getContext('2d');
     const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, lum = a => .2126 * lin(a[0]) + .7152 * lin(a[1]) + .0722 * lin(a[2]);
+    const [pr, pg, pb, pa = 1] = getComputedStyle(document.querySelector('.title')).backgroundColor.match(/[\d.]+/g).map(Number);
+    const over = (v, q) => q * pa + v * (1 - pa);
     return ['.title h1', '.title .sub'].map(s => {
       const e = document.querySelector(s), r = document.createRange(); r.selectNodeContents(e); const bx = r.getBoundingClientRect();
       if (!bx.width || !bx.height) return {s, ratio: 0, why: 'no words to measure'};
       const d = g.getImageData(Math.floor(bx.left * k), Math.floor(bx.top * k), Math.ceil(bx.width * k), Math.ceil(bx.height * k)).data, ls = [];
-      for (let i = 0; i < d.length; i += 4) ls.push(lum([d[i], d[i + 1], d[i + 2]]));
+      for (let i = 0; i < d.length; i += 4) ls.push(lum([over(d[i], pr), over(d[i + 1], pg), over(d[i + 2], pb)]));
       ls.sort((x, y) => x - y); const bg = ls[Math.floor(ls.length * .95)], fg = lum(getComputedStyle(e).color.match(/[\d.]+/g).map(Number));
       return {s, ratio: +((Math.max(fg, bg) + .05) / (Math.min(fg, bg) + .05)).toFixed(2)};
     });
@@ -60,12 +64,17 @@ run(async b => {
   check(ol.temple !== 'none' && ol.glow !== 'none' && ol.ground === 1 && ol.mount === 1, 'Olympus: the whole land and the temple on the summit ' + JSON.stringify(ol));
   const dayShade = await shade(p);
   check(dayShade > nightShade + 20, `a clear day is clearly lighter than a clear night (Lumina's average ${Math.round(dayShade)} against ${Math.round(nightShade)})`);
-  // Olympus's clear day is brighter than the calm pages' (4.70.0 review), and its words on the open sky still pass 4.5:1
-  check(dayShade > homeDay + 15, `Olympus on a clear day is lighter than Home's clear day (Lumina's average ${Math.round(dayShade)} against ${Math.round(homeDay)})`);
+  // Olympus's clear day is a real day blue (4.70.0 review round 3): its title and line sit on a plate of dark glass and still
+  // pass 4.5:1 through it
+  check(dayShade > homeDay + 40, `Olympus on a clear day is far lighter than Home's clear day (Lumina's average ${Math.round(dayShade)} against ${Math.round(homeDay)})`);
+  const darkGlass = c => (a => a.length === 4 && a[3] >= .85 && a[0] < 40 && a[1] < 40 && a[2] < 50)(c.match(/[\d.]+/g).map(Number));
+  const tp = await p.locator('.title').evaluate(e => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), h = e.parentElement.getBoundingClientRect();
+    return {bg: s.backgroundColor, blur: (s.backdropFilter || s.webkitBackdropFilter || '').includes('blur'), w: Math.round(r.width), row: Math.round(h.width)}; });
+  check(darkGlass(tp.bg) && tp.blur && tp.w < tp.row * .7, 'Olympus: the title and its line sit on a plate of dark glass, as wide as its words ' + JSON.stringify(tp));
   const ow = await words(p);
-  check(ow.every(x => x.ratio >= 4.5), 'Olympus on a clear day: the title and the line under it are at least 4.5:1 against the light behind them ' + JSON.stringify(ow));
+  check(ow.every(x => x.ratio >= 4.5), 'Olympus on a clear day: the title and the line under it are at least 4.5:1 through their glass ' + JSON.stringify(ow));
   const dh = await p.locator('#dockHelp').evaluate(e => getComputedStyle(e).backgroundColor);
-  check((a => a.length === 4 && a[3] >= .85 && a[0] < 40 && a[1] < 40 && a[2] < 50)(dh.match(/[\d.]+/g).map(Number)), 'the dock hint sits on dark glass, like the pills above it ' + dh);
+  check(darkGlass(dh), 'the dock hint sits on dark glass, like the pills above it ' + dh);
   await shot(p, 'lumina-olympus-clear-day');
   check(p.errors.length === 0, 'no page errors ' + p.errors.join(' | '));
   const op = await page(b, 375, 812); await op.goto(BASE + 'olympus?sky=clear&night=0'); await op.waitForTimeout(1200);
@@ -73,6 +82,31 @@ run(async b => {
   check(opw.every(x => x.ratio >= 4.5), 'phone 375, Olympus on a clear day: the title and the line under it are at least 4.5:1 ' + JSON.stringify(opw));
   await shot(op, 'lumina-olympus-clear-day-phone');
   check(op.errors.length === 0, 'no page errors on the phone ' + op.errors.join(' | '));
+
+  // ---- by day the season's leaves drift on the weather canvas (4.70.0 review round 3): on Olympus, in the lower half of Watch,
+  // never on Home, none in winter. And the trees are five kinds, each in its own leaves; a spring cherry is in blossom
+  const wxLit = (p, a = 0, z = 1) => p.evaluate(([a, z]) => { const c = document.getElementById('wx'), y0 = Math.floor(c.height * a);
+    const d = c.getContext('2d').getImageData(0, y0, c.width, Math.max(1, Math.floor(c.height * z) - y0)).data;
+    let n = 0; for (let i = 3; i < d.length; i += 4 * 7) if (d[i]) n++; return n; }, [a, z]);
+  const wxFrame = p => p.evaluate(() => document.getElementById('wx').toDataURL());
+  const grove = p => p.$$eval('#trees .tree', ts => ts.map(t => ({kind: t.dataset.kind, top: t.dataset.top,
+    blossom: t.querySelectorAll('circle[fill="#fff0f4"]').length, falling: t.querySelectorAll('.leaf').length})));
+  await p.goto(BASE + 'olympus?sky=clear&night=0&season=spring'); await p.waitForTimeout(1200);
+  const wa = await wxFrame(p); await p.waitForTimeout(700);
+  check(await wxLit(p) > 0 && wa !== await wxFrame(p), 'Olympus on a clear spring day: petals drift on the weather canvas');
+  const spring = await grove(p), cherries = spring.filter(t => t.kind === 'cherry');
+  check(new Set(spring.map(t => t.kind)).size >= 4 && spring.every(t => /^\d+$/.test(t.top)), 'Olympus: trees of at least four kinds, each saying where its crown starts (for the owls) ' + JSON.stringify(spring.map(t => t.kind + ':' + t.top)));
+  check(cherries.length > 0 && cherries.every(t => t.blossom > 0 && t.falling > 0), 'spring: every cherry is in blossom and lets petals fall ' + JSON.stringify(cherries));
+  await shot(p, 'lumina-olympus-spring-day');
+  await p.goto(BASE + 'argus?sky=clear&night=0&season=spring'); await p.waitForTimeout(1200);
+  const wl = {low: await wxLit(p, .45), high: await wxLit(p, 0, .4)};
+  check(wl.low > 0 && wl.high === 0, 'Watch on a clear spring day: petals in the lower half only, clear of the cards above ' + JSON.stringify(wl));
+  await p.goto(BASE + 'home?sky=clear&night=0&season=spring'); await p.waitForTimeout(1200);
+  check(await wxLit(p) === 0, 'Home on a clear spring day: no petals (a calm page)');
+  await p.goto(BASE + 'olympus?sky=clear&night=0&season=winter'); await p.waitForTimeout(1200);
+  const winter = await grove(p);
+  check(await wxLit(p) === 0 && winter.every(t => t.falling === 0 && /^\d+$/.test(t.top)), 'winter: no leaves on the canvas or falling from the bare trees ' + JSON.stringify(winter.map(t => t.kind + ':' + t.top)));
+  check(p.errors.length === 0, 'no page errors with the seasons ' + p.errors.join(' | '));
 
   // ---- reduced motion: always one still frame
   const q = await page(b); await q.emulateMedia({reducedMotion: 'reduce'});

@@ -299,11 +299,12 @@ const playground = (() => {
     const sk = $$('.skel.up:not(.dying):not(.statue)').filter(free).find(s => Math.abs(s.getBoundingClientRect().left + 23 - x) < 70);
     return sk || null;
   }
-  // where an owl sits in its host's own box (trees are 120×162 in their SVG; the crown's top is near y 20, a bare winter tree's top branch near y 52)
+  // where an owl sits in its host's own box (trees are 120×162 in their SVG; each tree's data-top is where its crown, or in
+  // winter its top branch, starts: plant() in scene.js)
   function seatIn(host, x) {
-    const r = host.getBoundingClientRect();
     if (!host) return null;
-    if (host.classList.contains('tree')) return [r.width / 2 - 20, r.height * (scene.season === 'winter' ? 52 : 22) / 162 - 42];
+    const r = host.getBoundingClientRect();
+    if (host.classList.contains('tree')) return [r.width / 2 - 20, r.height * (+host.dataset.top || (scene.season === 'winter' ? 52 : 22)) / 162 - 42];
     return [3, -40];                               // a skeleton: on top of the skull
   }
   function glide(e, x, y, aimX) {
