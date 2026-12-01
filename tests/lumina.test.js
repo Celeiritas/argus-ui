@@ -162,12 +162,14 @@ run(async b => {
   await f.evaluate(() => document.documentElement.classList.remove('eink'));
   const inkBack = await draws(2000);
   check(ink === 0 && iw.loops <= 4 && inkBack >= 5, `e-ink mode: no light drawn and the loop all but asleep (${ink} draws, ${iw.loops} wake-ups in 2 s), back once it ends (${inkBack} draws in the next 2 s)`);
-  // reduced motion switched on while the page is open: the light stops at once (one still frame), and moves again when it is off
-  await f.emulateMedia({reducedMotion: 'reduce'}); await f.waitForTimeout(300);
-  const rmOn = await draws(2000);
-  await f.emulateMedia({reducedMotion: 'no-preference'});
+  // reduced motion switched on while the page is open: the light stops (one still frame) and asks for no frames, and moves
+  // again when it is off. The browser may send no change event (CI's Chromium sent none for emulateMedia, run 46663346014),
+  // so the scene looks for itself: before each frame, and once a second while still; the light is back within a second
+  await f.emulateMedia({reducedMotion: 'reduce'}); await f.waitForTimeout(300); await f.evaluate(() => { window.loops = 0; });
+  const rmOn = await draws(2000), rmLoops = await f.evaluate(() => loops);
+  await f.emulateMedia({reducedMotion: 'no-preference'}); await f.waitForTimeout(1100);
   const rmOff = await draws(1500);
-  check(rmOn === 0 && rmOff >= 5, `reduced motion turned on mid-visit stops the light (${rmOn} draws in 2 s), and it moves again once off (${rmOff} in 1.5 s)`);
+  check(rmOn === 0 && rmLoops === 0 && rmOff >= 5, `reduced motion turned on mid-visit stops the light (${rmOn} draws, ${rmLoops} frames asked for in 2 s), and it moves again within a second once off (${rmOff} in 1.5 s)`);
   await f.goto(BASE + 'home?sky=rain'); await f.waitForTimeout(1200);
   const wet = await draws(2000);
   check(wet >= 10 && wet <= 72, `Home in the rain: the light still about 20 times a second (${wet} in 2 s)`);

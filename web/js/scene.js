@@ -190,7 +190,9 @@ const scene = (() => {
       lgx.save(); lgx.globalCompositeOperation = 'screen';
       lgx.translate(bw * (b.x + Math.sin(a) * b.sway), bh * .46);
       lgx.rotate(tilt);
-      const hw = md * b.w, hh = md * .98;
+      // width a share of the screen's width, length from its longer side: on a phone held upright, shafts as wide as the
+      // screen is tall washed over the line under the title (4.71.0 CI: 4.34:1 on a clear day at 375 px)
+      const hw = bw * b.w, hh = md * .98;
       const tg = lgx.createLinearGradient(-hw, 0, hw, 0);
       tg.addColorStop(0, 'rgba(0,0,0,0)'); tg.addColorStop(.28, th.shaft);
       tg.addColorStop(.5, th.core); tg.addColorStop(.72, th.shaft); tg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -307,6 +309,7 @@ const scene = (() => {
   // whether it is back.
   function loop(t) {
     raf = 0;
+    if (still()) return motion();         // reduced motion or a slow screen came on, and no change event said so
     const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
     const off = document.documentElement.classList.contains('eink');
     if (!document.hidden && !off) draw(dt, t / 1000);
@@ -315,13 +318,16 @@ const scene = (() => {
     else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, off ? 1000 : 40);
   }
   // Reduced motion, or a screen that says it updates slowly (e-ink): one still frame of Lumina + weather. Either can change
-  // while the page is open (a system setting, a tablet's display mode); the scene follows at once.
+  // while the page is open (a system setting, a tablet's display mode). The scene follows at once when the browser sends a
+  // change event, and within a second when it doesn't (CI's Chromium sent none for Playwright's emulateMedia, run
+  // 46663346014): the loop looks before each frame, and the still frame looks again once a second, drawing nothing.
   const SLOW = matchMedia('(update: slow)'), still = () => RM.matches || SLOW.matches;
   function motion() {
     stop(); lastLum = -99;
-    if (still()) draw(0);
+    if (still()) { draw(0); tick = setTimeout(stillCheck, 1000); }
     else raf = requestAnimationFrame(loop);
   }
+  function stillCheck() { tick = 0; if (still()) tick = setTimeout(stillCheck, 1000); else motion(); }
   RM.addEventListener('change', motion); SLOW.addEventListener('change', motion);
   function stop() { cancelAnimationFrame(raf); clearTimeout(tick); raf = tick = 0; }
   // the massif keeps its full height: 'meet' when the screen is wide (the ranges run on past the sides), 'slice' when narrow
@@ -359,7 +365,7 @@ const scene = (() => {
     } catch (e) {}
     apply(); if ($('#liveNote')) labNote();
   }
-  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (!raf && !tick) draw(0); }, 200); });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (still()) draw(0); }, 200); });   // a moving scene draws its next frame anyway
   load(); setInterval(load, 20 * 60 * 1000);
   // ---- trees under the pointer (they sit behind the page, so hit-test them where nothing else covers them)
   const covered = (x, y) => { const el = document.elementFromPoint(x, y); return !!(el && el.closest('.card,.panel,.lab,.dock,button,a,input,textarea,label,.argus,.tools,.realms,.tabbar')); };
