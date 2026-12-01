@@ -112,7 +112,9 @@ run(async b => {
         for (const pass of [0, 1]) {
           const H = await q.evaluate(() => document.documentElement.scrollHeight - innerHeight);
           for (let y = 0; y <= H; y += 40) {
-            await q.evaluate(v => scrollTo(0, v), y); await q.waitForTimeout(70);
+            // measure once the page has drawn two frames after the scroll: the marker moves in the frame after a scroll (core.js respot),
+            // and a fixed 70 ms once measured it where the step before put it (run 46639625283: a slow frame, 80 % of the button below)
+            await q.evaluate(v => new Promise(r => { scrollTo(0, v); requestAnimationFrame(() => requestAnimationFrame(r)); }), y);
             const c = await q.evaluate(() => { const e = document.getElementById('satEdge'); if (e.hidden || getComputedStyle(e).display === 'none') return null;
               const m = e.getBoundingClientRect(); let f = 0, t = '';
               for (const x of document.querySelectorAll('a[href],button,summary,input,select,textarea,[role=button],[role=link]')) { if (x === e || e.contains(x)) continue;
