@@ -13,30 +13,31 @@ function holdConfirm(btn, onDone, {ms = 3000, name = ''} = {}) {
   btn.innerHTML = `<span class="hold-ring" aria-hidden="true"></span><span class="hold-label"></span>`;
   const text = $('.hold-label', btn), say = s => { text.textContent = s; };
   say(label); btn.setAttribute('aria-label', `${said} (hold ${secs} seconds to confirm)`);
-  let t0 = 0, raf = 0, busy = false, armed = 0, pressed = false;
+  let t0 = 0, raf = 0, busy = false, armed = 0, pressed = false, hStep = -1;
   const set = p => btn.style.setProperty('--p', p);
   function tick() {
     const p = Math.min(1, (performance.now() - t0) / ms); set(p);
     if (p >= 1) return finish();
+    const hs = Math.floor(p * 12); if (hs > hStep) { hStep = hs; haptic.hold(p); }
     say(`Hold… ${Math.ceil((1 - p) * ms / 1000)}`); raf = requestAnimationFrame(tick);
   }
   function start() {
     if (busy || t0) return;
-    clearTimeout(armed); armed = 0; btn.classList.remove('hold-armed'); t0 = performance.now(); btn.classList.add('holding');
+    clearTimeout(armed); armed = 0; hStep = -1; btn.classList.remove('hold-armed'); t0 = performance.now(); btn.classList.add('holding');
     btn.style.minWidth = `${btn.offsetWidth}px`;   // the countdown is shorter than the label: the button must not shrink out from under the finger
-    look.watch(btn); look.react('wide');   // Argus keeps his eyes on the button and opens them wide while you hold
+    look.watch(btn); look.react('wide'); haptic.tick();   // Argus keeps his eyes on the button and opens them wide while you hold
     tick();
   }
   function stop(quiet) {                    // let go early: nothing is sent
     if (!t0) return;
-    cancelAnimationFrame(raf); t0 = 0; set(0); btn.classList.remove('holding'); btn.style.minWidth = ''; say(label); look.watch(null); look.react('rest');
-    if (!quiet) toast(`Let go early: nothing was sent. Hold ${label} for ${secs} seconds to confirm.`);
+    cancelAnimationFrame(raf); t0 = 0; hStep = -1; set(0); btn.classList.remove('holding'); btn.style.minWidth = ''; say(label); look.watch(null); look.react('rest');
+    if (!quiet) { haptic.tick(); toast(`Let go early: nothing was sent. Hold ${label} for ${secs} seconds to confirm.`); }
   }
   async function finish() {
-    cancelAnimationFrame(raf); t0 = 0; clearTimeout(armed); armed = 0; btn.classList.remove('hold-armed'); busy = true;
+    cancelAnimationFrame(raf); t0 = 0; hStep = -1; clearTimeout(armed); armed = 0; btn.classList.remove('hold-armed'); busy = true;
     btn.classList.remove('holding'); btn.classList.add('done'); btn.setAttribute('aria-busy', 'true'); say('Working…');
-    look.watch(null); look.react('rest');
-    try { const r = await onDone(); look.react(r === false ? 'wince' : 'nod'); } catch (e) { look.react('wince'); throw e; } finally { busy = false; set(0); btn.classList.remove('done'); btn.removeAttribute('aria-busy'); btn.style.minWidth = ''; say(label); }
+    look.watch(null); look.react('rest'); haptic.snap();
+    try { const r = await onDone(); if (r !== false) haptic.confirm(); look.react(r === false ? 'wince' : 'nod'); } catch (e) { look.react('wince'); throw e; } finally { busy = false; set(0); btn.classList.remove('done'); btn.removeAttribute('aria-busy'); btn.style.minWidth = ''; say(label); }
   }
   btn.addEventListener('pointerdown', e => { if (e.button) return; pressed = true; e.preventDefault(); btn.focus(); start(); });
   for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, () => stop());

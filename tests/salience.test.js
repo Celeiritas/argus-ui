@@ -28,7 +28,7 @@ const contrast = (p, sel) => p.evaluate(s => {
   const rgb = c => (c.match(/[\d.]+/g) || []).map(Number), lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
   return [...document.querySelectorAll(s)].filter(e => e.getClientRects().length).map(e => {
     const layers = []; for (let n = e; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c.length && (c[3] ?? 1) > 0) layers.push(c); if ((c[3] ?? 1) >= 1 && c.length) break; }
-    let bg = [28, 33, 39]; for (const c of layers.reverse()) { const a = c[3] ?? 1; bg = bg.map((v, i) => v * (1 - a) + c[i] * a); }
+    let bg = [8, 17, 24]; for (const c of layers.reverse()) { const a = c[3] ?? 1; bg = bg.map((v, i) => v * (1 - a) + c[i] * a); }
     const fg = rgb(getComputedStyle(e).color), a = lum(fg.slice(0, 3)), b = lum(bg), r = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     return {s: e.className || e.tagName, r: Math.round(r * 100) / 100};
   });
@@ -112,7 +112,9 @@ run(async b => {
         for (const pass of [0, 1]) {
           const H = await q.evaluate(() => document.documentElement.scrollHeight - innerHeight);
           for (let y = 0; y <= H; y += 40) {
-            await q.evaluate(v => scrollTo(0, v), y); await q.waitForTimeout(70);
+            // measure once the page has drawn two frames after the scroll: the marker moves in the frame after a scroll (core.js respot),
+            // and a fixed 70 ms once measured it where the step before put it (run 46639625283: a slow frame, 80 % of the button below)
+            await q.evaluate(v => new Promise(r => { scrollTo(0, v); requestAnimationFrame(() => requestAnimationFrame(r)); }), y);
             const c = await q.evaluate(() => { const e = document.getElementById('satEdge'); if (e.hidden || getComputedStyle(e).display === 'none') return null;
               const m = e.getBoundingClientRect(); let f = 0, t = '';
               for (const x of document.querySelectorAll('a[href],button,summary,input,select,textarea,[role=button],[role=link]')) { if (x === e || e.contains(x)) continue;
@@ -198,8 +200,13 @@ run(async b => {
     await td.waitForTimeout(400); await shot(td, 'W-today-trouble-412-night'); await td.close();
     // a learner never sees any of it
     const ln = await page(b, 412, 915); await ln.goto(BASE + '?night=1'); await ln.waitForTimeout(800);
-    await ln.evaluate(() => { S.role = 'learner'; render(); }); await ln.waitForTimeout(300);
-    check(await ln.locator('.sat, .fixbtn, .need[data-key^="check-"], #satEdge:not([hidden])').count() === 0 && (await ln.locator('#satSay').textContent()) === '', 'a learner: no eye, no fix, no rows about the owner\'s programs, no sentence');
+    // the rows a learner does not see fade out for 200 ms first (.leaving, home.js draw()); a fixed 300 ms wait lost that race on
+    // a slow runner (run 46580942238), so wait until they are gone, then count each kind in one step and say what was found
+    await ln.evaluate(() => { S.role = 'learner'; render(); });
+    await ln.waitForFunction(() => !document.querySelector('#main .leaving'), null, {timeout: 3000}).catch(() => {});
+    const lv = await ln.evaluate(() => ({eye: $$('.sat').length, fix: $$('.fixbtn').length, rows: $$('.need[data-key^="check-"]').length,
+      edge: $$('#satEdge:not([hidden])').length, leaving: $$('#main .leaving').length, say: $('#satSay').textContent}));
+    check(!lv.eye && !lv.fix && !lv.rows && !lv.edge && lv.say === '', `a learner: no eye, no fix, no rows about the owner's programs, no sentence ${JSON.stringify(lv)}`);
     await ln.close();
     // reduced motion: no travel and no pulse, the eye is simply at the block
     const rm = await b.newPage({viewport: {width: 412, height: 915}, reducedMotion: 'reduce'}); await rm.addInitScript(spy);

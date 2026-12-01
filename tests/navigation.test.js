@@ -127,8 +127,10 @@ run(async b => {
         check(JSON.stringify(secs.map(x => x.id).sort()) === JSON.stringify([...folded].sort()), `${w}: More's sections are exactly the pills folded off the strip (${folded.join(' ') || 'none'})`);
         if (w === 1440) await shot(p, 'nav-1440-more');
       }
-      const small = await p.locator('#moreSheet a, #moreSheet button').evaluateAll(es => es.map(e => e.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
-      check(small === 0, `${w}: every control in More is 44 px or more`);
+      // name each small one with its size (it failed once at 1024, 4.70.0, without saying which)
+      const small = await p.locator('#moreSheet a, #moreSheet button').evaluateAll(es => es.map(e => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width && (r.width < 44 || r.height < 44))
+        .map(([e, r]) => `${e.id || e.dataset.id || e.className} "${e.textContent.trim().slice(0, 24)}" ${Math.round(r.width)}x${Math.round(r.height)}`));
+      check(small.length === 0, `${w}: every control in More is 44 px or more ${small.join(' | ')}`);
       await p.keyboard.press('Escape');
       check(await p.waitForFunction(() => !document.getElementById('moreSheet').open && document.activeElement?.matches('[data-more]'), null, {timeout: 3000}).then(() => true, () => false), `${w}: Esc closes More, focus back on More`);
       check(p.errors.length === 0, `${w}: no page errors ${p.errors.join(' | ')}`);

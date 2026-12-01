@@ -32,5 +32,15 @@ jobs:
           fi
       - name: Optional Mnemosyne DOCX importer test dependencies
         run: python3 -m pip install -r requirements-mnemosyne-docx.txt
+      # run.sh keeps its server log and screenshots in a mktemp folder; TMPDIR puts that folder where the next step finds it
       - name: tests/run.sh
-        run: bash tests/run.sh
+        run: mkdir -p "$RUNNER_TEMP/argus-run" && TMPDIR="$RUNNER_TEMP/argus-run" bash tests/run.sh
+      # the screenshots (fixture data only) for a look at the change without running a browser at home; kept 7 days
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/argus-run/*/*.png
+          retention-days: 7
+          if-no-files-found: warn

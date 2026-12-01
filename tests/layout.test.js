@@ -26,8 +26,12 @@ run(async b => {
     await shot(p, 'layout-' + w + '-home');
     await p.goto(BASE + 'argus'); await p.locator('.card').first().waitFor(); await p.waitForTimeout(300);
     check((await box(p, 'header')).h <= h * 0.25, `${tag}: Argus's header takes at most a quarter of the height (${Math.round((await box(p, 'header')).h)} px)`);
+    // Watch is a column of about 1700 px even here (4.70.0 review round 3: a 2400 px row left each god's counts far from his
+    // name while his cards filled a third of it), centred beside the rail, with the header lined up on it
     const cols = await p.locator('.grid').first().evaluate(g => getComputedStyle(g).gridTemplateColumns.split(' ').length);
-    check(cols >= 7, `${tag}: Argus fits ${cols} task cards in a row`);
+    const wm = await box(p, 'main'), wph = await box(p, '.persona .ph'), cw = await p.evaluate(() => document.documentElement.clientWidth);
+    check(cols >= 6, `${tag}: Argus fits ${cols} task cards in a row`);
+    check(wm.w <= 1701 && Math.abs((wm.x - rail.w) - (cw - wm.x - wm.w)) < 3 && wph.w <= 1700, `${tag}: Watch is one centred column of at most 1700 px (main ${Math.round(wm.w)} px at x ${Math.round(wm.x)}, a header ${Math.round(wph.w)} px)`);
     await shot(p, 'layout-' + w + '-watch');
     await p.goto(BASE + 'demo-server'); await p.locator('.plugin-server .plugin-body').waitFor(); await p.waitForTimeout(300);
     check((await box(p, '.plugin-body')).w >= 1000, `${tag}: a server plugin's page gets the full content width`);

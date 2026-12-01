@@ -33,6 +33,10 @@ run(async b => {
     units(u => { u[DEPLOYS[1]] = ran(22, '10:15:00', 'exit-code'); });
     await p.evaluate(() => refresh()); await p.waitForTimeout(500);
     check(await dep.locator('.pill').textContent() === 'failed' && await p.locator('#argus').evaluate(e => e.classList.contains('glare')), 'registry: the card takes the latest run\'s state (a failed deploy glares)');
+    // a failed card stands out by more than its pill (4.70.0 review round 3): a red edge, a red bar on its left, a faint red tint
+    const red = await dep.evaluate(e => { const s = document.createElement('span'); s.style.color = 'var(--bad)'; document.body.append(s); const bad = getComputedStyle(s).color; s.remove();
+      const c = getComputedStyle(e), card = getComputedStyle(document.querySelector('.card[data-state="ok"]') || e); return {edge: c.borderTopColor, bad, bar: /3px 0px 0px/.test(c.boxShadow), tint: c.backgroundColor, plain: card.backgroundColor}; });
+    check(red.edge === red.bad && red.bar && red.tint !== red.plain, 'a failed card has a red edge, a red bar on its left and a tint of its own ' + JSON.stringify(red));
     units(u => { u[DEPLOYS[1]] = ran(22, '10:15:00'); });
 
     // ---- alert files (#8) ----
@@ -42,6 +46,8 @@ run(async b => {
     check(await p.locator('#argus').evaluate(e => e.classList.contains('glare')), 'alert: Argus glares');
     check(!(await p.locator('#alarm').isHidden()) && await p.locator('#realmDot').textContent() === '1', 'alert: it counts in the alarm badge like a failed task');
     check(await hs.evaluate(e => e.classList.contains('alerted')) && /1 delivery quarantined/.test(await hs.locator('.alert-msg').textContent()), 'alert: the task\'s card shows the message');
+    const hp = await hs.locator('.pill').evaluate(e => ({text: e.textContent, cls: e.className}));
+    check(hp.text === 'alert' && /failed/.test(hp.cls) && /, alert$/.test(await hs.getAttribute('aria-label')), 'alert: a task that ran fine says "alert" in its pill and its label, never a green "ok" ' + JSON.stringify(hp));
     const link = hs.locator('.alert-msg a');
     check(await link.textContent() === 'Open Olympus' && /\/olympus$/.test(await link.getAttribute('href')), 'alert: the card links to the section');
     check((await link.boundingBox()).height >= 44, 'alert: the link keeps a 44 px hit area');
