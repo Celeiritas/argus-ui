@@ -2,9 +2,9 @@
 
 ## 4.72.1 — 2026-12-02
 
-- A plugin folder that LeafyGrove leaves out now says why in its journal, in one line: `argus-ui: skipped plugin <id>: <why>`. Before, it was skipped without a word, which is how Chiron 0.2.0 sat installed and invisible on 2026-11-18 (no `page.js`). There are eleven reasons, each in plain words: no `page.js`, bad JSON, an `id` that is not the folder name, an unknown `kind`, a missing entry page, a reserved name, a name that is not an id, an agent's name, `"agent": true` for no agent, a server file that is not `.py`, and a `plugin.json` that is not an object.
-- Once per reason, not once per page load. A fixed folder is forgotten, so breaking it again is logged again. A folder without `plugin.json` and a hidden one (`.set-aside-…`) stay quiet.
-- A server plugin installed while LeafyGrove runs says `restart LeafyGrove to load it`. One whose `plugin.py` failed to load keeps its own line with the traceback, as before.
+- A plugin folder that LeafyGrove leaves out now says why in its journal, in one line: `argus-ui: skipped plugin <id>: <why>`. Before, it was skipped without a word, which is how Chiron 0.2.0 sat installed and invisible on 2026-11-18 (no `page.js`). Each reason is in plain words, for example: no `page.js`, a missing or non-`.py` server file, bad JSON or a `plugin.json` that cannot be read, an `id` that is not the folder name, an unknown `kind`, a missing entry page, a reserved name, a name that is not an id, an agent's name, or `"agent": true` for no agent.
+- Once per reason, not once per page load. A folder that is fixed, or taken away, is forgotten, so a later break or a reinstall that is still broken is logged again. A folder without `plugin.json` and a hidden one (`.set-aside-…`) stay quiet.
+- A server plugin that was not loaded at start (installed while LeafyGrove runs, or fixed since) says `restart LeafyGrove to load it`. One whose `plugin.py` failed to load keeps its own line with the traceback, as before.
 - Tests: `tests/plugin_skip_test.py` (no browser, runs on Windows too) and a `demo-nopage` fixture checked in `tests/plugins.test.js`. docs/leafy-plugin.md explains the line.
 
 ## 4.72.0 — 2026-12-01

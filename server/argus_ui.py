@@ -169,24 +169,27 @@ def note_skip(pid, d, why):
     """One line in the log for a plugin folder that is left out, saying why: when it is first seen and again only when the
     reason changes, since plugins() runs on every request. why '' = nothing to say (fine, or not meant as a plugin), and
     the folder is forgotten, so a later break is logged again. A plugin missing from the page without a word was the hard
-    part of 2026-11-18 (Chiron 0.2.0 installed without its page.js)."""
+    part of 2026-11-18 (Chiron 0.2.0 installed without its page.js). The line is written whole, inside the lock, so two
+    folders logged at the same moment never mix."""
     with SKIP_LOCK:
         if SKIPPED.get(d, '') == why: return
         if not why: SKIPPED.pop(d, None); return
         SKIPPED[d] = why
-    print(f'argus-ui: skipped plugin {pid if PLUGIN_ID.fullmatch(pid) else said(pid)}: {why}', file=sys.stderr, flush=True)
+        sys.stderr.write(f'argus-ui: skipped plugin {pid if PLUGIN_ID.fullmatch(pid) else said(pid)}: {why}\n'); sys.stderr.flush()
 
 def plugins():
     """Valid plugins, read fresh each call (a static plugin's deploy shows up without a restart). Bad ones are skipped,
     with a line in the log (note_skip). A server plugin is listed only once its plugin.py has loaded, so its page never
     meets a missing API."""
-    found = []
-    for i, d in plugin_dirs().items():
+    found, dirs = [], plugin_dirs()
+    for i, d in dirs.items():
         p, why = check_manifest(i, d)
         if p and p['kind'] == 'server' and i not in SERVER_PLUGINS:
-            p, why = None, '' if i in SERVER_FAILED else 'it is a server plugin added after LeafyGrove started; restart LeafyGrove to load it'
+            p, why = None, '' if i in SERVER_FAILED else 'it is a server plugin that was not loaded at start; restart LeafyGrove to load it'
         note_skip(i, d, why)
         if p: found.append(p)
+    with SKIP_LOCK:                  # a folder that went away is forgotten, so putting it back still broken says so again
+        for gone in set(SKIPPED) - set(dirs.values()): SKIPPED.pop(gone, None)
     return sorted(found, key=lambda p: (p['order'], p['name']))
 
 def plugin_ctx(pid, d):

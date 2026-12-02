@@ -40,6 +40,7 @@ EXPECT = {
     'janus': 'its id is an agent\'s name, and only a server plugin with "agent": true may take that section',
     'fakeagent': 'it says "agent": true, but the theme has no agent called fakeagent',
     'notpy': "its Python file 'run.sh' is not a .py file",
+    'nopy': "its Python file 'nope.py' is missing or outside its folder",
     'list': 'plugin.json is not a JSON object',
 }
 
@@ -74,6 +75,7 @@ class Skips(unittest.TestCase):
         put(os.path.join(P, 'janus', 'plugin.json'), {'id': 'janus'}); put(os.path.join(P, 'janus', 'index.html'), 'NOT JANUS')
         server_plugin(P, 'fakeagent', agent=True)
         server_plugin(P, 'notpy', server='run.sh'); put(os.path.join(P, 'notpy', 'run.sh'), 'echo hi\n')
+        server_plugin(P, 'nopy', server='nope.py')
         put(os.path.join(P, 'list', 'plugin.json'), ['list'])
         # not meant as plugins: say nothing
         put(os.path.join(P, 'nojson', 'index.html'), 'NO MANIFEST')
@@ -141,7 +143,7 @@ class Skips(unittest.TestCase):
         for _ in range(2): self.assertNotIn('late', self.ids())
         got = self.lines('late')
         self.assertEqual(len(got), 1, got)
-        self.assertIn('it is a server plugin added after LeafyGrove started; restart LeafyGrove to load it', got[0])
+        self.assertIn('it is a server plugin that was not loaded at start; restart LeafyGrove to load it', got[0])
 
     def test_5_fixed_is_forgotten_and_a_new_break_is_logged_again(self):
         page = os.path.join(self.plug, 'noentry', 'main.html')
@@ -158,6 +160,16 @@ class Skips(unittest.TestCase):
         got = self.lines('oddkind')
         self.assertEqual(len(got), 2, got)
         self.assertIn("its page 'nowhere.html' is missing", got[1])
+
+    def test_7_taken_away_and_put_back_still_broken_is_logged_again(self):
+        # a reinstall that is still broken (Chiron 0.2.0 -> 0.2.1 without its page.js) must say so again (review of PR #90)
+        here, away = os.path.join(self.plug, 'nopage'), os.path.join(self.tmp, 'nopage-away')
+        self.ids(); self.assertEqual(len(self.lines('nopage')), 1)
+        shutil.move(here, away); self.ids()
+        shutil.move(away, here); self.ids(); self.ids()
+        got = self.lines('nopage')
+        self.assertEqual(len(got), 2, got)
+        self.assertIn("its page script 'page.js' is missing", got[1])
 
 
 if __name__ == '__main__':
