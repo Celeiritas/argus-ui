@@ -92,9 +92,13 @@ run(async b => {
   const tw = await page(b, 320, 760);
   await tw.goto(BASE + 'home'); const tl = tw.locator('.news a.qline[data-id="controllers"] .qt');
   await tl.filter({hasText: 'Steam'}).waitFor({timeout: 5000}).catch(() => {});
-  const apart = await tl.evaluate(el => { const n = el.firstChild, i = n.data.indexOf('1\u00a0Steam'); if (i < 0) return `no "1 Steam" in ${JSON.stringify(n.data)}`;
-    const r = document.createRange(), top = k => { r.setStart(n, k); r.setEnd(n, k + 1); return r.getClientRects()[0].top; };
-    return Math.abs(top(i) - top(i + 2)) > 2 ? '"1" ends a line, "Steam" starts the next' : ''; });
+  // Home rewrites #main whenever a section answers, so find the line and measure it in one call inside the page: a locator's
+  // evaluate finds the element first and runs a moment later, and a redraw in between left a detached line with no boxes
+  const apart = await tw.evaluate(() => { const n = document.querySelector('.news a.qline[data-id="controllers"] .qt')?.firstChild;
+    const i = n?.data?.indexOf('1\u00a0Steam') ?? -1; if (i < 0) return `no "1 Steam" in ${JSON.stringify(n?.data ?? null)}`;
+    const r = document.createRange(), top = k => { r.setStart(n, k); r.setEnd(n, k + 1); return r.getClientRects()[0]?.top; };
+    const a = top(i), z = top(i + 2); if (a === undefined || z === undefined) return 'the line has no boxes to measure';
+    return Math.abs(a - z) > 2 ? '"1" ends a line, "Steam" starts the next' : ''; });
   check(!apart && await noOverflow(tw), `320 px, Today: the Controllers line keeps "1" with "Steam" (${apart || 'on one line'}), no sideways scrolling`);
   await shot(tw, 'controllers-320-today'); await tw.close();
 
