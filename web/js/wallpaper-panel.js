@@ -49,7 +49,7 @@ const wallpaperPanel = (() => {
     for (const [k] of TUNE) { const i = $('#wall-' + k, sheet); if (+i.value !== P[k]) i.value = P[k]; $('#wall-' + k + '-v', sheet).textContent = show(k, P[k]); }
     const m = /^mine:(\d)$/.exec(P.pick);   // the heading names what the sliders tune
     $('#wallNow', sheet).textContent = '· ' + (P.pick === 'weather' ? 'Today’s weather' : m ? `${nameOf(P.mine[+m[1]].base)} (saved)` : nameOf(P.pick));
-    const why = P.pick === 'weather' ? 'Pick a preset to save a tuned copy of it.'
+    const why = P.pick === 'weather' ? 'Today’s weather follows the sky, so it can’t be saved. Pick a preset to save a tuned copy.'
       : P.pick.startsWith('mine:') ? 'This look is saved. Move a slider to tune a new one.'
       : P.mine.length >= wallpaper.MAX_MINE ? 'Six saved. Remove one to save another.' : '';
     $('#wallSave', sheet).disabled = !!why;

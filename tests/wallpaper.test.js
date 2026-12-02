@@ -244,6 +244,9 @@ run(async b => {
   const tiny = await w.locator('#wallSheet').evaluate(s => [...s.querySelectorAll('label.wrow, input[type=range], button')].filter(e => e.getClientRects().length)
     .map(e => { const r = e.getBoundingClientRect(); return [e.id || e.textContent.trim().slice(0, 24), Math.round(r.width), Math.round(r.height)]; }).filter(([, x, y]) => x < 44 || y < 44));
   check(tiny.length === 0, 'every wallpaper, slider and button in the panel is at least 44 by 44 px ' + JSON.stringify(tiny));
+  const rows = await w.locator('#wallSheet').evaluate(s => ({cut: [...s.querySelectorAll('.wtx small')].filter(e => e.scrollHeight > e.clientHeight + 1).map(e => e.textContent.slice(0, 24)),
+    scheme: getComputedStyle(s).colorScheme}));
+  check(rows.cut.length === 0 && rows.scheme === 'dark', 'every wallpaper\'s description shows in full, and the panel draws its radios and sliders dark (no white discs) ' + JSON.stringify(rows));
   await w.locator('#wall-speed').focus(); await w.keyboard.press('ArrowRight'); await w.waitForTimeout(100);
   const kb = await w.evaluate(() => [wallpaper.prefs().speed, document.getElementById('wall-speed-v').textContent]);
   check(kb[0] === 1.25 && kb[1] === '1.25×', 'an arrow key moves the Speed slider a step and it says so ' + kb.join(' '));
@@ -284,6 +287,8 @@ run(async b => {
   await settled(ph, .12); const ps = await seen(ph);
   check(ps.on === 'wall-speed' && /^rgb\(/.test(ps.bg) && ps.faded && ps.main < .2 && ps.tune,
     '375: the keyboard on Speed, the panel solid, the page faded, all three sliders in the half-screen panel without scrolling ' + JSON.stringify(ps));
+  const hint = await ph.locator('#wallNote').textContent();
+  check(await ph.locator('#wallSave').isDisabled() && /follows the sky/.test(hint), 'with today\'s weather picked, Save is off and the note says why: ' + hint);
   await shot(ph, 'wallpaper-panel-375');
   check(ph.errors.length === 0, '375: no page errors ' + ph.errors.join(' | '));
 });
