@@ -105,16 +105,34 @@ def plugin_dirs():
             if os.path.isdir(os.path.join(root, n)): found[n] = os.path.join(root, n)
     return found
 
+def said(x):
+    """A value from a plugin folder as it goes into the log: quoted, on one line, at most 60 characters."""
+    r = repr(x)
+    return r if len(r) <= 60 else r[:57] + '...'
+
 def manifest(pid, d):
-    """The checked manifest of one plugin folder, or None when it isn't a valid plugin.
+    """The checked manifest of one plugin folder, or None when it isn't a valid plugin (check_manifest says why).
     A server plugin with "agent": true takes over the section of the theme's agent with the same id (Mentor)."""
-    if not PLUGIN_ID.fullmatch(pid) or pid in RESERVED or pid in PAGES: return None    # fullmatch: "$" alone lets a final newline through
-    try: m = json.load(open(os.path.join(d, 'plugin.json'), encoding='utf-8'))
-    except Exception: return None
-    if not isinstance(m, dict) or m.get('id') != pid: return None
+    return check_manifest(pid, d)[0]
+
+def check_manifest(pid, d):
+    """(manifest, '') for a valid plugin folder, else (None, why): why in plain words for the log (note_skip). why is ''
+    for a folder that is not meant as a plugin: one without plugin.json, or a hidden one (.set-aside-..., .git)."""
+    if pid.startswith('.') or not os.path.isfile(os.path.join(d, 'plugin.json')): return None, ''
+    if not PLUGIN_ID.fullmatch(pid):                                   # fullmatch: "$" alone lets a final newline through
+        return None, 'its folder name is not a plugin id (a lowercase letter, then up to 31 of a-z, 0-9 and -)'
+    if pid in RESERVED or pid in PAGES: return None, "its id is the name of one of LeafyGrove's own pages or addresses"
+    try:
+        with open(os.path.join(d, 'plugin.json'), encoding='utf-8') as f: m = json.load(f)
+    except OSError as e: return None, f'plugin.json could not be read ({e.strerror or type(e).__name__})'
+    except ValueError as e: return None, f'plugin.json is not valid JSON ({str(e)[:80]})'
+    except Exception as e: return None, f'plugin.json could not be read ({type(e).__name__})'   # nested too deep: RecursionError
+    if not isinstance(m, dict): return None, 'plugin.json is not a JSON object'
+    if m.get('id') != pid: return None, f'plugin.json says "id": {said(m.get("id"))}, not its folder name'
     agent = next((x for x in PERSONAS if x[0] == pid), None)
-    if agent and not (m.get('agent') is True and m.get('kind') == 'server'): return None   # an agent's name only by claiming it
-    if m.get('agent') is True and not agent: return None
+    if agent and not (m.get('agent') is True and m.get('kind') == 'server'):   # an agent's name only by claiming it
+        return None, 'its id is an agent\'s name, and only a server plugin with "agent": true may take that section'
+    if m.get('agent') is True and not agent: return None, f'it says "agent": true, but the theme has no agent called {pid}'
     p = dict(id=pid, kind=m.get('kind', 'static'), name=str(m.get('name') or (agent and agent[1]) or pid)[:40],
              subtitle=str(m.get('subtitle') or (agent and agent[2].split('·')[0].strip()) or '')[:40],
              icon=safe_file(d, m.get('icon')), version=str(m.get('version') or '')[:20], agent=bool(agent), dir=d,
@@ -125,7 +143,7 @@ def manifest(pid, d):
     p['learner'] = bool(p['roles']['get'] or p['roles']['post'])
     if p['kind'] == 'static':
         p['entry'] = safe_file(d, m.get('entry') or 'index.html')
-        return p if p['entry'] else None
+        return (p, '') if p['entry'] else (None, f'its page {said(str(m.get("entry") or "index.html"))} is missing or outside its folder')
     if p['kind'] == 'server':
         p['server'], p['page'] = safe_file(d, m.get('server') or 'plugin.py'), safe_file(d, m.get('page') or 'page.js')
         p['style'] = safe_file(d, m.get('style'))
@@ -137,13 +155,38 @@ def manifest(pid, d):
         # default and never above PLUGIN_MAX_BODY; every other check on a POST stays the same
         mb = m.get('max_body')
         p['max_body'] = min(max(mb, MAX_BODY), PLUGIN_MAX_BODY) if isinstance(mb, int) and not isinstance(mb, bool) else MAX_BODY
-        return p if p['server'].endswith('.py') and p['page'] else None
-    return None                                                        # an unknown kind is skipped
+        if not p['server']: return None, f'its Python file {said(str(m.get("server") or "plugin.py"))} is missing or outside its folder'
+        if not p['server'].endswith('.py'): return None, f'its Python file {said(p["server"])} is not a .py file'
+        if not p['page']: return None, f'its page script {said(str(m.get("page") or "page.js"))} is missing or outside its folder'
+        return p, ''
+    return None, f'"kind": {said(p["kind"])} is not static or server'   # an unknown kind is skipped
+
+SKIPPED = {}             # plugin folder -> the reason last logged for it (note_skip): once per reason, not once per request
+SKIP_LOCK = threading.Lock()
+SERVER_FAILED = set()    # ids whose plugin.py failed to load at startup (logged there, with the traceback)
+
+def note_skip(pid, d, why):
+    """One line in the log for a plugin folder that is left out, saying why: when it is first seen and again only when the
+    reason changes, since plugins() runs on every request. why '' = nothing to say (fine, or not meant as a plugin), and
+    the folder is forgotten, so a later break is logged again. A plugin missing from the page without a word was the hard
+    part of 2026-11-18 (Chiron 0.2.0 installed without its page.js)."""
+    with SKIP_LOCK:
+        if SKIPPED.get(d, '') == why: return
+        if not why: SKIPPED.pop(d, None); return
+        SKIPPED[d] = why
+    print(f'argus-ui: skipped plugin {pid if PLUGIN_ID.fullmatch(pid) else said(pid)}: {why}', file=sys.stderr, flush=True)
 
 def plugins():
-    """Valid plugins, read fresh each call (a static plugin's deploy shows up without a restart). Bad ones are skipped.
-    A server plugin is listed only once its plugin.py has loaded, so its page never meets a missing API."""
-    found = [p for p in (manifest(i, d) for i, d in plugin_dirs().items()) if p and (p['kind'] == 'static' or p['id'] in SERVER_PLUGINS)]
+    """Valid plugins, read fresh each call (a static plugin's deploy shows up without a restart). Bad ones are skipped,
+    with a line in the log (note_skip). A server plugin is listed only once its plugin.py has loaded, so its page never
+    meets a missing API."""
+    found = []
+    for i, d in plugin_dirs().items():
+        p, why = check_manifest(i, d)
+        if p and p['kind'] == 'server' and i not in SERVER_PLUGINS:
+            p, why = None, '' if i in SERVER_FAILED else 'it is a server plugin added after LeafyGrove started; restart LeafyGrove to load it'
+        note_skip(i, d, why)
+        if p: found.append(p)
     return sorted(found, key=lambda p: (p['order'], p['name']))
 
 def plugin_ctx(pid, d):
@@ -174,7 +217,8 @@ def load_server_plugins():
     """Import each server plugin's plugin.py by path and call its init(ctx) once. One that fails is logged and
     skipped; the rest of LeafyGrove starts. A newly installed server plugin needs a restart (static ones don't)."""
     for pid, d in sorted(plugin_dirs().items()):
-        p = manifest(pid, d)
+        p, why = check_manifest(pid, d)
+        note_skip(pid, d, why)                                         # a folder left out says why, once (plugins() keeps it so)
         if not p or p['kind'] != 'server': continue
         try:
             spec = importlib.util.spec_from_file_location('leafy_plugin_' + pid.replace('-', '_'), os.path.join(d, p['server']))
@@ -183,7 +227,7 @@ def load_server_plugins():
             if hasattr(mod, 'init'): mod.init(ctx)
         except Exception:
             print(f'argus-ui: skipped server plugin {pid}: it failed to load\n{traceback.format_exc()}', file=sys.stderr, flush=True)
-            continue
+            SERVER_FAILED.add(pid); continue
         SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
         print(f'argus-ui: loaded server plugin {pid} {p["version"]}'.rstrip() + (' (bundled)' if p['bundled'] else ''), file=sys.stderr, flush=True)
 

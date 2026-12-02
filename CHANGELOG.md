@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.72.1 — 2026-12-02
+
+- A plugin folder that LeafyGrove leaves out now says why in its journal, in one line: `argus-ui: skipped plugin <id>: <why>`. Before, it was skipped without a word, which is how Chiron 0.2.0 sat installed and invisible on 2026-11-18 (no `page.js`). There are eleven reasons, each in plain words: no `page.js`, bad JSON, an `id` that is not the folder name, an unknown `kind`, a missing entry page, a reserved name, a name that is not an id, an agent's name, `"agent": true` for no agent, a server file that is not `.py`, and a `plugin.json` that is not an object.
+- Once per reason, not once per page load. A fixed folder is forgotten, so breaking it again is logged again. A folder without `plugin.json` and a hidden one (`.set-aside-…`) stay quiet.
+- A server plugin installed while LeafyGrove runs says `restart LeafyGrove to load it`. One whose `plugin.py` failed to load keeps its own line with the traceback, as before.
+- Tests: `tests/plugin_skip_test.py` (no browser, runs on Windows too) and a `demo-nopage` fixture checked in `tests/plugins.test.js`. docs/leafy-plugin.md explains the line.
+
 ## 4.72.0 — 2026-12-01
 
 - Choose your own wallpaper: More → Settings → **Wallpaper** opens a panel, and the background changes behind it as you pick. Pick today's weather (the light that follows the sky, as before) or one of ten presets from the Lumina Loop studio, in two groups: Green (Open Canopy, Dense Canopy, Emerald Nocturne, Twilight Canopy, Jade Mist Pools, Deep Moss & Fern) and Classic (Kyoto Maple Dusk, Sakura Moonlight Drift, Golden Ginkgo Sanctuary, Nordic Willow & Borealis). Each draws its own light shafts, soft glows, fireflies or motes, and drifting leaves: maple, oak, cherry petals, willow leaves and the ginkgo's fan.
