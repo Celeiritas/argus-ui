@@ -218,13 +218,16 @@ run(async b => {
     return {on: document.activeElement?.id, bg: getComputedStyle(sh).backgroundColor, faded: document.documentElement.classList.contains('wallopen'),
       main: +getComputedStyle(document.getElementById('main')).opacity,
       tune: ['wall-speed', 'wall-bright', 'wall-amount'].every(id => { const e = document.getElementById(id).getBoundingClientRect(); return e.top >= r.top && e.bottom <= Math.min(r.bottom, innerHeight); })}; });
+  // the page's fade is a 200 ms transition, but CI's software rendering can run its clock slow, so wait (up to 3 s) for it
+  // to land on its value instead of reading it after a fixed pause; if it never lands, the check after it shows where it stopped
+  const settled = (p, to) => p.waitForFunction(v => Math.abs(+getComputedStyle(document.getElementById('main')).opacity - v) < .005, to, {timeout: 3000}).catch(() => {});
   await w.goto(BASE + 'home?sky=clear&night=1'); await w.waitForTimeout(1000);
   await w.locator('[data-more]:visible').first().focus(); await w.keyboard.press('Enter');
   await w.locator('#moreSheet[open]').waitFor({timeout: 3000});
   check(await w.locator('#moreSet #wallOpen').isVisible(), 'the owner has Wallpaper in More\'s Settings');
   await w.locator('#wallOpen').focus(); await w.keyboard.press('Enter');
-  await w.locator('#wallSheet[open]').waitFor({timeout: 3000}); await w.waitForTimeout(400);
-  const opened = {more: await w.evaluate(() => document.getElementById('moreSheet').open), ...await seen(w)};
+  await w.locator('#wallSheet[open]').waitFor({timeout: 3000}); await settled(w, .12);
+  const opened ={more: await w.evaluate(() => document.getElementById('moreSheet').open), ...await seen(w)};
   check(!opened.more && opened.on === 'wall-speed', 'Wallpaper closes More and opens its panel with the keyboard on the first slider (Speed) ' + JSON.stringify(opened));
   check(/^rgb\(/.test(opened.bg) && opened.faded && opened.main < .2 && opened.tune,
     '1440: the panel is solid (its words never sit on the picture), the page behind it fades back, and all three sliders show without scrolling ' + JSON.stringify(opened));
@@ -245,8 +248,8 @@ run(async b => {
   const kb = await w.evaluate(() => [wallpaper.prefs().speed, document.getElementById('wall-speed-v').textContent]);
   check(kb[0] === 1.25 && kb[1] === '1.25×', 'an arrow key moves the Speed slider a step and it says so ' + kb.join(' '));
   await shot(w, 'wallpaper-panel-1440');
-  await w.keyboard.press('Escape'); await w.waitForTimeout(400);
-  const esc0 = await w.evaluate(() => { const a = document.activeElement; return {open: document.getElementById('wallSheet').open, more: !!a?.matches('[data-more]'), exp: a?.getAttribute('aria-expanded'),
+  await w.keyboard.press('Escape'); await settled(w, 1);
+  const esc0 =await w.evaluate(() => { const a = document.activeElement; return {open: document.getElementById('wallSheet').open, more: !!a?.matches('[data-more]'), exp: a?.getAttribute('aria-expanded'),
     faded: document.documentElement.classList.contains('wallopen'), main: +getComputedStyle(document.getElementById('main')).opacity}; });
   check(!esc0.open && esc0.more && esc0.exp === 'false', 'Esc closes the panel and the keyboard goes back to the More button ' + JSON.stringify(esc0));
   check(!esc0.faded && esc0.main === 1, 'and the page comes back in full ' + JSON.stringify(esc0));
@@ -278,7 +281,7 @@ run(async b => {
   await ph.locator('[data-more]:visible').first().click(); await ph.locator('#wallOpen').click(); await ph.locator('#wallSheet[open]').waitFor({timeout: 3000}); await ph.waitForTimeout(500);
   const pb = await ph.locator('#wallSheet').boundingBox(), inner = await ph.locator('#wallSheet').evaluate(s => s.scrollWidth <= s.clientWidth);
   check(pb.y >= .45 * 812 && inner && await noOverflow(ph), `375: the panel's top at ${Math.round(pb.y)} px (the lower half), nothing wider than the panel, no sideways scroll`);
-  const ps = await seen(ph);
+  await settled(ph, .12); const ps = await seen(ph);
   check(ps.on === 'wall-speed' && /^rgb\(/.test(ps.bg) && ps.faded && ps.main < .2 && ps.tune,
     '375: the keyboard on Speed, the panel solid, the page faded, all three sliders in the half-screen panel without scrolling ' + JSON.stringify(ps));
   await shot(ph, 'wallpaper-panel-375');
