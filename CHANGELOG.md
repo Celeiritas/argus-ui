@@ -6,6 +6,7 @@
 - Once per reason, not once per page load. A folder that is fixed, or taken away, is forgotten, so a later break or a reinstall that is still broken is logged again. A folder without `plugin.json` and a hidden one (`.set-aside-…`) stay quiet.
 - A server plugin that was not loaded at start (installed while LeafyGrove runs, or fixed since) says `restart LeafyGrove to load it`. One whose `plugin.py` failed to load keeps its own line with the traceback, as before.
 - Tests: `tests/plugin_skip_test.py` (no browser, runs on Windows too) and a `demo-nopage` fixture checked in `tests/plugins.test.js`. docs/leafy-plugin.md explains the line.
+- Test fix: the 44 px check in More (`tests/navigation.test.js`) waits for the sheet's slide-in to end before it measures. While the sheet still moves, Chromium reads a 44 px button as 43.99999 px, so the check failed now and then at 1024 px (CI run 46957212800; also once in 4.70.0). The page itself did not change.
 
 ## 4.72.0 — 2026-12-01
 
