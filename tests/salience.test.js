@@ -188,9 +188,15 @@ run(async b => {
     // the hold button calls the route once (answered here, so nothing really restarts; tests/watch_routes_test.py runs the real one)
     let calls = 0; await p.route('**/api/watch/fix', r => { calls++; r.fulfill({json: {ok: true, msg: 'Restarting Jellyfin. Argus looks again for up to 90 seconds and tells you how it went.'}}); });
     const fb = p.locator(`${JB} button.fixbtn`); const bb = await fb.boundingBox();
-    await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down(); await p.waitForTimeout(3400); await p.mouse.up(); await p.waitForTimeout(800);
-    check(calls === 1, `holding Restart Jellyfin calls api/watch/fix once (${calls})`);
-    check(/Restarting Jellyfin/.test(await p.locator('#toastText').textContent()), 'and the toast says what the server said');
+    // hold the way a person does, until the button sends: it sends on the first drawn frame after 3 s (hold.js tick). A fixed
+    // 3.4 s hold let go before that frame came on a busy runner (run 46810425766: nothing sent, no "Restarting" toast)
+    const sent = p.waitForRequest(r => r.url().endsWith('/api/watch/fix'), {timeout: 8000}).catch(() => null);
+    await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down(); const fixReq = await sent;
+    const atUp = await p.evaluate(s => ({holding: !!document.querySelector(`${s} button.fixbtn.holding`), toast: document.querySelector('#toastText')?.textContent || ''}), JB);
+    await p.mouse.up(); await p.waitForTimeout(800);
+    check(calls === 1, `holding Restart Jellyfin calls api/watch/fix once (${calls}${fixReq ? '' : `; nothing sent in 8 s, still held: ${atUp.holding}, toast: ${JSON.stringify(atUp.toast)}`})`);
+    const fixToast = await p.locator('#toastText').textContent();
+    check(/Restarting Jellyfin/.test(fixToast), `and the toast says what the server said (${JSON.stringify(fixToast)})`);
     await p.unroute('**/api/watch/fix');
     // Today with trouble: the same three lines and the same fix, one row per broken thing
     const td = await page(b, 412, 915); await td.goto(BASE + '?night=1'); await td.locator('.need[data-key="check-jellyfin"]').waitFor({timeout: 10000}).catch(() => {});

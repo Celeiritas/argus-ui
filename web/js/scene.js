@@ -13,7 +13,6 @@ const scene = (() => {
   // branches under snow, the pine keeps its needles. Each tree has its own seeded random, so it looks the same on every
   // visit and resize. data-top: where its crown (in winter its top branch) starts in the 120×162 drawing, for the owls.
   const rnd = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);   // the stars
-  const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const KINDS = ['cherry', 'oak', 'pine', 'birch', 'willow', 'cherry', 'birch', 'oak', 'pine', 'cherry'], SNOW = '#E6ECF1';
   const TP = {   // [shade, mid, light] per kind and season (winter: bare, or the pine's summer needles)
     oak:    {summer: ['#1b4a31', '#2a6644', '#3f8a58'], fall: ['#7a2f1f', '#b4532a', '#d98b35'], spring: ['#2a6a40', '#3f8a52', '#7cbf6a']},
@@ -138,6 +137,13 @@ const scene = (() => {
     x: lrng(), y: lrng() * .88, r: 1.1 + lrng() * 1.7,
     ax: .018 + lrng() * .035, ay: .02 + lrng() * .04, p0: lrng() * 6.283, p1: lrng() * 6.283, a: .16 + lrng() * .26
   }));
+  // Settings > Wallpaper's Amount (up to 200 %, 4.72.0) draws more of them: a second set from its own seed, so at 100 % the
+  // picture is the one 4.71.0 showed
+  const lrng2 = m32(4210);
+  for (let j = 0; j < 13; j++) bokehItems.push({x: .08 + lrng2() * .84, y: .08 + lrng2() * .78, r: 68 + lrng2() * 140,
+    ax: .03 + lrng2() * .06, ay: .025 + lrng2() * .05, p0: lrng2() * 6.283, p1: lrng2() * 6.283, ci: (13 + j) % 4, a: (.14 + lrng2() * .16) / 2});
+  for (let j = 0; j < 18; j++) moteItems.push({x: lrng2(), y: lrng2() * .88, r: 1.1 + lrng2() * 1.7,
+    ax: .018 + lrng2() * .035, ay: .02 + lrng2() * .04, p0: lrng2() * 6.283, p1: lrng2() * 6.283, a: .16 + lrng2() * .26});
   // the light's motion (4.71.0, Dax: livelier, on every page, battery-aware). Each beam, glow and mote keeps its own slow
   // period, so the picture never visibly repeats. Beams sway and breathe (at their peak no brighter than the laptop's first
   // cut), glows wander further, motes rise. A beam: x where it stands (share of the width), w its half width (share of the
@@ -196,7 +202,7 @@ const scene = (() => {
       const tg = lgx.createLinearGradient(-hw, 0, hw, 0);
       tg.addColorStop(0, 'rgba(0,0,0,0)'); tg.addColorStop(.28, th.shaft);
       tg.addColorStop(.5, th.core); tg.addColorStop(.72, th.shaft); tg.addColorStop(1, 'rgba(0,0,0,0)');
-      lgx.globalAlpha = b.k * (.62 + .28 * Math.sin(a * 1.3 + b.ph * 2));   // breathes between .34 and .9
+      lgx.globalAlpha = Math.min(1, b.k * (.62 + .28 * Math.sin(a * 1.3 + b.ph * 2)) * wallpaper.bright);   // breathes between .34 and .9 (× Brightness)
       lgx.fillStyle = tg; lgx.fillRect(-hw, -hh, hw * 2, hh * 2);
       lgx.restore();
     });
@@ -206,18 +212,18 @@ const scene = (() => {
     lx.drawImage(lBuf, 0, 0, w, h);
     const sf = Math.max(.55, Math.min(1.25, Math.min(w, h) / 900));
     lx.globalCompositeOperation = 'screen';
-    for (const q of bokehItems) {
+    for (const q of bokehItems.slice(0, Math.round(13 * wallpaper.amount))) {   // 13 at Amount 100 %
       const sp = bokehSprite(th.bokeh[q.ci]), a = 6.2832 * tSec / q.per;
       const px = (q.x + Math.cos(a + q.p0) * q.ax) * w, py = (q.y + Math.sin(a * .8 + q.p1) * q.ay) * h;
       const rr = q.r * sf * (.88 + .12 * Math.sin(a * 1.7 + q.p0));
-      lx.globalAlpha = q.a * (.6 + .4 * Math.cos(a * 1.3 + q.p1));   // swells and fades; at its peak as strong as before
+      lx.globalAlpha = Math.min(1, q.a * (.6 + .4 * Math.cos(a * 1.3 + q.p1)) * wallpaper.bright);   // swells and fades; at its peak as strong as before
       lx.drawImage(sp, px - rr, py - rr, rr * 2, rr * 2);
     }
-    for (const m of moteItems.slice(0, th.motes ?? moteItems.length)) {   // how many motes this mood shows
+    for (const m of moteItems.slice(0, th.motes ?? Math.round(18 * wallpaper.amount))) {   // how many motes this mood shows (18 at Amount 100 %)
       const a = 6.2832 * tSec / m.per, fr = ((m.y - tSec * m.rise) % 1 + 1) % 1;   // fr: how far down the screen; it rises and wraps
       const env = ss(Math.min(1, fr / .1)) * ss(Math.min(1, (1 - fr) / .1));   // fades in at the bottom, out at the top
       const px = (m.x + Math.sin(a + m.p0) * m.ax) * w, py = (.02 + .9 * fr) * h;
-      const al = m.a * env * (.55 + .45 * Math.sin(a * 2.3 + m.p0));
+      const al = Math.min(1, m.a * env * (.55 + .45 * Math.sin(a * 2.3 + m.p0)) * wallpaper.bright);
       if (al < .005) continue;
       lx.globalAlpha = 1; lx.fillStyle = th.mote + al.toFixed(3) + ')';
       lx.beginPath(); lx.arc(px, py, m.r * sf, 0, 6.2832); lx.fill();
@@ -230,12 +236,8 @@ const scene = (() => {
   // each swaying and turning as it goes, a little bigger and stronger the nearer it is. Spring: cherry petals; summer: a few
   // green leaves; fall: maple, oak and plain leaves in reds and golds; winter: none. Only on Olympus and Watch (Watch: the
   // lower half only and at 60 %, like its land), only by day; still with reduced motion, like Lumina.
-  const LEAF = {   // drawn in an 80×84 box around 0,0
-    petal: 'M0 36 C-18 26 -30 0 -16 -30 Q-8 -36 0 -26 Q8 -36 16 -30 C30 0 18 26 0 36Z',
-    ovate: 'M0 -40 C22 -24 22 18 0 40 C-22 18 -22 -24 0 -40Z',
-    maple: 'M0 -42 L8 -20 L28 -30 L20 -8 L40 4 L16 10 L22 30 L4 20 L2 42 L-2 42 L-4 20 L-22 30 L-16 10 L-40 4 L-20 -8 L-28 -30 L-8 -20Z',
-    oak: 'M0 -40 C12 -40 16 -30 10 -24 C24 -24 26 -10 12 -6 C24 0 22 14 8 16 C16 22 12 32 2 30 L0 40 L-2 30 C-12 32 -16 22 -8 16 C-22 14 -24 0 -12 -6 C-26 -10 -24 -24 -10 -24 C-16 -30 -12 -40 0 -40Z'
-  };
+  // The leaf shapes live in wallpaper.js (wallpaper.LEAF), which draws them for the wallpapers too. A wallpaper with its own
+  // leaves gets none of these.
   const LSEASON = {
     spring: {shapes: ['petal'], cols: [[246, 193, 209], [242, 167, 191], [251, 217, 227], [233, 138, 169]], n: 16, s0: 10, s1: 20, cyc: 2, op: .6},
     summer: {shapes: ['ovate'], cols: [[52, 122, 85], [40, 102, 70], [90, 150, 90]], n: 7, s0: 14, s1: 24, cyc: 1, op: .45},
@@ -246,7 +248,7 @@ const scene = (() => {
   function leafSprite(shape, rgb) {   // lit from the upper left: light at the top-left tip, the base colour, a darker lower right
     const k = shape + rgb; if (leafCache.has(k)) return leafCache.get(k);
     const s = document.createElement('canvas'); s.width = s.height = 96;
-    const g = s.getContext('2d'), p = new Path2D(LEAF[shape]), [r0, g0, b0] = rgb;
+    const g = s.getContext('2d'), p = new Path2D(wallpaper.LEAF[shape]), [r0, g0, b0] = rgb;
     g.translate(48, 48);
     const lg = g.createLinearGradient(-30, -30, 30, 30);
     lg.addColorStop(0, `rgb(${cl(r0 + 28)},${cl(g0 + 22)},${cl(b0 + 15)})`); lg.addColorStop(.6, `rgb(${r0},${g0},${b0})`); lg.addColorStop(1, `rgb(${cl(r0 - 35)},${cl(g0 - 35)},${cl(b0 - 25)})`);
@@ -259,7 +261,7 @@ const scene = (() => {
   const edge = v => ss(clamp((v - .04) / .06, 0, 1)) * ss(clamp((.96 - v) / .06, 0, 1));   // fade out near each side
   function drawLeaves(tSec) {
     const L = LSEASON[season];
-    if (!L || luminaTheme() !== LTHEMES.day || !(onOlympus || !side)) return;
+    if (!L || luminaTheme() !== LTHEMES.day || !(onOlympus || !side) || wallpaper.preset()?.hasLeaves) return;
     const w = innerWidth, h = innerHeight, wind = clamp(W.wind / 25, .2, 1), dir = 36 * Math.PI / 180, sway = .5;
     const loop = (tSec % 24) / 24, sf = clamp(Math.min(w, h) / 900, .7, 1.2), yt = onOlympus ? .22 : .45, fade = onOlympus ? 1 : .6;
     for (let i = 0; i < L.n; i++) {
@@ -288,10 +290,15 @@ const scene = (() => {
     const n = W.sky === 'snow' ? area / 9000 : wet ? area / (heavy ? 2600 : 5200) : 0;
     parts = Array.from({length: Math.min(900, n | 0)}, () => ({x: Math.random() * innerWidth, y: Math.random() * innerHeight, z: .4 + Math.random() * .6, p: Math.random() * 6.28}));
   }
-  function draw(dt, tSec = 8.4) {
-    const lum = tSec - lastLum >= .035 || dt === 0;   // Lumina and the leaves: about 20 frames a second (loop() paces them)
-    if (lum) { lastLum = tSec; drawLumina(tSec); }
-    if (!parts.length) { if (lum) { cx.clearRect(0, 0, innerWidth, innerHeight); drawLeaves(tSec); } return; }
+  // The background on #lumina: the owner's wallpaper (wallpaper.js) or, with 'weather' picked, today's Lumina. Both run on
+  // wallpaper.clock, which follows the Speed slider; Lumina's own periods are twice its seconds (4.72.0, the owner: "boring and slow")
+  function draw(dt, tSec) {
+    const fixed = tSec == null; if (fixed) tSec = 8.4;   // draw(0): one still frame (reduced motion, a slow screen, a resize)
+    const lum = fixed || tSec - lastLum >= .028;         // the background and the leaves: about 30 frames a second (loop() paces them)
+    let k = 0;
+    if (lum) { lastLum = tSec; k = wallpaper.clock(tSec, fixed);
+      if (wallpaper.preset()) wallpaper.draw(lx, innerWidth, innerHeight, k); else drawLumina(k * 2); }
+    if (!parts.length) { if (lum) { cx.clearRect(0, 0, innerWidth, innerHeight); drawLeaves(k); } return; }
     cx.clearRect(0, 0, innerWidth, innerHeight);
     const snow = W.sky === 'snow', slant = Math.min(.5, W.wind / 60);
     cx.strokeStyle = 'rgba(167,182,196,.32)'; cx.fillStyle = 'rgba(230,236,241,.75)'; cx.lineWidth = 1;
@@ -303,8 +310,8 @@ const scene = (() => {
     }
     if (!snow) cx.stroke(); cx.globalAlpha = 1;
   }
-  // Rain and snow need every frame; Lumina alone sleeps 40 ms between frames (about 20 a second) instead of waking the
-  // page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again. In the Library's
+  // Rain and snow need every frame; the background alone sleeps until its next frame is due (about 30 a second, 4.72.0)
+  // instead of waking the page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again. In the Library's
   // e-ink mode (html.eink, plugins/memory) the scene is hidden: nothing is drawn, and the loop only looks once a second
   // whether it is back.
   function loop(t) {
@@ -315,7 +322,8 @@ const scene = (() => {
     if (!document.hidden && !off) draw(dt, t / 1000);
     if (W.sky === 'storm' && t > flashT && !off) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
     if (parts.length && !off) raf = requestAnimationFrame(loop);
-    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, off ? 1000 : 40);
+    // the sleep counts the frame just drawn and the ~4 ms a browser takes to hand over the next animation frame
+    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, off ? 1000 : Math.max(0, 1000 / 30 - 4 - (performance.now() - t)));
   }
   // Reduced motion, or a screen that says it updates slowly (e-ink): one still frame of Lumina + weather. Either can change
   // while the page is open (a system setting, a tablet's display mode). The scene follows at once when the browser sends a
@@ -329,6 +337,8 @@ const scene = (() => {
   }
   function stillCheck() { tick = 0; if (still()) tick = setTimeout(stillCheck, 1000); else motion(); }
   RM.addEventListener('change', motion); SLOW.addEventListener('change', motion);
+  // a new wallpaper or slider value (Settings > Wallpaper): a moving scene shows it on its next frame, a still one now
+  document.addEventListener('wallpaper', () => { lumSky = null; if (still()) draw(0); });
   function stop() { cancelAnimationFrame(raf); clearTimeout(tick); raf = tick = 0; }
   // the massif keeps its full height: 'meet' when the screen is wide (the ranges run on past the sides), 'slice' when narrow
   function fit() {
