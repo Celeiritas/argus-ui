@@ -219,8 +219,10 @@ run(async b => {
       main: +getComputedStyle(document.getElementById('main')).opacity,
       tune: ['wall-speed', 'wall-bright', 'wall-amount'].every(id => { const e = document.getElementById(id).getBoundingClientRect(); return e.top >= r.top && e.bottom <= Math.min(r.bottom, innerHeight); })}; });
   // the page's fade is a 200 ms transition, but CI's software rendering can run its clock slow, so wait (up to 3 s) for it
-  // to land on its value instead of reading it after a fixed pause; if it never lands, the check after it shows where it stopped
-  const settled = (p, to) => p.waitForFunction(v => Math.abs(+getComputedStyle(document.getElementById('main')).opacity - v) < .005, to, {timeout: 3000}).catch(() => {});
+  // to land on its value instead of reading it after a fixed pause; if it never lands, the check after it shows where it stopped.
+  // Landed means the fade has ended on its exact value: a "close enough" wait let the Esc check read 0.9966 in the fade's last
+  // frames and fail its "=== 1" (run 46817332653)
+  const settled = (p, to) => p.waitForFunction(v => +getComputedStyle(document.getElementById('main')).opacity === v, to, {timeout: 3000}).catch(() => {});
   await w.goto(BASE + 'home?sky=clear&night=1'); await w.waitForTimeout(1000);
   await w.locator('[data-more]:visible').first().focus(); await w.keyboard.press('Enter');
   await w.locator('#moreSheet[open]').waitFor({timeout: 3000});
