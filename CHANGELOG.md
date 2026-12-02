@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.72.1 — 2026-12-02
+
+- A plugin folder that LeafyGrove leaves out now says why in its journal, in one line: `argus-ui: skipped plugin <id>: <why>`. Before, it was skipped without a word, which is how Chiron 0.2.0 sat installed and invisible on 2026-11-18 (no `page.js`). Each reason is in plain words, for example: no `page.js`, a missing or non-`.py` server file, bad JSON or a `plugin.json` that cannot be read, an `id` that is not the folder name, an unknown `kind`, a missing entry page, a reserved name, a name that is not an id, an agent's name, or `"agent": true` for no agent.
+- Once per reason, not once per page load. A folder that is fixed, or taken away, is forgotten, so a later break or a reinstall that is still broken is logged again. A folder without `plugin.json` and a hidden one (`.set-aside-…`) stay quiet.
+- A server plugin that was not loaded at start (installed while LeafyGrove runs, or fixed since) says `restart LeafyGrove to load it`. One whose `plugin.py` failed to load keeps its own line with the traceback, as before.
+- Tests: `tests/plugin_skip_test.py` (no browser, runs on Windows too) and a `demo-nopage` fixture checked in `tests/plugins.test.js`. docs/leafy-plugin.md explains the line.
+- Test fix: the 44 px check in More (`tests/navigation.test.js`) waits for the sheet's slide-in to end before it measures. While the sheet still moves, Chromium reads a 44 px button as 43.99999 px, so the check failed now and then at 1024 px (CI run 46957212800; also once in 4.70.0). The page itself did not change.
+
 ## 4.72.0 — 2026-12-01
 
 - Choose your own wallpaper: More → Settings → **Wallpaper** opens a panel, and the background changes behind it as you pick. Pick today's weather (the light that follows the sky, as before) or one of ten presets from the Lumina Loop studio, in two groups: Green (Open Canopy, Dense Canopy, Emerald Nocturne, Twilight Canopy, Jade Mist Pools, Deep Moss & Fern) and Classic (Kyoto Maple Dusk, Sakura Moonlight Drift, Golden Ginkgo Sanctuary, Nordic Willow & Borealis). Each draws its own light shafts, soft glows, fireflies or motes, and drifting leaves: maple, oak, cherry petals, willow leaves and the ginkgo's fan.

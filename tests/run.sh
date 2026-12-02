@@ -171,6 +171,8 @@ fi
 if [ -z "$1" ] || [ "$1" = plugins ]; then
   echo "== plugin cache"   # ETag, Last-Modified, 304 and Cache-Control on raw headers: no browser (tests/plugin_cache_test.py)
   $PYTHON -W ignore::ResourceWarning "$R/tests/plugin_cache_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+  echo "== plugin skips"   # 4.72.1: a plugin folder left out says why in the log, once per reason: no browser (tests/plugin_skip_test.py)
+  $PYTHON -W ignore::ResourceWarning "$R/tests/plugin_skip_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 fi
 # a plugin on its own address (own-origin.json, docs/leafy-plugin.md): the second listener, its paths, methods and roles, and
 # LeafyGrove refusing the game's origin; no browser (tests/own_origin_test.py). The browser side is tests/own-origin.test.js.
