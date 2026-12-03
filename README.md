@@ -87,7 +87,7 @@ docs/                   scene and layer order, Mentor, LeafyPlugins, themes, UX 
 ```
 
 ## Develop and test
-`bash tests/run.sh` builds the package, runs it against fake systemd units and checks every page in a real browser (Chromium through Playwright), including a 375px phone and an ultrawide screen. The screenshots above come from that run. On the machine that runs Argus, `bash scripts/deploy.sh` pulls the latest code, builds it and installs it, keeping your sounds, weather location and settings.
+`bash tests/run.sh` builds the package, runs it against fake systemd units and checks every page in a real browser (Chromium through Playwright), including a 375px phone and an ultrawide screen. The screenshots above come from that run. CI runs the same checks as parallel jobs: the checks without a browser once (`SHARD=models`), and the browser files in six shares of about the same length (`SHARD=2/6 bash tests/run.sh` runs one; `node tests/shard.js 6` shows the split); its `browser` check passes when every job does. On the machine that runs Argus, `bash scripts/deploy.sh` pulls the latest code, builds it and installs it, keeping your sounds, weather location and settings.
 
 ## Safety
 There is no login, so the server protects itself in other ways:

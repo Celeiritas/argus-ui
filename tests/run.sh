@@ -2,12 +2,24 @@
 # tests/run.sh - build the package, run it against fake systemd units, and run the browser checks.
 #   bash tests/run.sh            all checks          bash tests/run.sh olympus      just tests/olympus.test.js
 #   bash tests/run.sh demo       records docs/screenshots/preview.gif for the README (needs ffmpeg)
+#   SHARD=2/6 bash tests/run.sh  share 2 of 6 of the browser files only (tests/shard.js splits them by measured time)
+#   SHARD=models bash tests/run.sh   only the checks without a browser (the deck rubric and the Python suites)
+# CI (.github/workflows/tests.yml) runs the models and each share in parallel jobs; together they are the full run.
 # PYTHON=python bash tests/run.sh   uses another interpreter (on Windows python3 is a Store stub).
 # Needs python3, node and Playwright with Chromium (npm install; npx playwright install chromium).
 # Nothing outside a temporary folder is touched: a throwaway HOME, fake systemctl/journalctl, a saved weather reading.
 set -e
 PYTHON=${PYTHON:-python3}; export PYTHON
 R=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); PORT=${PORT:-8097}
+# a share stands in for the name "share k/n", which no block below asks for, so only its browser files run (at the end)
+if [ -n "${SHARD:-}" ]; then
+  [ -z "$1" ] || { echo "tests/run.sh: give SHARD or a name, not both"; exit 2; }
+  case "$SHARD" in
+    models) ;;
+    */*) SHARE=$(node "$R/tests/shard.js" "$SHARD") || exit 2; set -- "share $SHARD" ;;
+    *) echo "tests/run.sh: SHARD is k/n or models, not \"$SHARD\""; exit 2 ;;
+  esac
+fi
 # phone alerts (docs/phone-alerts.md): tests/phone-alerts.test.js runs a fake push service here; the server may send only to it
 PUSH_PORT=${PUSH_PORT:-8099}; export PUSH_PORT
 export NODE_PATH="${NODE_PATH:-$R/node_modules:$(npm root -g 2>/dev/null)}"
@@ -186,9 +198,14 @@ if [ "$1" = demo ]; then   # bash tests/run.sh demo: record the README preview G
   ffmpeg -loglevel error -y -ss 1.5 -i "$T/demo.webm" -vf "setpts=PTS/1.5,fps=10,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" "$R/docs/screenshots/preview.gif"
   echo "== wrote docs/screenshots/preview.gif ($(du -h "$R/docs/screenshots/preview.gif" | cut -f1))"; exit 0
 fi
-for t in "$R"/tests/${1:-*}.test.js; do
+case "${SHARD:-}" in
+  '') files=("$R"/tests/${1:-*}.test.js) ;;
+  models) files=() ;;
+  *) files=(); for n in $SHARE; do files+=("$R/tests/$n.test.js"); done; echo "share $SHARD of the browser files:" $SHARE ;;
+esac
+for t in "${files[@]}"; do
   echo "== $(basename "$t" .test.js)"
   BASE="http://127.0.0.1:$PORT/argus/" FIXTURES="$T/fx" SHOTS="$T" node "$t" || fail=1
 done
-[ $fail = 0 ] && echo "== all checks passed (version $V)" || echo "== some checks failed"
+[ $fail = 0 ] && echo "== all checks passed (version $V${SHARD:+, $SHARD})" || echo "== some checks failed"
 exit $fail
