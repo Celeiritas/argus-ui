@@ -648,7 +648,8 @@ function addStone(c) {
   s.innerHTML = `<svg viewBox="0 0 100 60" preserveAspectRatio="none"><path d="M8 0 L14 12 L10 22 L18 34 M60 0 L56 10 L64 18 L58 30 L66 44 M92 60 L86 48 L90 40 L82 30 M30 60 L34 50 L28 42" stroke="#22302a" stroke-width=".7" fill="none" opacity=".6" vector-effect="non-scaling-stroke"/></svg>`;
   c.prepend(s);
 }
-async function refresh() { if (busy || $('.hold.holding,.hold[aria-busy],.hold.hold-armed')) return;   /* never redraw a button that is being held or armed (click twice) */ try { const r = await fetch(url('api/state'), {cache: 'no-store'}); S = await r.json(); const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { d.open = true; loadLog(d); } }); } catch (e) {} }
+const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
+async function refresh() { if (busy || holding()) return; try { const r = await fetch(url('api/state'), {cache: 'no-store'}); S = await r.json(); if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { d.open = true; loadLog(d); } }); } catch (e) {} }
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo
 // right after marking, and the keyboard goes to it (the row it was on has left Today); after Undo, back to the button.
 async function markKnown(job, on, name = job) {
