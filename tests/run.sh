@@ -201,7 +201,8 @@ fi
 case "${SHARD:-}" in
   '') files=("$R"/tests/${1:-*}.test.js) ;;
   models) files=() ;;
-  *) files=(); for n in $SHARE; do files+=("$R/tests/$n.test.js"); done; echo "share $SHARD of the browser files:" $SHARE ;;
+  *) files=(); for n in $SHARE; do files+=("$R/tests/$n.test.js"); done; echo "share $SHARD of the browser files:" $SHARE
+     [ ${#files[@]} -gt 0 ] || { echo "== share $SHARD has no browser files: it fails rather than pass having run nothing"; exit 1; } ;;
 esac
 for t in "${files[@]}"; do
   echo "== $(basename "$t" .test.js)"

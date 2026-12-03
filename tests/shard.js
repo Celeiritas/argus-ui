@@ -32,6 +32,11 @@ if (!m || n < 1 || (k !== null && (k < 1 || k > n))) {
   console.error(`tests/shard.js: say which share, as k/n (1 <= k <= n), or n for the whole plan, not "${arg}"`);
   process.exit(2);
 }
-const shares = plan(n);
-if (k !== null) { if (shares[k - 1].names.length) console.log(shares[k - 1].names.join('\n')); }
+const shares = plan(n), empty = shares.flatMap((s, i) => s.names.length ? [] : [`${i + 1}/${n}`]);
+// a share with no files would run nothing and pass: more shares than files (or a fault here) is an error, never a quiet pass
+if (empty.length) {
+  console.error(`tests/shard.js: ${n} shares for ${names.length} browser files leaves ${empty.join(', ')} with none; use fewer shares`);
+  process.exit(2);
+}
+if (k !== null) console.log(shares[k - 1].names.join('\n'));
 else shares.forEach((s, i) => console.log(`${i + 1}/${n} about ${s.secs} s: ${s.names.join(' ')}`));

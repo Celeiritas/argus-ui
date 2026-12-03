@@ -24,9 +24,14 @@ const noOverflow = p => p.evaluate(() => document.documentElement.scrollWidth <=
 // everything inside them, or on the whole page without `sel`, has finished and a frame has been drawn after it, so a
 // screenshot shows it too. Endless ones (a repeating pulse, swaying trees) and paused ones are left alone, so it cannot hang on
 // them; under reduced motion it has nothing to wait for (scene.css: no animations, 1 ms transitions). Motion that starts while
-// it waits (an animationend or transitionend that sets off the next) is waited for too, up to `ms` in all; it resolves to what
-// was still moving then ([] when everything is still), so a check can say why it read what it read.
-const atRest = (p, sel, ms = 8000) => p.evaluate(async ([s, ms]) => {
+// it waits (an animationend or transitionend that sets off the next) is waited for too, up to `ms` in all; past that it says
+// in the test's output what was still moving (so a stuck animation shows) and resolves to that list ([] when all is still).
+async function atRest(p, sel, ms = 8000) {
+  const left = await still(p, sel, ms);
+  if (left.length) console.log(`  note atRest(${sel || 'the page'}): still moving after ${ms} ms, measured anyway: ${left.join(', ')}`);
+  return left;
+}
+const still = (p, sel, ms) => p.evaluate(async ([s, ms]) => {
   const nextFrame = () => new Promise(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });   // a frame (100 ms at most)
   const until = performance.now() + ms;
   const running = () => (s ? [...document.querySelectorAll(s)].flatMap(e => e.getAnimations({subtree: true})) : document.getAnimations())
