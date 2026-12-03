@@ -10,12 +10,6 @@ on:
     branches: [main, 'ci/**']
 permissions:
   contents: read
-# A ci/** branch with a pull request is pushed once and tested twice (push and pull_request) on the same commit: one group per
-# commit, so the newer run takes over and the older one is cancelled. Its "browser" fails as cancelled (never a pass); the
-# newer run's own "browser" comes later and decides. Every run on main has a group of its own, so none of them is cancelled.
-concurrency:
-  group: tests-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: true
 jobs:
   shard:
     name: ${{ matrix.part == 'models' && 'models' || format('share {0}', matrix.part) }}
@@ -76,5 +70,4 @@ jobs:
           RESULT: ${{ needs.shard.result }}
         run: |
           echo "models and the six shares of the browser files: $RESULT"
-          if [ "$RESULT" = cancelled ]; then echo "::notice title=Cancelled::A newer run of the same commit took over (or this one was cancelled by hand); that run's own browser check decides."; fi
           [ "$RESULT" = success ]
