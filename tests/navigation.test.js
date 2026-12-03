@@ -12,7 +12,7 @@
 //     Other pages, then Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Wallpaper, Edit Today.
 // The fixture: two players and two links (placeholders, written to the test HOME and removed after), Mnemosyne and Chiron
 // asking for him through routes; a failed task from tests/fixtures (Hermes) stays, so a broken thing leads.
-const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const {BASE, check, page, noOverflow, atRest, shot, run} = require('./lib');
 const fs = require('fs'), path = require('path');
 const HOME = path.join(path.dirname(process.env.FIXTURES), 'home'), CFG = path.join(HOME, '.config/argus-ui');
 const MD = path.join(CFG, 'media.json'), LK = path.join(CFG, 'links.json');
@@ -102,11 +102,10 @@ run(async b => {
       }
 
       // ---- More ----
-      await p.locator('[data-more]:visible').first().click(); await p.locator('#moreSheet[open]').waitFor(); await p.waitForTimeout(250);
-      // measure the sheet at rest: while its slide-in (sheetin) still runs, Chromium maps the boxes through the
-      // transform and a 44 px button reads 43.99999 px (CI run 46957212800, "moreClose 62x44" at 1024)
-      await p.locator('#moreSheet').evaluate(d => Promise.all(d.getAnimations().map(a => a.finished.catch(() => 0))));
-      const parts =await p.evaluate(() => ['moreList', 'moreMediaH', 'moreMedia', 'moreAwayH', 'moreAway', 'moreSetH', 'moreSet'].map(id => { const e = document.getElementById(id);
+      // measure the sheet at rest (lib.js atRest): while its slide-in (sheetin) still runs, Chromium maps the boxes through
+      // the transform and a 44 px button reads 43.99999 px (CI run 46957212800, "moreClose 62x44" at 1024)
+      await p.locator('[data-more]:visible').first().click(); await p.locator('#moreSheet[open]').waitFor(); await atRest(p, '#moreSheet');
+      const parts = await p.evaluate(() => ['moreList', 'moreMediaH', 'moreMedia', 'moreAwayH', 'moreAway', 'moreSetH', 'moreSet'].map(id => { const e = document.getElementById(id);
         return {id, y: e && e.offsetHeight ? Math.round(e.getBoundingClientRect().top) : null}; }).filter(x => x.y !== null));
       check(parts.every((x, i) => !i || x.y > parts[i - 1].y) && parts.map(x => x.id).slice(-2).join() === 'moreSetH,moreSet', `${w}: More's parts in order, Settings last (${parts.map(x => x.id).join(' > ')})`);
       check(JSON.stringify(await p.locator('#moreMedia .srow b').allTextContents()) === '["Jellyfin","Audiobookshelf"]', `${w}: Media lists Jellyfin and Audiobookshelf`);
@@ -173,7 +172,7 @@ run(async b => {
     await shot(c, 'nav-phone-today-calm');
     await c.setViewportSize({width: 375, height: 812}); await c.waitForTimeout(300);
     check(await noOverflow(c), '375 calm: no sideways scrolling');
-    await c.locator('[data-more]:visible').first().click(); await c.locator('#moreSheet[open]').waitFor(); await c.waitForTimeout(250);
+    await c.locator('[data-more]:visible').first().click(); await c.locator('#moreSheet[open]').waitFor(); await atRest(c, '#moreSheet');
     check(await noOverflow(c) && await c.locator('#moreSheet').evaluate(d => d.scrollWidth <= d.clientWidth + 1), '375: More does not scroll sideways');
     check(c.errors.length === 0, `calm: no page errors ${c.errors.join(' | ')}`);
     await c.close();
