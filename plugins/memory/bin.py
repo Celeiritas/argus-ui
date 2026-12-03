@@ -147,6 +147,58 @@ def receive(root, name, src, origin, known):
     return {'item': item}
 
 
+SORTER = re.compile(r'^[A-Za-z0-9 ._-]{1,40}$')
+ACTIONS = ('add', 'reject', 'keep')
+VERDICTS = {'approve': 'approved', 'reject': 'rejected', 'keep': 'kept'}
+
+
+def _not_published(item):
+    if item.get('state') == 'published': raise ValueError('Already published.')
+
+
+def propose(root, item_id, p):
+    """A sorter's proposal for one item (replaces an earlier one). Any AI or person may propose; only the owner decides."""
+    d, item = _item(root, item_id)
+    _not_published(item)
+    if item.get('state') == 'approved': raise ValueError('Approved: reject or keep it first.')
+    p = p if isinstance(p, dict) else {}
+    action = p.get('action')
+    if action not in ACTIONS: raise ValueError('Choose add, reject or keep.')
+    sorter = p.get('sorter')
+    if not isinstance(sorter, str) or not SORTER.match(sorter): raise ValueError('Name the sorter in up to 40 letters or digits.')
+    reason = p.get('reason')
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000: raise ValueError('Give a reason of up to 1000 characters.')
+    dup = p.get('duplicate_of') or ''
+    if not re.fullmatch('(|[0-9a-f]{64})', dup): raise ValueError('duplicate_of must be a source id.')
+    out = dict(action=action, sorter=sorter, reason=reason.strip(), duplicate_of=dup, proposed_at=_now_iso())
+    if action == 'add':
+        if item['format'] == 'other': raise ValueError('This kind of file cannot be published yet.')
+        kind = p.get('kind')
+        if kind not in library.KINDS: raise ValueError('Choose a kind: ' + ', '.join(library.KINDS) + '.')
+        out.update(collection=library.word(p.get('collection'), 'collection', 100),
+                   key=library.word(p.get('key') or 'bin/' + item['sha256'][:16], 'source key', 200),
+                   title=library.word(p.get('title'), 'title', 500), kind=kind,
+                   authorship=library.word(p.get('authorship') or 'unknown', 'authorship', 200),
+                   url=library.source_url(p.get('url') or ''))
+    _write_json(d / 'proposal.json', out)
+    item['state'] = 'proposed'; _write_json(d / 'item.json', item)
+    return dict(item, proposal=out, decision=_read_json(d / 'decision.json'))
+
+
+def decide(root, item_id, verdict):
+    """The owner's verdict: approve (a proposed add only), reject or keep. Nothing is deleted."""
+    d, item = _item(root, item_id)
+    if verdict not in VERDICTS: raise ValueError('Choose approve, reject or keep.')
+    _not_published(item)
+    proposal = _read_json(d / 'proposal.json')
+    if verdict == 'approve' and (item.get('state') != 'proposed' or not proposal or proposal.get('action') != 'add'):
+        raise ValueError('Sort it before approving.')
+    decision = dict(verdict=verdict, at=_now_iso())
+    _write_json(d / 'decision.json', decision)
+    item['state'] = VERDICTS[verdict]; _write_json(d / 'item.json', item)
+    return dict(item, proposal=proposal, decision=decision)
+
+
 def _set_aside(f, folder, now):
     folder.mkdir(mode=0o700, exist_ok=True)
     os.replace(f, folder / f'{int(now)}-{f.name}')

@@ -122,4 +122,55 @@ class StoreTest(BinCase):
         self.assertEqual(len(kept), 1); self.assertEqual(kept[0].read_bytes(), b'# Twice\n')
 
 
+def sort(**kw):
+    p = dict(action='add', collection='haptics', title='Glove study', kind='paper', sorter='claude', reason='A haptics paper.')
+    p.update(kw); return p
+
+
+class ProposalTest(BinCase):
+    def test_propose_validates(self):
+        item = self.receive(b'%PDF-1.4 x', 'glove.pdf')['item']
+        bad = [sort(kind='poem'), sort(url='http://example.org/x'), sort(sorter='a/b'), sort(sorter=''),
+               sort(title='t' * 501), sort(collection=''), sort(reason=''), sort(action='publish'),
+               sort(duplicate_of='abc')]
+        for p in bad:
+            with self.subTest(p=p), self.assertRaises(ValueError): binmod.propose(self.root, item['id'], p)
+        other = self.receive(b'PK\x03\x04zip', 'bundle.zip')['item']
+        with self.assertRaisesRegex(ValueError, '^This kind of file cannot be published yet.$'):
+            binmod.propose(self.root, other['id'], sort())
+        self.assertEqual(binmod.propose(self.root, other['id'], dict(action='keep', sorter='codex', reason='Unsorted archive.'))['state'], 'proposed')
+        with self.assertRaisesRegex(ValueError, 'not in the bin'): binmod.propose(self.root, '../x', sort())
+
+    def test_propose_defaults(self):
+        item = self.receive(b'%PDF-1.4 y', 'y.pdf')['item']
+        out = binmod.propose(self.root, item['id'], sort(url='https://example.org/paper'))
+        p = out['proposal']
+        self.assertEqual((out['state'], p['key'], p['authorship'], p['url'], p['duplicate_of']),
+                         ('proposed', 'bin/' + item['sha256'][:16], 'unknown', 'https://example.org/paper', ''))
+        self.assertIn('proposed_at', p)
+
+    def test_decide_flow(self):
+        item = self.receive(b'# A note\n', 'a.md')['item']
+        with self.assertRaisesRegex(ValueError, '^Sort it before approving.$'): binmod.decide(self.root, item['id'], 'approve')
+        binmod.propose(self.root, item['id'], dict(action='reject', sorter='claude', reason='Build log.'))
+        with self.assertRaisesRegex(ValueError, 'Sort it'): binmod.decide(self.root, item['id'], 'approve')
+        binmod.propose(self.root, item['id'], sort(kind='note', title='A note'))
+        out = binmod.decide(self.root, item['id'], 'approve')
+        self.assertEqual((out['state'], out['decision']['verdict']), ('approved', 'approve'))
+        out = binmod.decide(self.root, item['id'], 'reject')
+        self.assertEqual(out['state'], 'rejected')
+        self.assertTrue((self.root / 'items' / item['id'] / 'original.md').is_file(), 'a rejected item keeps its bytes')
+        self.assertEqual(binmod.decide(self.root, item['id'], 'keep')['state'], 'kept')
+        with self.assertRaises(ValueError): binmod.decide(self.root, item['id'], 'publish')
+
+    def test_propose_refused_when_approved_or_published(self):
+        item = self.receive(b'# B\n', 'b.md')['item']
+        binmod.propose(self.root, item['id'], sort(kind='note')); binmod.decide(self.root, item['id'], 'approve')
+        with self.assertRaisesRegex(ValueError, '^Approved: reject or keep it first.$'): binmod.propose(self.root, item['id'], sort())
+        d = self.root / 'items' / item['id']; it = json.loads((d / 'item.json').read_text(encoding='utf-8'))
+        (d / 'item.json').write_text(json.dumps(dict(it, state='published')), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, '^Already published.$'): binmod.propose(self.root, item['id'], sort())
+        with self.assertRaisesRegex(ValueError, '^Already published.$'): binmod.decide(self.root, item['id'], 'reject')
+
+
 if __name__ == '__main__': unittest.main()
