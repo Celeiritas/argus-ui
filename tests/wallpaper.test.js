@@ -151,7 +151,11 @@ run(async b => {
         for (const t of [0, T / 3, 2 * T / 3]) {
           await q.evaluate(t => wallpaper.draw(document.getElementById('lumina').getContext('2d'), innerWidth, innerHeight, t), t);
           for (const end of ends) {
-            await q.evaluate(end => scrollTo({top: end === 'top' ? 0 : document.documentElement.scrollHeight, behavior: 'instant'}), end);
+            // measure once the page has drawn two frames after the scroll: Watch's edge marker hides or moves in the frames after
+            // a scroll (core.js respot and its IntersectionObserver), and measured at once its words were read while it was there
+            // and their pixels after it had gone (CI run 47034806581: "See what needs a look" 2.63:1 over the bare picture)
+            await q.evaluate(end => new Promise(r => { scrollTo({top: end === 'top' ? 0 : document.documentElement.scrollHeight, behavior: 'instant'});
+              requestAnimationFrame(() => requestAnimationFrame(r)); }), end);
             const m = await skyWords(q); samples++; fewest = Math.min(fewest, m.runs.length);
             if (end === 'top' && m.runs.some(u => /title > h1$/.test(u.sel))) titled++;
             for (const u of m.runs) if (u.ratio < u.need) {
