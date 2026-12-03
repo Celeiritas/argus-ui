@@ -3,7 +3,7 @@
 # proposes where each belongs; the owner approves; approved items are extracted here and published add-only
 # (library.publish_additions: a backup first, never a retirement). Standard library only. The bin never deletes an
 # item: rejected ones keep their bytes; only expired upload parts and the previous staging folder are removed.
-import hashlib, importlib.util, json, os, re, shutil, subprocess, time
+import base64, binascii, hashlib, importlib.util, json, os, re, secrets, shutil, subprocess, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -197,6 +197,63 @@ def decide(root, item_id, verdict):
     _write_json(d / 'decision.json', decision)
     item['state'] = VERDICTS[verdict]; _write_json(d / 'item.json', item)
     return dict(item, proposal=proposal, decision=decision)
+
+
+# --- Uploads from the page: base64 chunks inside JSON (POST stays JSON-only) -----------------------------------
+CHUNK = 524288                       # raw bytes per chunk; plugin.json's max_body leaves room for base64 and JSON
+UPLOAD_TTL = 3600                    # an unfinished upload is removed after an hour
+UPLOAD_ID = re.compile(r'^[0-9a-f]{32}$')
+AGAIN = 'Send the file again from the start.'
+
+
+def _expire_uploads(up, now):
+    for meta in up.glob('*.json'):
+        m = _read_json(meta)
+        if m is None or now - float(m.get('started') or 0) > UPLOAD_TTL:
+            meta.with_suffix('.part').unlink(missing_ok=True); meta.unlink(missing_ok=True)
+
+
+def _received(item=None, duplicate=None, name=''):
+    if duplicate:
+        source = duplicate.get('source')
+        return dict(done=True, duplicate=duplicate,
+                    msg=f'Already in the library: {source["title"]}.' if source else 'Already in the bin.')
+    return dict(done=True, item=item, msg=f'Added {item["name"]} to the bin.')
+
+
+def upload_chunk(root, body, known, now=None):
+    """One chunk {upload, name, size, index, data (base64), device}. Index 0 with upload "" starts a new upload;
+    later chunks come in order. When every byte is there the file is received (known: a dict, or a function
+    returning one, called only then). {"upload", "received"} until done, then {"done": true, "item"|"duplicate", "msg"}."""
+    root = ensure(root); up = root / 'uploads'; now = time.time() if now is None else now
+    _expire_uploads(up, now)
+    b = body if isinstance(body, dict) else {}
+    index, size, data, upload = b.get('index'), b.get('size'), b.get('data'), b.get('upload') or ''
+    if type(index) is not int or type(size) is not int or not isinstance(data, str) or not isinstance(upload, str): raise ValueError(AGAIN)
+    if size > MAX_FILE: raise ValueError(TOO_BIG)
+    if size <= 0: raise ValueError('That file is empty.')
+    try: raw = base64.b64decode(data, validate=True)
+    except (ValueError, binascii.Error): raise ValueError(AGAIN)
+    if not raw or len(raw) > CHUNK: raise ValueError(AGAIN)
+    if index == 0 and not upload:
+        if usage(root)['full']: raise ValueError(FULL)
+        upload = secrets.token_hex(16)
+        meta = dict(name=clean_name(b.get('name')), size=size, device=_text(b.get('device'), 60), next=0, received=0, started=now)
+    else:
+        meta = _read_json(up / f'{upload}.json') if UPLOAD_ID.match(upload) else None
+        if not meta or meta.get('next') != index or meta.get('size') != size: raise ValueError(AGAIN)
+    if meta['received'] + len(raw) > size: raise ValueError(AGAIN)
+    part = up / f'{upload}.part'
+    with part.open('ab') as f: f.write(raw)
+    meta.update(next=index + 1, received=meta['received'] + len(raw))
+    if meta['received'] < size:
+        _write_json(up / f'{upload}.json', meta)
+        return dict(upload=upload, received=meta['received'])
+    (up / f'{upload}.json').unlink(missing_ok=True)
+    try: r = receive(root, meta['name'], part, dict(via='upload', device=meta['device']), known() if callable(known) else known)
+    finally:
+        if part.exists(): part.unlink()      # a duplicate (its bytes are already kept) or a file the bin could not take
+    return _received(r.get('item'), r.get('duplicate'))
 
 
 # --- Staging and publishing what the owner approved ------------------------------------------------------------

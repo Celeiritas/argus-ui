@@ -1,5 +1,6 @@
 """Mnemosyne's bin (docs/mnemosyne-bin.md, 4.73.0): receive, de-duplicate, drops, proposals, verdicts,
 staging and add-only publication. Synthetic files only; fake pdftotext/pdfinfo in tests/fixtures/bin/."""
+import base64
 import hashlib
 import importlib.util
 import json
@@ -8,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 R = Path(__file__).resolve().parents[1]
@@ -288,6 +290,82 @@ class StagingTest(BinCase):
         self.approve(b'# One\n', 'one.md', kind='note', key='same', title='One')
         self.approve(b'# Two\n', 'two.md', kind='note', key='same', title='Two')
         with self.assertRaisesRegex(ValueError, 'share'): binmod.review(self.root, self.db)
+
+
+plugin = load('memory_plugin_for_bin', 'plugins/memory/plugin.py')
+
+
+def b64(raw): return base64.b64encode(raw).decode('ascii')
+
+
+class RoutesTest(BinCase):
+    def setUp(self):
+        super().setUp()
+        self.ctx = types.SimpleNamespace(data_dir=str(self.base), theme_dir=str(self.base))
+        self.root = self.base / 'bin'          # bin.location(ctx) for this ctx
+        self.db = self.base / 'library.sqlite'
+
+    def chunk(self, data, index, size, upload='', name='paper.md'):
+        return dict(upload=upload, name=name, size=size, index=index, data=b64(data), device='phone')
+
+    def test_upload_in_chunks(self):
+        raw = b'# Uploaded in pieces\n' * 3; parts = [raw[:20], raw[20:40], raw[40:]]
+        r = binmod.upload_chunk(self.root, self.chunk(parts[0], 0, len(raw)), {})
+        self.assertEqual(r['received'], 20); self.assertRegex(r['upload'], '^[0-9a-f]{32}$')
+        r = binmod.upload_chunk(self.root, self.chunk(parts[1], 1, len(raw), r['upload']), {})
+        r = binmod.upload_chunk(self.root, self.chunk(parts[2], 2, len(raw), r['upload']), {})
+        self.assertTrue(r['done']); self.assertEqual(r['msg'], 'Added paper.md to the bin.')
+        self.assertEqual((self.root / 'items' / r['item']['id'] / 'original.md').read_bytes(), raw)
+        self.assertEqual(r['item']['origin'], {'via': 'upload', 'device': 'phone', 'note': ''})
+        self.assertEqual(list((self.root / 'uploads').iterdir()), [])
+        again = binmod.upload_chunk(self.root, self.chunk(raw, 0, len(raw)), {})
+        self.assertEqual((again['done'], again['msg']), (True, 'Already in the bin.'))
+        self.assertEqual(list((self.root / 'uploads').iterdir()), [], 'a duplicate upload leaves no part behind')
+
+    def test_upload_cut_off_then_again(self):
+        raw = b'# Cut off\n' * 4; now = time.time()
+        first = binmod.upload_chunk(self.root, self.chunk(raw[:10], 0, len(raw)), {}, now)
+        code, out = plugin.post('library/bin/upload', self.chunk(raw[20:], 2, len(raw), first['upload']), self.ctx)
+        self.assertEqual((code, out['msg']), (400, 'Send the file again from the start.'))
+        bad = [dict(self.chunk(raw, 0, len(raw)), data='***'), dict(self.chunk(raw, 0, 3)), dict(self.chunk(raw, 0, len(raw)), index='0'),
+               dict(self.chunk(raw[:10], 1, len(raw), 'f' * 32))]
+        for body in bad:
+            with self.subTest(body=body), self.assertRaises(ValueError): binmod.upload_chunk(self.root, body, {}, now)
+        done = binmod.upload_chunk(self.root, self.chunk(raw, 0, len(raw)), {}, now)
+        self.assertTrue(done['done'])
+        self.assertTrue((self.root / 'uploads' / (first['upload'] + '.part')).exists())
+        binmod.upload_chunk(self.root, self.chunk(b'x', 0, 1, name='late.md'), {}, now + 3601)
+        self.assertFalse((self.root / 'uploads' / (first['upload'] + '.part')).exists(), 'an hour-old part is removed')
+
+    def test_upload_too_big_or_empty(self):
+        binmod.MAX_FILE = 10
+        with self.assertRaisesRegex(ValueError, '64 MB'): binmod.upload_chunk(self.root, self.chunk(b'x' * 5, 0, 11), {})
+        with self.assertRaises(ValueError): binmod.upload_chunk(self.root, self.chunk(b'', 0, 0), {})
+
+    def test_bin_routes(self):
+        drop = self.root / 'drop'; drop.mkdir(parents=True)
+        (drop / 'idea.md').write_bytes(b'# Idea\n\nBoss phases and tactile cues.\n')
+        old = time.time() - 120; os.utime(drop / 'idea.md', (old, old))
+        code, view = plugin.get('library/bin', {}, self.ctx)
+        self.assertEqual(code, 200); self.assertEqual(view['drops']['taken'], 1)
+        self.assertEqual((view['counts']['new'], view['usage']['items'], view['collections']), (1, 1, []))
+        item = view['items'][0]
+        binmod.propose(self.root, item['id'], sort(kind='note', title='Idea', collection='ideas'))
+        self.assertEqual(plugin.post('library/bin/decide', {'id': item['id'], 'verdict': 'approve'}, self.ctx)[1]['state'], 'approved')
+        code, r = plugin.post('library/bin/review', {}, self.ctx)
+        self.assertEqual((code, r['counts']['added']), (200, 1))
+        self.assertEqual(plugin.post('library/bin/publish', {'plan': 'nope'}, self.ctx), (400, {'msg': 'Review again.'}))
+        code, out = plugin.post('library/bin/publish', {'plan': r['plan']}, self.ctx)
+        self.assertEqual((code, out['published'], out['backup']), (200, 1, None))
+        self.assertEqual(plugin.get('library/bin', {}, self.ctx)[1]['collections'], [{'collection': 'ideas', 'sources': 1, 'searchable': 1}])
+        self.assertEqual(plugin.post('library/bin/decide', 'not an object', self.ctx)[0], 400)
+        self.assertEqual(plugin.post('library/bin/review', {}, self.ctx), (400, {'msg': 'Nothing is approved yet.'}))
+
+    def test_plugin_allows_a_chunk(self):
+        manifest = json.loads((R / 'plugins' / 'memory' / 'plugin.json').read_text(encoding='utf-8'))
+        body = json.dumps(self.chunk(b'x' * binmod.CHUNK, 0, binmod.CHUNK))
+        self.assertGreaterEqual(manifest['max_body'], len(body.encode('utf-8')))
+        self.assertEqual(manifest['version'], '1.5.0')
 
 
 if __name__ == '__main__': unittest.main()
