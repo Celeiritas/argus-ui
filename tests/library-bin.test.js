@@ -1,0 +1,90 @@
+// Mnemosyne's bin on the Library page (4.73.0, docs/mnemosyne-bin.md) against the real server: a sorter's CLI seeds one item
+// (dropped, settled, proposed as an add), the owner uploads a file in chunks (and the same file again: "Already in the bin."),
+// approves the seeded item from the keyboard, reviews and holds to publish, and the Library search then finds its words.
+// Phone width: no sideways scroll, every bin button at least 44 px tall.
+const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync} = require('child_process');
+const T = path.dirname(process.env.FIXTURES);
+const DATA = path.join(T, 'home', '.local', 'share', 'argus-ui', 'plugins', 'memory');
+const BIN = path.join(DATA, 'bin'), DB = path.join(DATA, 'library.sqlite');
+const CLI = path.join(T, 'pkg', 'bundled', 'memory', 'bin_cli.py');
+const NOTE = path.join(__dirname, 'fixtures', 'bin', 'note.md');
+const WORDS = 'Quillwort meadows keep the morning frost longer than the open heath around them.';
+const cli = (...args) => JSON.parse(execFileSync(process.env.PYTHON || 'python3', [CLI, '--bin', BIN, '--db', DB, ...args], {encoding: 'utf8'}));
+async function hold(p, btn, ms) { await btn.focus(); await p.keyboard.down('Space'); await p.waitForTimeout(ms); await p.keyboard.up('Space'); }
+
+// What a sorter does (docs/mnemosyne-bin.md): drop a file, let it settle, take it in, propose where it belongs.
+function seed() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-seed-')), file = path.join(dir, 'quillwort.md');
+  fs.writeFileSync(file, `# Quillwort meadows\n\n${WORDS.repeat(4)}\n`);
+  cli('drop', file, '--device', 'test pc', '--note', 'seeded by the test');
+  const past = new Date(Date.now() - 120000);                    // settled: older than a minute
+  for (const f of fs.readdirSync(path.join(BIN, 'drop'))) fs.utimesSync(path.join(BIN, 'drop', f), past, past);
+  const [item] = cli('list', '--state', 'new').items;
+  cli('propose', item.id, '--action', 'add', '--collection', 'bin-fixture', '--title', 'Quillwort meadows', '--kind', 'note',
+      '--sorter', 'claude', '--reason', 'A field note about frost; a new short collection.');
+  return item;
+}
+
+run(async b => {
+  const seeded = seed();
+  check(seeded.name === 'quillwort.md' && seeded.origin.device === 'test pc', 'the sorter CLI dropped and took in the seeded file');
+  const p = await page(b, 375, 812);
+  await p.goto(BASE + 'memory');
+  const open = p.locator('#lib-bin');
+  await open.waitFor();
+  await p.locator('#lib-bin-say', {hasText: 'Bin: 1 to look at'}).waitFor({timeout: 5000});
+  check(true, 'Library home says "Bin: 1 to look at" beside Open the bin');
+  await open.click();
+  const bin = p.locator('#bin');
+  await bin.locator('.bin-item').first().waitFor();
+  check(await p.evaluate(() => document.activeElement.id) === 'bin-heading', 'Open the bin moves focus to the bin\'s heading');
+  const card = bin.locator('.bin-item', {hasText: 'quillwort.md'});
+  check(/Sorted by claude: A field note about frost/.test(await card.innerText()), 'the proposal shows who sorted it and why');
+  check(/bin-fixture · note · Quillwort meadows/.test(await card.innerText()), 'the proposal shows collection · kind · title');
+
+  // upload: chunks through library/bin/upload, then the same bytes again
+  const status = p.locator('#bin-status');
+  await p.locator('#bin-files').setInputFiles(NOTE);
+  await status.filter({hasText: 'Added note.md to the bin.'}).waitFor({timeout: 10000});
+  check(true, 'an upload says "Added note.md to the bin."');
+  await bin.locator('.bin-item', {hasText: 'note.md'}).filter({hasText: 'Not sorted yet'}).waitFor();
+  check(true, 'the uploaded file waits for a sorter');
+  await p.locator('#bin-files').setInputFiles(NOTE);
+  await status.filter({hasText: 'Already in the bin.'}).waitFor({timeout: 10000});
+  check(true, 'the same file again says "Already in the bin."');
+  check(await bin.locator('.bin-item', {hasText: 'note.md'}).count() === 1, 'and is not kept twice');
+
+  // approve from the keyboard: Tab from Upload files reaches the seeded item's Approve
+  await p.locator('#bin-upload').focus(); await p.keyboard.press('Tab');
+  check(await p.evaluate(() => document.activeElement.textContent.trim()) === 'Approve', 'Tab from Upload files reaches Approve');
+  await p.keyboard.press('Enter');
+  const review = p.locator('#bin-review');
+  await review.filter({hasText: 'Publish approved (1)'}).waitFor({timeout: 5000});
+  check(/Approved/.test(await bin.locator('.bin-item', {hasText: 'quillwort.md'}).innerText()), 'Enter approves it');
+  check(await p.evaluate(() => document.activeElement.closest('.bin-item')?.textContent.includes('quillwort.md')), 'focus stays on the approved item');
+
+  await review.click();
+  await p.locator('#bin-ready', {hasText: 'Ready to publish 1: 1 searchable, 0 held.'}).waitFor({timeout: 10000});
+  check(true, 'Publish approved reviews first: "Ready to publish 1: 1 searchable, 0 held."');
+  await hold(p, p.locator('#bin-hold'), 3400);
+  await status.filter({hasText: 'Published 1.'}).waitFor({timeout: 10000});
+  check(true, 'holding Hold to publish publishes it');
+  check(/Published/.test(await bin.locator('.bin-item', {hasText: 'quillwort.md'}).innerText()), 'the item says Published');
+  check(await review.isHidden(), 'nothing approved is left to publish');
+
+  // search keeps to original papers unless a filter says otherwise (docs/mnemosyne-library.md), so ask for notes
+  await p.locator('.lib-filters summary').click(); await p.locator('#lib-kind').selectOption('note');
+  await p.locator('#lib-query').fill('quillwort meadows'); await p.locator('#lib-search button').click();
+  await p.locator('.lib-excerpt', {hasText: 'Quillwort meadows'}).first().waitFor({timeout: 5000});
+  check(true, 'the Library search finds the published note');
+
+  await p.locator('#lib-home').click(); await open.click(); await bin.locator('.bin-item').first().waitFor();
+  check(await noOverflow(p), 'no sideways scroll at 375 px');
+  const short = await bin.locator('button:visible').evaluateAll(bs => bs.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim()));
+  check(!short.length, 'every bin button is at least 44 px tall' + (short.length ? ': ' + short.join(', ') : ''));
+  const names = await bin.locator('button:visible').evaluateAll(bs => bs.map(b => b.textContent.trim()));
+  check(names.every(n => /^[A-Z][a-z]+\b/.test(n)), 'bin buttons start with a verb: ' + names.join(', '));
+  await shot(p, 'library-bin-phone');
+  check(!p.errors.length, 'no page errors' + (p.errors.length ? ': ' + p.errors.join(' | ') : ''));
+});
