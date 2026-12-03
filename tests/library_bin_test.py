@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
 import unittest
@@ -171,6 +172,122 @@ class ProposalTest(BinCase):
         (d / 'item.json').write_text(json.dumps(dict(it, state='published')), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, '^Already published.$'): binmod.propose(self.root, item['id'], sort())
         with self.assertRaisesRegex(ValueError, '^Already published.$'): binmod.decide(self.root, item['id'], 'reject')
+
+
+FAKES = R / 'tests' / 'fixtures' / 'bin'
+WORDS = 'Tactile timing and accuracy in gloves. '
+
+
+def pdf(pages):
+    """A test 'PDF' the fake tools understand: %PDF-1.4, a newline, a JSON list of page texts."""
+    return b'%PDF-1.4\n' + json.dumps(pages).encode('utf-8')
+
+
+class StagingTest(BinCase):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(binmod.TOOL_OVERRIDE.clear)
+        binmod.TOOL_OVERRIDE.update(pdftotext=[sys.executable, str(FAKES / 'fake-pdftotext')],
+                                    pdfinfo=[sys.executable, str(FAKES / 'fake-pdfinfo')])
+        self.originals = self.base / 'originals'; self.backups = self.base / 'backups'
+
+    def approve(self, data, name, **kw):
+        item = self.receive(data, name)['item']
+        binmod.propose(self.root, item['id'], sort(**kw)); binmod.decide(self.root, item['id'], 'approve')
+        return item
+
+    def stage(self, data, name):
+        item = self.receive(data, name)['item']
+        return binmod.extract(self.root / 'items' / item['id'], item, self.base / 'out'), item
+
+    def test_stage_md_ready_and_damaged(self):
+        rec, item = self.stage(b'# Glove notes\n\nTactile timing.\n', 'n.md')
+        self.assertEqual((rec['health'], rec['file_format'], rec['page_scheme']), ('ready', 'md', 'none'))
+        self.assertEqual((self.base / 'out' / rec['text']).read_bytes(), b'# Glove notes\n\nTactile timing.\n')
+        for data, name in ((b'bad \xff bytes', 'b.txt'), (b'bell \x07 here', 'c.md')):
+            rec, _ = self.stage(data, name)
+            self.assertEqual((rec['health'], rec['diagnostic']), ('suspect', 'Damaged characters in extraction'))
+            self.assertNotIn('text', rec)
+        rec, _ = self.stage(b'   \n', 'blank.md')
+        self.assertEqual(rec['health'], 'suspect'); self.assertIn('Very little extracted text', rec['diagnostic'])
+
+    def test_stage_pdf_with_fake_tools(self):
+        rec, item = self.stage(pdf([WORDS * 3] * 3), 'glove.pdf')
+        self.assertEqual((rec['health'], rec['page_scheme'], rec['physical_pages']), ('ready', 'pdf', 3))
+        self.assertEqual((rec['original'], rec['original_sha256']), ('bin/' + item['sha256'] + '.pdf', item['sha256']))
+        self.assertEqual((self.base / 'out' / rec['text']).read_text(encoding='utf-8').count('\f'), 3)
+
+    def test_stage_pdf_scan_suspect(self):
+        rec, _ = self.stage(pdf(['', ' ', '']), 'scan.pdf')
+        self.assertEqual(rec['health'], 'suspect'); self.assertIn('Very little extracted text', rec['diagnostic'])
+        self.assertNotIn('text', rec); self.assertTrue(rec['original'], 'a held PDF still keeps its original')
+
+    def test_stage_pdf_without_tool_pending(self):
+        binmod.TOOL_OVERRIDE['pdftotext'] = [str(self.base / 'missing-tool')]
+        rec, _ = self.stage(pdf([WORDS * 3]), 'x.pdf')
+        self.assertEqual((rec['health'], rec['diagnostic']), ('pending', 'No PDF text extractor on this server.'))
+
+    def test_stage_pdf_broken_failed(self):
+        rec, _ = self.stage(b'%PDF-1.4 not the test format', 'broken.pdf')
+        self.assertEqual((rec['health'], rec['diagnostic']), ('failed', 'PDF text extraction failed.'))
+
+    def research_catalog(self):
+        (self.base / 'old.txt').write_text('An older research note.', encoding='utf-8')
+        lib.publish(self.db, dict(schema='mnemosyne-manifest/1', complete=True, collections=['research'], sources=[
+            dict(collection='research', key='a', title='Old A', kind='note', health='ready', text='old.txt'),
+            dict(collection='research', key='b', title='Old B', kind='note', health='ready', text='old.txt')]), self.base)
+
+    def test_review_publish_additive(self):
+        self.research_catalog()
+        md = self.approve(b'# Fresh\n\nHaptic gloves arrived today.\n', 'fresh.md', collection='research', kind='note', title='Fresh')
+        paper = self.approve(pdf([WORDS * 4] * 2), 'paper.pdf', collection='new-topic', title='Glove paper')
+        r = binmod.review(self.root, self.db)
+        self.assertEqual((r['counts']['added'], r['counts']['retired'], r['remaining']), (2, 0, 0))
+        self.assertEqual({i['id'] for i in r['items']}, {md['id'], paper['id']})
+        out = binmod.publish(self.root, self.db, self.originals, self.backups, r['plan'])
+        self.assertEqual((out['published'], out['searchable'], out['held']), (2, 2, 0))
+        self.assertTrue(Path(out['backup']).is_file())
+        self.assertEqual(lib.catalog(self.db)['total'], 4)
+        self.assertEqual(sorted(s['source_key'] for s in lib.catalog(self.db, collection='research')['sources']), ['a', 'b', 'bin/' + md['sha256'][:16]])
+        self.assertEqual(lib.search(self.db, 'arrived', 'note')['passages'][0]['title'], 'Fresh')
+        self.assertTrue((self.originals / 'bin' / (paper['sha256'] + '.pdf')).is_file())
+        done = {i['id']: i for i in binmod.items(self.root)}
+        self.assertEqual(done[md['id']]['state'], 'published')
+        self.assertEqual(done[md['id']]['published']['id'], lib.source_id('research', 'bin/' + md['sha256'][:16]))
+        name, raw = lib.original_file(self.db, self.originals, done[paper['id']]['published']['id'])
+        self.assertEqual(raw, pdf([WORDS * 4] * 2))
+
+    def test_first_publish_creates_the_catalog(self):
+        self.approve(b'# First\n', 'first.md', kind='note', title='First')
+        out = binmod.publish(self.root, self.db, self.originals, self.backups, binmod.review(self.root, self.db)['plan'])
+        self.assertEqual((out['published'], out['backup']), (1, None)); self.assertEqual(lib.catalog(self.db)['total'], 1)
+
+    def test_publish_stale_plan(self):
+        self.research_catalog()
+        item = self.approve(b'# Stale\n', 'stale.md', collection='research', kind='note', title='Stale')
+        plan = binmod.review(self.root, self.db)['plan']
+        (self.base / 'other.txt').write_text('Someone else published first.', encoding='utf-8')
+        m = dict(schema='mnemosyne-manifest/1', complete=False, mode='add', collections=['research'], sources=[
+            dict(collection='research', key='c', title='C', kind='note', health='ready', text='other.txt')])
+        lib.publish_additions(self.db, m, self.base, lib.review_additions(self.db, m, self.base)['plan'], self.base / 'b1')
+        with self.assertRaisesRegex(ValueError, 'review again'):
+            binmod.publish(self.root, self.db, self.originals, self.backups, plan)
+        self.assertEqual(binmod.items(self.root)[0]['state'], 'approved'); self.assertEqual(lib.catalog(self.db)['total'], 3)
+        with self.assertRaisesRegex(ValueError, '^Review again.$'):
+            binmod.publish(self.root, self.db, self.originals, self.backups, 'f' * 64)
+
+    def test_review_caps_25(self):
+        for n in range(27): self.approve(f'# Note {n}\n'.encode(), f'n{n}.md', kind='note', title=f'Note {n}')
+        r = binmod.review(self.root, self.db)
+        self.assertEqual((len(r['items']), r['remaining']), (25, 2))
+
+    def test_review_needs_something_approved(self):
+        with self.assertRaisesRegex(ValueError, '^Nothing is approved yet.$'): binmod.review(self.root, self.db)
+
+    def test_two_approved_items_with_one_key(self):
+        self.approve(b'# One\n', 'one.md', kind='note', key='same', title='One')
+        self.approve(b'# Two\n', 'two.md', kind='note', key='same', title='Two')
+        with self.assertRaisesRegex(ValueError, 'share'): binmod.review(self.root, self.db)
 
 
 if __name__ == '__main__': unittest.main()

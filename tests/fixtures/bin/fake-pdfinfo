@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Stand-in for poppler's pdfinfo in tests: prints the page count of a test 'PDF' (see fake-pdftotext)."""
+import json, sys
+
+with open(sys.argv[-1], 'rb') as f: raw = f.read()
+try: pages = json.loads(raw.split(b'\n', 1)[1])
+except (IndexError, ValueError): sys.exit(1)
+print('Title:          test')
+print('Pages:          %d' % len(pages))

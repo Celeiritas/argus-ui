@@ -3,7 +3,7 @@
 # proposes where each belongs; the owner approves; approved items are extracted here and published add-only
 # (library.publish_additions: a backup first, never a retirement). Standard library only. The bin never deletes an
 # item: rejected ones keep their bytes; only expired upload parts and the previous staging folder are removed.
-import hashlib, importlib.util, json, os, re, time
+import hashlib, importlib.util, json, os, re, shutil, subprocess, time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -197,6 +197,181 @@ def decide(root, item_id, verdict):
     _write_json(d / 'decision.json', decision)
     item['state'] = VERDICTS[verdict]; _write_json(d / 'item.json', item)
     return dict(item, proposal=proposal, decision=decision)
+
+
+# --- Staging and publishing what the owner approved ------------------------------------------------------------
+REVIEW_MAX = 25
+TOOL_OVERRIDE = {}       # tests: {"pdftotext": [python, fake]}; otherwise ARGUS_PDFTOTEXT / ARGUS_PDFINFO, then PATH
+EXTRACTION = 'mnemosyne-bin/1'
+LITTLE = 'Very little extracted text; inspect for scan or incomplete extraction'     # the 2026-11-22 catalog's words
+DAMAGED = 'Damaged characters in extraction'
+PAGES = 'Extracted page separators disagree with physical PDF pages'
+NO_PDF_TOOL = 'No PDF text extractor on this server.'
+PDF_FAILED = 'PDF text extraction failed.'
+NO_DOCX = 'Word files need the optional DOCX importer on this server.'
+
+
+def _tool(name):
+    if name in TOOL_OVERRIDE: return list(TOOL_OVERRIDE[name])
+    path = os.environ.get('ARGUS_' + name.upper()) or shutil.which(name)
+    return [path] if path else None
+
+
+def _run(argv, timeout=120):
+    """(exit code, stdout), or None when the program is not there. An argument list, never a shell."""
+    try: p = subprocess.run(argv, capture_output=True, timeout=timeout)
+    except FileNotFoundError: return None
+    except (OSError, subprocess.TimeoutExpired): return (-1, b'')
+    return p.returncode, p.stdout
+
+
+def _write_text(out, rel, text):
+    path = Path(out) / rel; path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('w', encoding='utf-8', newline='') as f: f.write(text)
+    return rel
+
+
+def _plain(src, out, base):
+    raw = src.read_bytes()
+    try: text = raw.decode('utf-8-sig')
+    except UnicodeError: return dict(health='suspect', diagnostic=DAMAGED)
+    if library.damaged(text): return dict(health='suspect', diagnostic=DAMAGED)
+    if not text.strip(): return dict(health='suspect', diagnostic=LITTLE)
+    target = Path(out) / base / 'text.txt'; target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(raw)                  # the file itself: its hash is the item's, so it is known when it comes again
+    return dict(health='ready', text=f'{base}/text.txt')
+
+
+def _pdf(src, out, base):
+    tool = _tool('pdftotext')
+    if not tool: return dict(health='pending', diagnostic=NO_PDF_TOOL)
+    pages = None; info = _tool('pdfinfo')
+    if info:
+        r = _run(info + [str(src)], 60)
+        m = re.search(rb'^Pages:\s+(\d+)', r[1], re.M) if r and r[0] == 0 else None
+        if m: pages = int(m.group(1))
+    target = Path(out) / base / 'text.txt'; target.parent.mkdir(parents=True, exist_ok=True)
+    r = _run(tool + ['-enc', 'UTF-8', '-layout', str(src), str(target)])
+    if r is None: return dict(health='pending', diagnostic=NO_PDF_TOOL)
+    held = dict(page_scheme='pdf', physical_pages=pages)
+    if r[0] != 0 or not target.is_file(): return dict(held, health='failed', diagnostic=PDF_FAILED)
+    try: text = target.read_bytes().decode('utf-8')
+    except UnicodeError: return dict(held, health='suspect', diagnostic=DAMAGED)
+    parts = text.split('\f')
+    if len(parts) > 1 and not parts[-1].strip(): parts.pop()
+    if library.damaged(text): return dict(held, health='suspect', diagnostic=DAMAGED)
+    if pages is not None and len(parts) != pages: return dict(held, health='suspect', diagnostic=PAGES)
+    chars = [len(''.join(p.split())) for p in parts]
+    if sum(chars) < 200 or 2 * sum(c < 20 for c in chars) > len(chars): return dict(held, health='suspect', diagnostic=LITTLE)
+    return dict(held, health='ready', text=f'{base}/text.txt')
+
+
+def _epub(src, out, base):
+    epub = _load('memory_epub_for_bin', 'epub.py')
+    try: x = epub.extract(src)
+    except ValueError as e: return dict(health='suspect', diagnostic=str(e)[:200])
+    chapters = [dict(member=c['member'], label=c['label'], linear=c['linear'],
+                     text=_write_text(out, f'{base}/chapter-{n:04}.txt', c['text'])) for n, c in enumerate(x['chapters'], 1)]
+    return dict(health='ready', chapters=chapters, extraction_version=x['extraction_version'],
+                diagnostic='EPUB text extraction; images and layout are not reproduced.')
+
+
+def _docx(src, out, base):
+    docx_import = _load('memory_docx_for_bin', 'docx_import.py')
+    try: x = docx_import.extract(src)
+    except ValueError as e:
+        msg = str(e)
+        if 'optional' in msg or 'python-docx' in msg: return dict(health='pending', diagnostic=NO_DOCX)
+        return dict(health='suspect', diagnostic=msg[:200])
+    return dict(health='ready', text=_write_text(out, f'{base}/text.txt', x['text']), extraction_version=x['extraction_version'],
+                diagnostic='DOCX body paragraphs and table cells in document order. Tables are linearized; styling and pagination are not reproduced.')
+
+
+def extract(item_dir, item, out):
+    """The manifest fields of one item, all but collection, key, title, kind: its health and, when ready, its
+    text (written under out/<id>/). PDFs and EPUBs keep their original whatever the health, when small enough."""
+    fmt = item['format']; src = Path(item_dir) / ('original' + SUFFIX[fmt]); base = item['id']
+    rec = dict(file_format=fmt, page_scheme='none', health='ready', diagnostic='', original='', original_sha256='',
+               extraction_version=EXTRACTION, source_version=item['sha256'])
+    if fmt in ('md', 'txt'): rec.update(_plain(src, out, base))
+    elif fmt == 'pdf': rec.update(_pdf(src, out, base))
+    elif fmt == 'epub': rec.update(_epub(src, out, base))
+    elif fmt == 'docx': rec.update(_docx(src, out, base))
+    else: rec.update(health='catalog-only', diagnostic='This kind of file cannot be published yet.')
+    if fmt in ('pdf', 'epub') and item['size'] <= library.ORIGINAL_LIMITS['.' + fmt]:
+        rec.update(original=f'bin/{item["sha256"]}.{fmt}', original_sha256=item['sha256'])
+    return rec
+
+
+def _record(item, proposal, fields, text_root):
+    """The item's manifest record; if the library would refuse its text, the same record held (suspect) instead."""
+    rec = dict(fields, collection=proposal['collection'], key=proposal['key'], title=proposal['title'],
+               kind=proposal['kind'], authorship=proposal['authorship'], url=proposal['url'])
+    one = lambda r: dict(schema='mnemosyne-manifest/1', complete=False, mode='add', collections=[r['collection']], sources=[r])
+    try: library.prepare(one(rec), text_root, additive=True)
+    except ValueError as e:
+        rec = {k: v for k, v in rec.items() if k not in ('text', 'chapters')}
+        rec.update(health='suspect', diagnostic=str(e)[:200])
+        library.prepare(one(rec), text_root, additive=True)
+    return rec
+
+
+def review(root, db, now=None):
+    """Stage up to 25 approved items (oldest first) into a fresh staging/ and review them as one add-only
+    publication. Nothing in the catalog changes. {plan, counts, items: [{id, name, health, diagnostic, action}], remaining}"""
+    root = ensure(root)
+    approved = sorted(items(root, 'approved'), key=lambda i: (i.get('received_at', ''), i['id']))
+    if not approved: raise ValueError('Nothing is approved yet.')
+    batch = approved[:REVIEW_MAX]
+    staging = root / 'staging'
+    if staging.exists(): shutil.rmtree(staging)          # the previous review's copies only
+    text_root = staging / 'text'; originals = staging / 'originals'
+    text_root.mkdir(parents=True); originals.mkdir()
+    sources, seen = [], {}
+    for it in batch:
+        p = it['proposal']; ident = (p['collection'], p['key'])
+        if ident in seen: raise ValueError(f'{seen[ident]} and {it["name"]} share one collection and key: re-sort one of them.')
+        seen[ident] = it['name']
+        fields = extract(root / 'items' / it['id'], it, text_root)
+        if fields['original']:
+            target = originals / fields['original']; target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / 'items' / it['id'] / ('original' + SUFFIX[it['format']]), target)
+        sources.append(_record(it, p, fields, text_root))
+    manifest = dict(schema='mnemosyne-manifest/1', complete=False, mode='add',
+                    collections=sorted({s['collection'] for s in sources}), sources=sources)
+    report = library.review_additions(db, manifest, text_root, originals)
+    _write_json(staging / 'plan.json', dict(plan=report['plan'], items=[i['id'] for i in batch], manifest=manifest))
+    return dict(plan=report['plan'], counts=report['counts'], remaining=len(approved) - len(batch),
+                items=[dict(id=it['id'], name=it['name'], health=s['health'], diagnostic=s['diagnostic'], action=r['action'])
+                       for it, s, r in zip(batch, sources, report['items'])])
+
+
+def publish(root, db, originals_root, backups_root, plan):
+    """Publish the last review, if it is still the one the owner saw: originals first (content-addressed),
+    then library.publish_additions (a backup of the catalog first). {published, searchable, held, backup}"""
+    root = Path(root); staging = root / 'staging'
+    saved = _read_json(staging / 'plan.json')
+    if not saved or not isinstance(plan, str) or saved.get('plan') != plan: raise ValueError('Review again.')
+    for item_id in saved['items']:
+        if _item(root, item_id)[1].get('state') != 'approved': raise ValueError('Review again.')
+    sources = saved['manifest']['sources']
+    for s in sources:
+        if not s.get('original'): continue
+        dst = Path(originals_root) / s['original']
+        if dst.exists():
+            if _sha256(dst) != s['original_sha256']: raise ValueError('Another file already has this original\'s name; nothing was published.')
+            continue
+        dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = dst.with_name('.' + dst.name + '.tmp'); shutil.copyfile(staging / 'originals' / s['original'], tmp); os.replace(tmp, dst)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    out = library.publish_additions(db, saved['manifest'], staging / 'text', plan, Path(backups_root) / f'{stamp}-bin', originals_root)
+    for item_id, s in zip(saved['items'], sources):
+        d, item = _item(root, item_id); sid = library.source_id(s['collection'], s['key'])
+        item.update(state='published', published=dict(id=sid, revision=library.source(db, sid)['revision'],
+                                                      health=s['health'], diagnostic=s['diagnostic'], at=_now_iso()))
+        _write_json(d / 'item.json', item)
+    searchable = sum(s['health'] == 'ready' for s in sources)
+    return dict(published=len(sources), searchable=searchable, held=len(sources) - searchable, backup=out['backup'])
 
 
 def _set_aside(f, folder, now):
