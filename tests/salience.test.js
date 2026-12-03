@@ -3,7 +3,7 @@
 // lines, with one press-and-hold fix; every check shows while it works too; "What happened lately" lists the events. One of Argus's
 // eyes travels to the first broken block and glares at it, his other eyes look there and not at the pointer, a polite sentence says
 // it, and it comes home when all is well. Checked at 360x800, 412x915 and 1440x900, with reduced motion, and for contrast.
-const {BASE, check, page, noOverflow, shot, units, run} = require('./lib');
+const {BASE, check, page, noOverflow, atRest, shot, units, run} = require('./lib');
 const fs = require('fs'), path = require('path');
 const T = path.dirname(process.env.FIXTURES), HOME = path.join(T, 'home'), FX = process.env.FIXTURES, POD = path.join(T, 'pod');
 const CHECKS = path.join(HOME, '.config/argus-ui/checks.json'), UNITS = path.join(FX, 'units.json');
@@ -83,7 +83,9 @@ run(async b => {
     const look = await p.evaluate(() => { const ir = document.querySelector('#argus .eye.top .iris').getAttribute('transform').match(/-?[\d.]+/g).map(Number); return ir; });
     check(look[1] > 0, `while something is wrong his eyes look down at the block, not up at the pointer (iris ${look.join(', ')})`);
     for (const [w, h] of [[1440, 900], [412, 915], [360, 800]]) {
-      const q = w === 1440 ? p : await page(b, w, h); if (q !== p) { await q.goto(BASE + 'argus?night=1'); await q.locator(JB).waitFor({timeout: 10000}).catch(() => {}); await q.waitForTimeout(900); }
+      // on a new page the eye flies to the block (fx.travel, 750 ms) and glares: measure it where it lands (lib.js atRest), not
+      // after a fixed 900 ms that a slow runner's frames can outlast
+      const q = w === 1440 ? p : await page(b, w, h); if (q !== p) { await q.goto(BASE + 'argus?night=1'); await q.locator(JB).waitFor({timeout: 10000}).catch(() => {}); await atRest(q, `${JB} .sat`); }
       const o = await overlap(q);
       check(!o.none && o.hits.length === 0 && o.inside, `${w}x${h}: the eye (${o.w}x${o.h} at ${o.at}) sits in the block's corner and covers none of its words or its button ${JSON.stringify(o.hits)}`);
       if (w === 360) check(await noOverflow(q), '360: no sideways scrolling');

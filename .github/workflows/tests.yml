@@ -1,5 +1,8 @@
-# The browser checks (tests/run.sh: build, fake systemd units, Playwright + Chromium) on Linux, for every pull request
-# and push to main. Pushing a ci/<anything> branch runs them too, to check a branch without opening a pull request.
+# The checks of tests/run.sh (build, fake systemd units, the Python suites, Playwright + Chromium) on Linux, for every pull
+# request and push to main. Pushing a ci/<anything> branch runs them too, to check a branch without opening a pull request.
+# They run as parallel jobs, which together are one full run: "models" (every check without a browser) and six shares of the
+# browser files (tests/shard.js splits them by their measured time; SHARD=2/6 bash tests/run.sh runs one share anywhere).
+# The job named "browser" waits for all of them and passes only when every one passed: it is the check pull requests need.
 name: tests
 on:
   pull_request:
@@ -8,9 +11,16 @@ on:
 permissions:
   contents: read
 jobs:
-  browser:
+  shard:
+    name: ${{ matrix.part == 'models' && 'models' || format('share {0}', matrix.part) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false   # every share finishes, so one run names every file that fails
+      matrix:
+        # six shares: the longest file (wallpaper, about 4.5 minutes) gets one to itself and the others come out about as long.
+        # Keep models first: the screenshots of share k are kept as screenshots-share-k (the job's index)
+        part: [models, 1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -24,6 +34,7 @@ jobs:
       # on 2026-11-11: only a few font packages were missing, the runner image already had every library), the
       # browser alone is installed and the run carries a warning. The tests still decide.
       - name: Playwright and Chromium
+        if: matrix.part != 'models'
         run: |
           npm install --no-audit --no-fund
           if ! timeout 600 npx playwright install --with-deps chromium; then
@@ -34,13 +45,29 @@ jobs:
         run: python3 -m pip install -r requirements-mnemosyne-docx.txt
       # run.sh keeps its server log and screenshots in a mktemp folder; TMPDIR puts that folder where the next step finds it
       - name: tests/run.sh
+        env:
+          SHARD: ${{ matrix.part }}
         run: mkdir -p "$RUNNER_TEMP/argus-run" && TMPDIR="$RUNNER_TEMP/argus-run" bash tests/run.sh
       # the screenshots (fixture data only) for a look at the change without running a browser at home; kept 7 days
       - name: Keep the screenshots
-        if: always()
+        if: always() && matrix.part != 'models'
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
+          name: screenshots-share-${{ strategy.job-index }}
           path: ${{ runner.temp }}/argus-run/*/*.png
           retention-days: 7
           if-no-files-found: warn
+  # the one check that branch protection and the owner's tools read, under its old name: green only when every job above is
+  # (always(): a failed or cancelled share makes it fail, never skip, since a skipped required check would count as passed)
+  browser:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every share and the models passed
+        env:
+          RESULT: ${{ needs.shard.result }}
+        run: |
+          echo "models and the six shares of the browser files: $RESULT"
+          [ "$RESULT" = success ]

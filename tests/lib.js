@@ -17,6 +17,35 @@ async function drag(p, from, x, y, fast) {
   await p.mouse.up();
 }
 const noOverflow = p => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+// ---- measure the page at rest. A box read while a sheet still slides in, or a colour read in the middle of a fade, is one
+// frame of the motion, and on CI's slow software rendering a fixed pause sometimes ends too early (da1840f: a 44 px button
+// read 43.99999 px through the sheet's transform; ae65aa4: the page at 0.9966 of its fade back to 1). atRest(p, sel) waits
+// until every animation and transition that has an end (CSS ones and element.animate ones), on the elements `sel` matches and
+// everything inside them, or on the whole page without `sel`, has finished and a frame has been drawn after it, so a
+// screenshot shows it too. Endless ones (a repeating pulse, swaying trees) and paused ones are left alone, so it cannot hang on
+// them; under reduced motion it has nothing to wait for (scene.css: no animations, 1 ms transitions). Motion that starts while
+// it waits (an animationend or transitionend that sets off the next) is waited for too, up to `ms` in all; past that it says
+// in the test's output what was still moving (so a stuck animation shows) and resolves to that list ([] when all is still).
+async function atRest(p, sel, ms = 8000) {
+  const left = await still(p, sel, ms);
+  if (left.length) console.log(`  note atRest(${sel || 'the page'}): still moving after ${ms} ms, measured anyway: ${left.join(', ')}`);
+  return left;
+}
+const still = (p, sel, ms) => p.evaluate(async ([s, ms]) => {
+  const nextFrame = () => new Promise(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });   // a frame (100 ms at most)
+  const until = performance.now() + ms;
+  const running = () => (s ? [...document.querySelectorAll(s)].flatMap(e => e.getAnimations({subtree: true})) : document.getAnimations())
+    .filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
+  const name = a => { const t = a.effect?.target;
+    return `${t ? t.tagName.toLowerCase() + (t.id ? '#' + t.id : '') : '?'} ${a.animationName || a.transitionProperty || 'animate()'}`; };
+  await nextFrame(); await nextFrame();   // what a click, a key or a class change sets off has started by then (a dialog's close event too)
+  for (let left; (left = until - performance.now()) > 0;) {
+    const now = running(); if (!now.length) return [];
+    await Promise.race([Promise.all(now.map(a => a.finished.catch(() => 0))), new Promise(r => setTimeout(r, left))]);
+    await nextFrame();   // the end events come after the promises: what they set off has started by the next frame
+  }
+  return running().map(name);
+}, [sel || '', ms]);
 const shot = (p, name) => process.env.SHOTS && p.screenshot({path: path.join(process.env.SHOTS, name + '.png')});
 // the fake units live in FIXTURES/units.json; edit them to make a task fail etc.
 function units(edit) { const f = path.join(process.env.FIXTURES, 'units.json'), u = JSON.parse(fs.readFileSync(f)); edit(u); fs.writeFileSync(f, JSON.stringify(u, null, 1)); }
@@ -167,4 +196,4 @@ async function skyWords(p) {
   }).filter(u => u.ratio);
   return {runs: res, worst: res.reduce((w, u) => !w || u.ratio / u.need < w.ratio / w.need ? u : w, null)};
 }
-module.exports = {BASE, check, page, center, drag, noOverflow, shot, units, run, frame, lit, moving, stir, shade, behind, words, png, skyWords};
+module.exports = {BASE, check, page, center, drag, noOverflow, atRest, shot, units, run, frame, lit, moving, stir, shade, behind, words, png, skyWords};
