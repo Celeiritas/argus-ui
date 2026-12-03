@@ -4,6 +4,10 @@ The Memory plugin now presents search first, with native keyboard-accessible dis
 
 This is an opt-in catalog, not an automatic migration. The legacy embedding database, originals and installed models stay untouched. No model is loaded or called. The new `library/ask` route returns 410; this does not shut down any separately installed legacy service.
 
+## One door: the bin (4.73)
+
+Since 4.73 every new source enters through Mnemosyne's bin (`docs/mnemosyne-bin.md`): uploads from the page and drops from agents or feeders wait there, any AI sorter proposes where each belongs, and the owner approves and publishes. The bin publishes with `library.publish_additions`, an add-only manifest (`"complete": false, "mode": "add"`) that adds and updates sources under the same lock, plan token, originals check and backup as reviewed publication, and **never retires a source**; with no catalog yet, its first publication creates one. Complete-collection publication below stays for bootstrap and recovery: it retires what a declared collection omits, so do not point it at a collection the bin has added to unless the inventory includes those sources.
+
 ## Publish a collection
 
 Use a **new** SQLite file, distinct from the legacy index. The server defaults to `library.sqlite` in the Memory plugin's private data directory, or `ARGUS_LIBRARY_DB`. PDF originals live under its `originals` folder or `ARGUS_LIBRARY_ORIGINALS`. All library routes inherit the plugin's owner-only access rules. Do not put private manifests, extracted text, databases or PDFs in git.

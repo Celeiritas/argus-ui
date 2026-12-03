@@ -368,4 +368,46 @@ class RoutesTest(BinCase):
         self.assertEqual(manifest['version'], '1.5.0')
 
 
+class CliTest(BinCase):
+    def cli(self, *args):
+        import subprocess
+        p = subprocess.run([sys.executable, str(R / 'plugins' / 'memory' / 'bin_cli.py'), '--bin', str(self.root), '--db', str(self.db), *args],
+                           capture_output=True, text=True, encoding='utf-8', timeout=60)
+        return p.returncode, (json.loads(p.stdout) if p.returncode == 0 else p.stderr)
+
+    def test_cli_list_propose_show_text(self):
+        item = self.receive(b'# Field notes\n\nGlove timing felt late.\n', 'field.md')['item']
+        code, out = self.cli('list', '--state', 'new')
+        self.assertEqual((code, [i['id'] for i in out['items']]), (0, [item['id']]))
+        code, out = self.cli('text', item['id'], '--chars', '12')
+        self.assertEqual((code, out['health'], out['text']), (0, 'ready', '# Field note'))
+        code, out = self.cli('propose', item['id'], '--action', 'add', '--collection', 'field-notes', '--title', 'Field notes',
+                             '--kind', 'note', '--sorter', 'codex', '--reason', 'Own notes from a test session.')
+        self.assertEqual((code, out['state'], out['proposal']['sorter']), (0, 'proposed', 'codex'))
+        code, out = self.cli('show', item['id'])
+        self.assertEqual((code, out['proposal']['collection']), (0, 'field-notes'))
+        code, err = self.cli('propose', item['id'], '--action', 'add', '--collection', 'x', '--title', 'y', '--kind', 'poem', '--sorter', 'c', '--reason', 'r')
+        self.assertEqual(code, 2)
+        code, out = self.cli('collections'); self.assertEqual((code, out), (0, {'collections': []}))
+        code, out = self.cli('search', 'glove', 'timing'); self.assertEqual((code, out['passages']), (0, []))
+        code, err = self.cli('show', '20990101-000000-000000000000'); self.assertEqual(code, 2); self.assertIn('not in the bin', err)
+
+    def test_cli_has_no_decide_or_publish(self):
+        for cmd in ('decide', 'publish', 'review', 'approve'):
+            with self.subTest(cmd=cmd): self.assertEqual(self.cli(cmd)[0], 2)
+
+    def test_cli_drop_then_ingest(self):
+        src = self.file(b'# From an agent\n', 'agent-report.md')
+        code, out = self.cli('drop', str(src), '--device', 'pc', '--note', 'hub report')
+        self.assertEqual((code, out['dropped']), (0, 'agent-report.md'))
+        self.assertTrue(src.exists(), 'drop copies; the agent keeps its file')
+        code, out = self.cli('drop', str(src), '--device', 'pc', '--note', 'hub report'); self.assertEqual(out['dropped'], 'agent-report-2.md')
+        for f in (self.root / 'drop').iterdir():
+            old = time.time() - 120; os.utime(f, (old, old))
+        r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['duplicates']), (1, 1))
+        item = binmod.items(self.root)[0]
+        self.assertEqual(item['origin'], {'via': 'drop', 'device': 'pc', 'note': 'hub report'})
+
+
 if __name__ == '__main__': unittest.main()
