@@ -136,3 +136,4 @@ html.eink .lib-reader-text{padding:0}
 .bin-done{margin-top:var(--s3)}
 #bin-close{margin-top:var(--s3)}
 .mem-bin [tabindex="-1"]:focus-visible{outline:2px solid var(--powder);outline-offset:3px}
+.mem-bin [hidden]{display:none}   /* .hold (argus.css) sets display: Hold to publish stays away until a review is ready */
