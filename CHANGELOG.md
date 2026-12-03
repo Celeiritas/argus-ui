@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.72.2 — 2026-12-02
+
+- A button you are holding can no longer be redrawn from under your finger by a refresh that was already on its way. Before, the page asked "is a button held or armed?" only before it asked the server for the state; if you began a hold while that answer was still coming back, the answer redrew the page and replaced the button mid-hold, so the hold was lost. Now it asks again when the answer arrives: the new state is kept, the redraw waits, and the next refresh draws it.
+- Test: `tests/refresh-hold.test.js` holds back the state request, starts a hold while it is out, lets the answer arrive and checks that the held button is the same element, still counting down, and that the hold completes once.
+
 ## 4.72.1 — 2026-12-02
 
 - A plugin folder that LeafyGrove leaves out now says why in its journal, in one line: `argus-ui: skipped plugin <id>: <why>`. Before, it was skipped without a word, which is how Chiron 0.2.0 sat installed and invisible on 2026-11-18 (no `page.js`). Each reason is in plain words, for example: no `page.js`, a missing or non-`.py` server file, bad JSON or a `plugin.json` that cannot be read, an `id` that is not the folder name, an unknown `kind`, a missing entry page, a reserved name, a name that is not an id, an agent's name, or `"agent": true` for no agent.
