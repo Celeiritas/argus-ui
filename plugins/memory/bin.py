@@ -3,9 +3,14 @@
 # proposes where each belongs; the owner approves; approved items are extracted here and published add-only
 # (library.publish_additions: a backup first, never a retirement). Standard library only. The bin never deletes an
 # item: rejected ones keep their bytes; only expired upload parts and the previous staging folder are removed.
-import base64, binascii, hashlib, importlib.util, json, os, re, secrets, shutil, subprocess, time
+import base64, binascii, errno, hashlib, importlib.util, json, os, re, secrets, shutil, stat, subprocess, threading, time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+try: import fcntl                     # Linux (the server)
+except ImportError: fcntl = None
+try: import msvcrt                    # Windows (tests only)
+except ImportError: msvcrt = None
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -39,6 +44,29 @@ def ensure(root):
     root = Path(root)
     for d in ('items', 'drop', 'uploads'): (root / d).mkdir(mode=0o700, parents=True, exist_ok=True)
     return root
+
+
+_held = threading.local()
+
+
+@contextmanager
+def locked(root):
+    """One change to the bin at a time, across the server's threads and the sorter's CLI: an exclusive lock on
+    <bin>/.lock around taking files in, proposals, decisions and publishing's checks. Re-entrant within a thread."""
+    root = ensure(root); key = str(root.resolve())
+    held = getattr(_held, 'roots', None)
+    if held is None: held = _held.roots = set()
+    if key in held:
+        yield; return
+    with open(root / '.lock', 'a+b') as f:
+        if fcntl: fcntl.flock(f, fcntl.LOCK_EX)
+        elif msvcrt: f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+        held.add(key)
+        try: yield
+        finally:
+            held.discard(key)
+            if fcntl: fcntl.flock(f, fcntl.LOCK_UN)
+            elif msvcrt: f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def clean_name(name):
@@ -123,28 +151,41 @@ def items(root, state=''):
 
 
 def receive(root, name, src, origin, known):
-    """Take one file that is already on disk (an upload part or a drop) into the bin.
+    """Take one file that is already on disk (an upload part or a drop) into the bin, under the bin's lock, so an
+    upload and a drop of the same bytes cannot both pass the duplicate check. known: {sha256: {id, title}} of the
+    library, or a function returning it (called only when the bin itself does not hold the bytes).
     {"item": ...}, or {"duplicate": {"bin": id}} / {"duplicate": {"source": {id, title}}} and src is left alone."""
     root = ensure(root); src = Path(src)
-    size = src.stat().st_size
-    if size > MAX_FILE: raise ValueError(TOO_BIG)
-    sha = _sha256(src)
-    for d in _item_dirs(root):
-        other = _read_json(d / 'item.json')
-        if other and other.get('sha256') == sha: return {'duplicate': {'bin': other['id']}}
-    if sha in known: return {'duplicate': {'source': dict(known[sha])}}
-    u = usage(root)
-    if u['items'] >= MAX_ITEMS or u['bytes'] + size > MAX_TOTAL: raise ValueError(FULL)
-    with src.open('rb') as f: head = f.read(8)
-    fmt = sniff(clean_name(name), head); now = time.time()
-    item_id = datetime.fromtimestamp(now, timezone.utc).strftime('%Y%m%d-%H%M%S') + '-' + sha[:12]
-    d = root / 'items' / item_id
-    d.mkdir(mode=0o700)
-    os.replace(src, d / ('original' + SUFFIX[fmt]))
-    item = dict(schema='mnemosyne-bin-item/1', id=item_id, name=clean_name(name), size=size, sha256=sha,
-                format=fmt, received_at=_now_iso(now), origin=_origin(origin), state='new')
-    _write_json(d / 'item.json', item)
-    return {'item': item}
+    with locked(root):
+        size = src.stat().st_size
+        if size > MAX_FILE: raise ValueError(TOO_BIG)
+        sha = _sha256(src)
+        for d in _item_dirs(root):
+            other = _read_json(d / 'item.json')
+            if other and other.get('sha256') == sha: return {'duplicate': {'bin': other['id']}}
+        known = known() if callable(known) else known
+        if sha in known: return {'duplicate': {'source': dict(known[sha])}}
+        u = usage(root)
+        if u['items'] >= MAX_ITEMS or u['bytes'] + size > MAX_TOTAL: raise ValueError(FULL)
+        with src.open('rb') as f: head = f.read(8)
+        fmt = sniff(clean_name(name), head); now = time.time()
+        item_id = datetime.fromtimestamp(now, timezone.utc).strftime('%Y%m%d-%H%M%S') + '-' + sha[:12]
+        d = root / 'items' / item_id; original = d / ('original' + SUFFIX[fmt])
+        d.mkdir(mode=0o700)
+        item = dict(schema='mnemosyne-bin-item/1', id=item_id, name=clean_name(name), size=size, sha256=sha,
+                    format=fmt, received_at=_now_iso(now), origin=_origin(origin), state='new')
+        try:
+            os.replace(src, original)
+            _write_json(d / 'item.json', item)
+        except BaseException:              # no half-made item: the file goes back where it was, the empty folder away
+            try:
+                if original.exists() and not src.exists(): os.replace(original, src)
+                for leftover in d.iterdir():
+                    if leftover.name.endswith('.tmp'): leftover.unlink()      # only the item.json temp this call wrote
+                d.rmdir()
+            except OSError: pass           # the original could not go back: it stays in its folder, never deleted
+            raise
+        return {'item': item}
 
 
 SORTER = re.compile(r'^[A-Za-z0-9 ._-]{1,40}$')
@@ -157,7 +198,12 @@ def _not_published(item):
 
 
 def propose(root, item_id, p):
-    """A sorter's proposal for one item (replaces an earlier one). Any AI or person may propose; only the owner decides."""
+    """A sorter's proposal for one item (replaces an earlier one). Any AI or person may propose; only the owner decides.
+    Each proposal gets its own ref: the owner's decision names the ref they saw, so a later proposal is never approved unseen."""
+    with locked(root): return _propose(root, item_id, p)
+
+
+def _propose(root, item_id, p):
     d, item = _item(root, item_id)
     _not_published(item)
     if item.get('state') == 'approved': raise ValueError('Approved: reject or keep it first.')
@@ -170,7 +216,7 @@ def propose(root, item_id, p):
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000: raise ValueError('Give a reason of up to 1000 characters.')
     dup = p.get('duplicate_of') or ''
     if not re.fullmatch('(|[0-9a-f]{64})', dup): raise ValueError('duplicate_of must be a source id.')
-    out = dict(action=action, sorter=sorter, reason=reason.strip(), duplicate_of=dup, proposed_at=_now_iso())
+    out = dict(action=action, sorter=sorter, reason=reason.strip(), duplicate_of=dup, proposed_at=_now_iso(), ref=secrets.token_hex(8))
     if action == 'add':
         if item['format'] == 'other': raise ValueError('This kind of file cannot be published yet.')
         kind = p.get('kind')
@@ -185,17 +231,38 @@ def propose(root, item_id, p):
     return dict(item, proposal=out, decision=_read_json(d / 'decision.json'))
 
 
-def decide(root, item_id, verdict):
-    """The owner's verdict: approve (a proposed add only), reject or keep. Nothing is deleted."""
+CHANGED = 'The sorter changed its suggestion since you looked: read it again, then decide.'
+NO_UNDO = 'That can no longer be undone.'
+
+
+def decide(root, item_id, verdict, seen):
+    """The owner's verdict on what they saw: approve (a suggested add, proposed or kept), reject, keep, or undo the last verdict.
+    seen is the ref of the proposal on the owner's screen ('' for none): a different one on disk is refused, so a
+    re-sort between page load and Approve is never approved unseen. Nothing is deleted."""
+    with locked(root): return _decide(root, item_id, verdict, seen)
+
+
+def _decide(root, item_id, verdict, seen):
     d, item = _item(root, item_id)
-    if verdict not in VERDICTS: raise ValueError('Choose approve, reject or keep.')
+    if verdict not in VERDICTS and verdict != 'undo': raise ValueError('Choose approve, reject or keep.')
     _not_published(item)
-    proposal = _read_json(d / 'proposal.json')
-    if verdict == 'approve' and (item.get('state') != 'proposed' or not proposal or proposal.get('action') != 'add'):
-        raise ValueError('Sort it before approving.')
-    decision = dict(verdict=verdict, at=_now_iso())
+    proposal = _read_json(d / 'proposal.json'); ref = (proposal or {}).get('ref', '')
+    if not isinstance(seen, str) or seen != ref: raise ValueError(CHANGED)
+    state = item.get('state')
+    if verdict == 'undo':
+        last = _read_json(d / 'decision.json') or {}
+        if last.get('verdict') not in VERDICTS or VERDICTS[last['verdict']] != state or last.get('proposal', '') != ref \
+                or last.get('was') not in ('new', 'proposed', 'approved', 'rejected', 'kept'):
+            raise ValueError(NO_UNDO)
+        decision = dict(verdict='undo', undid=last['verdict'], at=_now_iso(), was=state, proposal=ref)
+        item['state'] = last['was']
+    else:
+        if verdict == 'approve' and (state not in ('proposed', 'kept') or not proposal or proposal.get('action') != 'add'):
+            raise ValueError('Sort it before approving.')
+        decision = dict(verdict=verdict, at=_now_iso(), was=state, proposal=ref)
+        item['state'] = VERDICTS[verdict]
     _write_json(d / 'decision.json', decision)
-    item['state'] = VERDICTS[verdict]; _write_json(d / 'item.json', item)
+    _write_json(d / 'item.json', item)
     return dict(item, proposal=proposal, decision=decision)
 
 
@@ -206,11 +273,21 @@ UPLOAD_ID = re.compile(r'^[0-9a-f]{32}$')
 AGAIN = 'Send the file again from the start.'
 
 
+class Again(ValueError):
+    """An upload that a fresh start can fix (cut off, out of order, expired): the page offers Send again.
+    Every other refusal (too big, empty, the bin full) is final for that file, and the page moves on."""
+
+
 def _expire_uploads(up, now):
+    """An upload is removed an hour after its last chunk; a part whose record is gone, an hour after it was written."""
     for meta in up.glob('*.json'):
         m = _read_json(meta)
-        if m is None or now - float(m.get('started') or 0) > UPLOAD_TTL:
+        if m is None or now - float(m.get('at') or m.get('started') or 0) > UPLOAD_TTL:
             meta.with_suffix('.part').unlink(missing_ok=True); meta.unlink(missing_ok=True)
+    for part in up.glob('*.part'):
+        try:
+            if not part.with_suffix('.json').exists() and now - part.stat().st_mtime > UPLOAD_TTL: part.unlink()
+        except OSError: pass
 
 
 def _received(item=None, duplicate=None, name=''):
@@ -229,28 +306,28 @@ def upload_chunk(root, body, known, now=None):
     _expire_uploads(up, now)
     b = body if isinstance(body, dict) else {}
     index, size, data, upload = b.get('index'), b.get('size'), b.get('data'), b.get('upload') or ''
-    if type(index) is not int or type(size) is not int or not isinstance(data, str) or not isinstance(upload, str): raise ValueError(AGAIN)
+    if type(index) is not int or type(size) is not int or not isinstance(data, str) or not isinstance(upload, str): raise Again(AGAIN)
     if size > MAX_FILE: raise ValueError(TOO_BIG)
     if size <= 0: raise ValueError('That file is empty.')
     try: raw = base64.b64decode(data, validate=True)
-    except (ValueError, binascii.Error): raise ValueError(AGAIN)
-    if not raw or len(raw) > CHUNK: raise ValueError(AGAIN)
+    except (ValueError, binascii.Error): raise Again(AGAIN)
+    if not raw or len(raw) > CHUNK: raise Again(AGAIN)
     if index == 0 and not upload:
         if usage(root)['full']: raise ValueError(FULL)
         upload = secrets.token_hex(16)
         meta = dict(name=clean_name(b.get('name')), size=size, device=_text(b.get('device'), 60), next=0, received=0, started=now)
     else:
         meta = _read_json(up / f'{upload}.json') if UPLOAD_ID.match(upload) else None
-        if not meta or meta.get('next') != index or meta.get('size') != size: raise ValueError(AGAIN)
-    if meta['received'] + len(raw) > size: raise ValueError(AGAIN)
+        if not meta or meta.get('next') != index or meta.get('size') != size: raise Again(AGAIN)
+    if meta['received'] + len(raw) > size: raise Again(AGAIN)
     part = up / f'{upload}.part'
     with part.open('ab') as f: f.write(raw)
-    meta.update(next=index + 1, received=meta['received'] + len(raw))
+    meta.update(next=index + 1, received=meta['received'] + len(raw), at=now)
     if meta['received'] < size:
         _write_json(up / f'{upload}.json', meta)
         return dict(upload=upload, received=meta['received'])
     (up / f'{upload}.json').unlink(missing_ok=True)
-    try: r = receive(root, meta['name'], part, dict(via='upload', device=meta['device']), known() if callable(known) else known)
+    try: r = receive(root, meta['name'], part, dict(via='upload', device=meta['device']), known)
     finally:
         if part.exists(): part.unlink()      # a duplicate (its bytes are already kept) or a file the bin could not take
     return _received(r.get('item'), r.get('duplicate'))
@@ -266,6 +343,8 @@ PAGES = 'Extracted page separators disagree with physical PDF pages'
 NO_PDF_TOOL = 'No PDF text extractor on this server.'
 PDF_FAILED = 'PDF text extraction failed.'
 NO_DOCX = 'Word files need the optional DOCX importer on this server.'
+UNREADABLE = 'The file could not be read; it may be damaged.'
+DISK_ERRORS = {errno.ENOSPC, errno.EROFS, errno.EIO} | ({errno.EDQUOT} if hasattr(errno, 'EDQUOT') else set())
 
 
 def _tool(name):
@@ -350,11 +429,17 @@ def extract(item_dir, item, out):
     fmt = item['format']; src = Path(item_dir) / ('original' + SUFFIX[fmt]); base = item['id']
     rec = dict(file_format=fmt, page_scheme='none', health='ready', diagnostic='', original='', original_sha256='',
                extraction_version=EXTRACTION, source_version=item['sha256'])
-    if fmt in ('md', 'txt'): rec.update(_plain(src, out, base))
-    elif fmt == 'pdf': rec.update(_pdf(src, out, base))
-    elif fmt == 'epub': rec.update(_epub(src, out, base))
-    elif fmt == 'docx': rec.update(_docx(src, out, base))
-    else: rec.update(health='catalog-only', diagnostic='This kind of file cannot be published yet.')
+    reader = {'md': _plain, 'txt': _plain, 'pdf': _pdf, 'epub': _epub, 'docx': _docx}.get(fmt)
+    if not reader: rec.update(health='catalog-only', diagnostic='This kind of file cannot be published yet.')
+    else:
+        try: rec.update(reader(src, out, base))
+        except OSError as e:
+            if e.errno in DISK_ERRORS: raise     # this server's disk, not the file: the review stops and says the bin is unavailable
+            rec.update(health='suspect', diagnostic=UNREADABLE)
+        except Exception:                        # one damaged file is held with a plain reason; it never stops the review
+            rec.update(health='suspect', diagnostic=UNREADABLE)
+        if rec['health'] != 'ready':             # a held item publishes no half-written text
+            for k in ('text', 'chapters'): rec.pop(k, None)
     if fmt in ('pdf', 'epub') and item['size'] <= library.ORIGINAL_LIMITS['.' + fmt]:
         rec.update(original=f'bin/{item["sha256"]}.{fmt}', original_sha256=item['sha256'])
     return rec
@@ -375,7 +460,9 @@ def _record(item, proposal, fields, text_root):
 
 def review(root, db, now=None):
     """Stage up to 25 approved items (oldest first) into a fresh staging/ and review them as one add-only
-    publication. Nothing in the catalog changes. {plan, counts, items: [{id, name, health, diagnostic, action}], remaining}"""
+    publication. Nothing in the catalog changes. Refused when an item would replace a searchable source with
+    text that is not searchable (a sorter's reused key). {plan, counts, remaining, items: [{id, name, collection,
+    title, kind, health, diagnostic, action, previous_title}]} (previous_title: the source it updates or restores)"""
     root = ensure(root)
     approved = sorted(items(root, 'approved'), key=lambda i: (i.get('received_at', ''), i['id']))
     if not approved: raise ValueError('Nothing is approved yet.')
@@ -397,21 +484,42 @@ def review(root, db, now=None):
     manifest = dict(schema='mnemosyne-manifest/1', complete=False, mode='add',
                     collections=sorted({s['collection'] for s in sources}), sources=sources)
     report = library.review_additions(db, manifest, text_root, originals)
-    _write_json(staging / 'plan.json', dict(plan=report['plan'], items=[i['id'] for i in batch], manifest=manifest))
+    for it, r in zip(batch, report['items']):
+        if r['action'] == 'changed' and r['previous_health'] == 'ready' and r['health'] != 'ready':
+            raise ValueError(f'{it["name"]} would replace "{r["previous_title"]}", which is searchable, with text that is not. '
+                             'Reject it, or ask the sorter for a new key.')
+    # what the owner approved, exactly: publish refuses if a proposal or a decision changed after this review
+    seen = [dict(id=it['id'], proposal=(it['proposal'] or {}).get('ref', ''), decided=(it['decision'] or {}).get('at', '')) for it in batch]
+    _write_json(staging / 'plan.json', dict(plan=report['plan'], items=seen, manifest=manifest))
     return dict(plan=report['plan'], counts=report['counts'], remaining=len(approved) - len(batch),
-                items=[dict(id=it['id'], name=it['name'], health=s['health'], diagnostic=s['diagnostic'], action=r['action'])
+                items=[dict(id=it['id'], name=it['name'], collection=s['collection'], title=s['title'], kind=s['kind'],
+                            health=s['health'], diagnostic=s['diagnostic'], action=r['action'],
+                            previous_title=r['previous_title'] if r['action'] in ('changed', 'restored') else None)
                        for it, s, r in zip(batch, sources, report['items'])])
 
 
+AGAIN_REVIEW = 'Review again.'
+
+
 def publish(root, db, originals_root, backups_root, plan):
-    """Publish the last review, if it is still the one the owner saw: originals first (content-addressed),
-    then library.publish_additions (a backup of the catalog first). {published, searchable, held, backup}"""
+    """Publish the last review, if it is still the one the owner saw (the same items, proposals and decisions, and the
+    same catalog): originals first (content-addressed), then library.publish_additions (a backup of the catalog
+    first). Any change since the review answers "Review again." {published, searchable, held, backup}"""
     root = Path(root); staging = root / 'staging'
-    saved = _read_json(staging / 'plan.json')
-    if not saved or not isinstance(plan, str) or saved.get('plan') != plan: raise ValueError('Review again.')
-    for item_id in saved['items']:
-        if _item(root, item_id)[1].get('state') != 'approved': raise ValueError('Review again.')
+    with locked(root):
+        saved = _read_json(staging / 'plan.json')
+        if not saved or not isinstance(plan, str) or saved.get('plan') != plan: raise ValueError(AGAIN_REVIEW)
+        for seen in saved['items']:
+            if not isinstance(seen, dict): raise ValueError(AGAIN_REVIEW)
+            d, item = _item(root, seen.get('id'))
+            if (item.get('state') != 'approved' or (_read_json(d / 'proposal.json') or {}).get('ref', '') != seen.get('proposal')
+                    or (_read_json(d / 'decision.json') or {}).get('at', '') != seen.get('decided')):
+                raise ValueError(AGAIN_REVIEW)
     sources = saved['manifest']['sources']
+    try:                                         # the catalog's own check first, so a stale review copies no originals
+        if library.review_additions(db, saved['manifest'], staging / 'text', staging / 'originals')['plan'] != plan:
+            raise ValueError(AGAIN_REVIEW)
+    except ValueError as e: raise ValueError(AGAIN_REVIEW) from e
     for s in sources:
         if not s.get('original'): continue
         dst = Path(originals_root) / s['original']
@@ -421,12 +529,16 @@ def publish(root, db, originals_root, backups_root, plan):
         dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = dst.with_name('.' + dst.name + '.tmp'); shutil.copyfile(staging / 'originals' / s['original'], tmp); os.replace(tmp, dst)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    out = library.publish_additions(db, saved['manifest'], staging / 'text', plan, Path(backups_root) / f'{stamp}-bin', originals_root)
-    for item_id, s in zip(saved['items'], sources):
-        d, item = _item(root, item_id); sid = library.source_id(s['collection'], s['key'])
-        item.update(state='published', published=dict(id=sid, revision=library.source(db, sid)['revision'],
-                                                      health=s['health'], diagnostic=s['diagnostic'], at=_now_iso()))
-        _write_json(d / 'item.json', item)
+    try: out = library.publish_additions(db, saved['manifest'], staging / 'text', plan, Path(backups_root) / f'{stamp}-bin', originals_root)
+    except ValueError as e:
+        if 'review again' in str(e).lower(): raise ValueError(AGAIN_REVIEW) from e
+        raise
+    with locked(root):
+        for seen, s in zip(saved['items'], sources):
+            d, item = _item(root, seen['id']); sid = library.source_id(s['collection'], s['key'])
+            item.update(state='published', published=dict(id=sid, revision=library.source(db, sid)['revision'],
+                                                          health=s['health'], diagnostic=s['diagnostic'], at=_now_iso()))
+            _write_json(d / 'item.json', item)
     searchable = sum(s['health'] == 'ready' for s in sources)
     return dict(published=len(sources), searchable=searchable, held=len(sources) - searchable, backup=out['backup'])
 
@@ -436,24 +548,53 @@ def _set_aside(f, folder, now):
     os.replace(f, folder / f'{int(now)}-{f.name}')
 
 
+def _aside(f, side, folder, now):
+    """A drop the bin could not take, with its sidecar, into drop/<folder>/; a failure here only leaves it in place."""
+    for g in (f, side):
+        try:
+            if os.path.lexists(g): _set_aside(g, folder, now)
+        except OSError: pass
+
+
 def ingest_drops(root, known, now=None):
-    """Take settled files from drop/ (not dotfiles, not *.part, not sidecars). A <file>.origin.json sidecar
-    ({"device", "note"}) travels with its file. Duplicates and too-large files are set aside, never deleted."""
+    """Take settled files from drop/ (regular files only: not dotfiles, *.part or sidecars). A <file>.origin.json
+    sidecar ({"device", "note"}) travels with its file. Duplicates, too-large files, links and files this server
+    cannot read are set aside in drop/.duplicates, .too-large, .links and .unreadable, never deleted. A file with
+    a second name elsewhere (a hard link) is copied, so its bytes cannot change behind the bin. known: a dict, or
+    a function returning one, called only when a settled drop needs it."""
     root = ensure(root); drop = root / 'drop'; now = time.time() if now is None else now
-    out = dict(taken=0, duplicates=0, waiting=0, full=False)
-    for f in sorted(drop.iterdir()):
-        if not f.is_file() or f.name.startswith('.') or f.name.endswith(('.part', '.origin.json')): continue
-        if now - f.stat().st_mtime < DROP_SETTLE: out['waiting'] += 1; continue
-        side = f.with_name(f.name + '.origin.json')
-        origin = dict(_read_json(side) or {}, via='drop')
-        try: r = receive(root, f.name, f, origin, known)
-        except ValueError as e:
-            if str(e) == FULL: out['full'] = True; break
-            _set_aside(f, drop / '.too-large', now); continue
-        if 'duplicate' in r:
-            out['duplicates'] += 1; _set_aside(f, drop / '.duplicates', now)
-            if side.is_file(): _set_aside(side, drop / '.duplicates', now)
-            continue
-        out['taken'] += 1
-        if side.is_file(): os.replace(side, root / 'items' / r['item']['id'] / 'origin.json')
+    out = dict(taken=0, duplicates=0, waiting=0, set_aside=0, full=False)
+    cache = {}
+    def lazy():
+        if 'known' not in cache: cache['known'] = known() if callable(known) else known
+        return cache['known']
+    with locked(root):
+        for f in sorted(drop.iterdir()):
+            if f.name.startswith('.') or f.name.endswith(('.part', '.origin.json')): continue
+            side = f.with_name(f.name + '.origin.json'); copy = None
+            try:
+                st = f.lstat()
+                if stat.S_ISLNK(st.st_mode):
+                    out['set_aside'] += 1; _aside(f, side, drop / '.links', now); continue
+                if not stat.S_ISREG(st.st_mode): continue          # a folder or a device file: not a drop
+                if now - st.st_mtime < DROP_SETTLE: out['waiting'] += 1; continue
+                origin = dict(_read_json(side) or {}, via='drop')
+                if st.st_nlink > 1:
+                    copy = drop / f'.taking-{secrets.token_hex(8)}'; shutil.copyfile(f, copy)
+                r = receive(root, f.name, copy or f, origin, lazy)
+            except ValueError as e:
+                if copy: copy.unlink(missing_ok=True)
+                if str(e) == FULL: out['full'] = True; break
+                out['set_aside'] += 1; _aside(f, side, drop / '.too-large', now); continue
+            except OSError as e:
+                if copy: copy.unlink(missing_ok=True)
+                if e.errno in DISK_ERRORS: raise
+                if not os.path.lexists(f): continue      # taken away while the bin looked
+                out['set_aside'] += 1; _aside(f, side, drop / '.unreadable', now); continue
+            if 'duplicate' in r:
+                if copy: copy.unlink(missing_ok=True)
+                out['duplicates'] += 1; _aside(f, side, drop / '.duplicates', now); continue
+            out['taken'] += 1
+            if copy: f.unlink()                  # only this name: the bytes are the bin's own copy now, the other name keeps its own
+            if side.is_file(): os.replace(side, root / 'items' / r['item']['id'] / 'origin.json')
     return out

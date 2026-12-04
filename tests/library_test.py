@@ -85,7 +85,8 @@ class LibraryTest(unittest.TestCase):
         source=self.m['sources'][0];source.pop('text');source.update(kind='book',file_format='epub',page_scheme='none',
             chapters=[dict(text='start.txt',label='Opening',member='OPS/start.xhtml'),dict(text='ending.txt',label='Ending',member='OPS/ending.xhtml',linear=False)])
         self.publish()
-        self.assertEqual(lib.search(self.db,'Distinctive')['passages'],[])
+        self.assertEqual(lib.search(self.db,'Distinctive',kind='paper')['passages'],[])
+        self.assertEqual(lib.search(self.db,'Distinctive')['passages'][0]['kind'],'book')   # All source types: every kind (4.73.0)
         hit=lib.search(self.db,'Distinctive',kind='book')['passages'][0]
         self.assertEqual(hit['chapter']['number'],2);self.assertIsNone(hit['pdf_page'])
         self.assertEqual(hit['chapter']['member'],'OPS/ending.xhtml')
@@ -104,14 +105,20 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(before,lib.catalog(self.db))
 
     def test_exact_search_needs_no_models_and_preserves_page_identity(self):
-        self.publish(); result = lib.search(self.db, 'tactile timing')['passages']
+        self.publish(); result = lib.search(self.db, 'tactile timing', kind='paper')['passages']
         self.assertEqual(len(result), 1); self.assertEqual(result[0]['pdf_page'], 2)
+        self.assertEqual(sorted(r['kind'] for r in lib.search(self.db, 'tactile timing')['passages']), ['learning', 'paper'])
         self.assertEqual(result[0]['kind'], 'paper'); self.assertIn('accuracy', result[0]['text'])
         self.assertEqual(len(result[0]['revision']), 64)
 
-    def test_originals_scope_never_substitutes_notes(self):
-        self.publish(); self.assertEqual(lib.search(self.db, 'boss')['passages'], [])
+    def test_all_kinds_by_default_and_a_filter_never_widens(self):
+        # "All means all" (Dax 2026-12-03): no kind searches every kind; Original papers stays a filter and never
+        # substitutes notes when it finds nothing.
+        self.publish(); self.assertEqual(lib.search(self.db, 'boss')['passages'][0]['kind'], 'learning')
+        self.assertEqual(lib.search(self.db, 'boss', kind='paper')['passages'], [])
         self.assertEqual(lib.search(self.db, 'boss', kind='learning')['passages'][0]['kind'], 'learning')
+        code, out = lib.api('library/search', {'q': ['boss']}, types.SimpleNamespace(data_dir=str(self.root)))
+        self.assertEqual((code, out['passages'][0]['kind']), (200, 'learning'))
 
     def test_fts_syntax_is_literal_and_invalid_filter_refused(self):
         self.publish(); self.assertEqual(lib.search(self.db, '" OR * NOT (')['passages'], [])

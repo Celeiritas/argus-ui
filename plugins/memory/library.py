@@ -272,7 +272,8 @@ def _publication_plan(c, scope, records, retire=True):
         action = ('added' if old is None else 'restored' if not old['active'] else
                   'unchanged' if old['revision'] == revision else 'changed')
         counts[action] += 1
-        items.append(dict(id=sid, collection=meta['collection'], key=meta['key'], health=meta['health'], action=action))
+        items.append(dict(id=sid, collection=meta['collection'], key=meta['key'], health=meta['health'], action=action,
+                          previous_title=old['title'] if old else None, previous_health=old['health'] if old else None))
         if old and old['active'] and old['health'] == 'ready' and meta['health'] != 'ready': held += 1
         if action != 'unchanged':
             changes.append(dict(action=action, id=sid, collection=meta['collection'], key=meta['key'],
@@ -454,7 +455,8 @@ def filters(kind='', collection='', health=''):
     return ' AND '.join(where), args
 
 
-def search(path, query, kind='paper', collection=''):
+def search(path, query, kind='', collection=''):
+    """Keyword search over searchable sources of every kind; kind narrows it ("All means all", Dax 2026-12-03, 4.73.0)."""
     query = word(query, 'search text', 300)
     tokens = re.findall(r'\w+', query, flags=re.UNICODE)[:30]
     if not tokens: return dict(passages=[], query=query)
@@ -554,7 +556,7 @@ def api(path, query, ctx):
             offset = int(q('offset', '0'))
             if not 0 <= offset <= 100000: raise ValueError('Invalid page')
             return 200, catalog(db, q('kind'), q('collection'), q('health'), offset)
-        if path == 'library/search': return 200, search(db, q('q'), q('kind', 'paper'), q('collection'))
+        if path == 'library/search': return 200, search(db, q('q'), q('kind'), q('collection'))
         if path == 'library/source':
             d = source(db, q('id'), q('revision'))
             if not d: return 404, {'msg': 'Source not found'}

@@ -6,6 +6,7 @@ import re
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_MEMBER = 8 * 1024 * 1024
@@ -130,5 +131,5 @@ def extract(path):
             authors = [' '.join(''.join(e.itertext()).split()) for e in metadata.findall(DC+'creator')]
             return dict(title=title,authorship='; '.join(authors) or 'unknown',chapters=chapters,
                         source_version=hashlib.sha256(path.read_bytes()).hexdigest(),extraction_version=VERSION)
-    except (zipfile.BadZipFile, KeyError, UnicodeError, RuntimeError) as e:
+    except (zipfile.BadZipFile, KeyError, UnicodeError, RuntimeError, zlib.error, EOFError) as e:   # a damaged deflate stream: zlib.error (4.73.0)
         raise ValueError('EPUB container could not be read: ' + str(e)) from e

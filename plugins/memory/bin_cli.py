@@ -36,7 +36,9 @@ def drop(root, src, device, note):
     src = Path(src)
     if not src.is_file(): raise ValueError('No such file.')
     d = binbox.ensure(root) / 'drop'
-    name = binbox.clean_name(src.name); stem, suffix = Path(name).stem, Path(name).suffix; n = 1
+    name = binbox.clean_name(src.name).lstrip('.') or 'untitled'            # a dot file would never be taken in
+    if name.endswith(('.part', '.origin.json')): name += '.txt' if name.endswith('.json') else '.bin'
+    stem, suffix = Path(name).stem, Path(name).suffix; n = 1
     while (d / name).exists(): n += 1; name = f'{stem}-{n}{suffix}'
     origin = dict(device=binbox._text(device, 60), note=binbox._text(note, 200))
     (d / (name + '.origin.json')).write_text(json.dumps(origin, ensure_ascii=False), encoding='utf-8')
@@ -47,7 +49,7 @@ def drop(root, src, device, note):
 def run(a):
     root, db = a.bin, a.db
     if a.cmd == 'list':
-        binbox.ingest_drops(root, library.known(db))
+        binbox.ingest_drops(root, lambda: library.known(db))
         return dict(items=binbox.items(root, a.state), usage=binbox.usage(root))
     if a.cmd == 'show': return item(root, a.id)
     if a.cmd == 'text': return text(root, a.id, a.chars)

@@ -343,25 +343,33 @@ PLACE_BAD = {'msg': 'Check the reading place.'}
 BIN_DOWN = {'msg': 'The bin is unavailable. Nothing was changed.'}
 
 def bin_call(work):
-    """A bin answer: 200, or 400 with the bin's own sentence for the owner, or 503 when the disk or catalog fails."""
+    """A bin answer: 200, or 400 with the bin's own sentence for the owner ("again": true when sending the file
+    again from the start can fix it), or 503 when the disk or catalog fails."""
     try: return 200, work()
+    except binbox.Again as e: return 400, {'msg': str(e), 'again': True}
     except ValueError as e: return 400, {'msg': str(e)}
     except (OSError, sqlite3.Error): return 503, BIN_DOWN
 
+BIN_SHOWN = 200
+
 def bin_view(ctx):
-    """GET library/bin: takes settled drops first, then every item (newest 200), counts by state, usage and collections."""
+    """GET library/bin: takes settled drops first, then the items: every one waiting for the owner (proposed or
+    approved), and the newest 200 others; counts by state, how many are not shown, usage and collections."""
     root, db = binbox.location(ctx), library.location(ctx)
-    drops = binbox.ingest_drops(root, library.known(db))
+    drops = binbox.ingest_drops(root, lambda: library.known(db))
     every = binbox.items(root)
     counts = dict.fromkeys(binbox.STATES, 0)
     for i in every: counts[i.get('state')] = counts.get(i.get('state'), 0) + 1
-    return dict(items=every[:200], counts=counts, usage=binbox.usage(root), drops=drops, collections=library.collections(db))
+    others = [i['id'] for i in every if i.get('state') not in ('proposed', 'approved')][:BIN_SHOWN]
+    shown = set(others) | {i['id'] for i in every if i.get('state') in ('proposed', 'approved')}
+    return dict(items=[i for i in every if i['id'] in shown], hidden=len(every) - len(shown), counts=counts,
+                usage=binbox.usage(root), drops=drops, collections=library.collections(db))
 
 def bin_post(path, body, ctx):
     if not isinstance(body, dict): return 400, {'msg': 'Send a JSON object.'}
     root, db = binbox.location(ctx), library.location(ctx)
     if path == 'library/bin/upload': return bin_call(lambda: binbox.upload_chunk(root, body, lambda: library.known(db)))
-    if path == 'library/bin/decide': return bin_call(lambda: binbox.decide(root, body.get('id'), body.get('verdict')))
+    if path == 'library/bin/decide': return bin_call(lambda: binbox.decide(root, body.get('id'), body.get('verdict'), body.get('seen')))
     if path == 'library/bin/review': return bin_call(lambda: binbox.review(root, db))
     if path == 'library/bin/publish':
         return bin_call(lambda: binbox.publish(root, db, library.roots(ctx), Path(ctx.data_dir) / 'backups', body.get('plan')))

@@ -24,7 +24,7 @@ def main():
     pub.add_argument('--backup', type=Path, help='New recovery directory; never overwritten')
     pub.add_argument('--original-root', type=Path, help='Serving root containing revision-bound PDF originals')
     for name in ('search', 'catalog'):
-        cmd = sub.add_parser(name); cmd.add_argument('--kind', choices=('',) + lib.KINDS, default='paper' if name == 'search' else '')
+        cmd = sub.add_parser(name); cmd.add_argument('--kind', choices=('',) + lib.KINDS, default='')
         cmd.add_argument('--collection', default='')
         if name == 'search': cmd.add_argument('query')
     args = p.parse_args()

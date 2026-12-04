@@ -1,16 +1,22 @@
 """Mnemosyne's bin (docs/mnemosyne-bin.md, 4.73.0): receive, de-duplicate, drops, proposals, verdicts,
 staging and add-only publication. Synthetic files only; fake pdftotext/pdfinfo in tests/fixtures/bin/."""
 import base64
+import errno
 import hashlib
+import io
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
+from unittest import mock
+import zipfile
+import zlib
 
 R = Path(__file__).resolve().parents[1]
 
@@ -42,6 +48,14 @@ class BinCase(unittest.TestCase):
 
     def receive(self, data, name, known=None, origin=None):
         return binmod.receive(self.root, name, self.file(data), origin or {'via': 'upload', 'device': 'phone'}, known or {})
+
+    def seen(self, item_id):
+        """The ref of the proposal on the owner's screen: the one on disk now ('' when not sorted)."""
+        f = self.root / 'items' / item_id / 'proposal.json'
+        return json.loads(f.read_text(encoding='utf-8'))['ref'] if f.exists() else ''
+
+    def decide(self, item_id, verdict):
+        return binmod.decide(self.root, item_id, verdict, self.seen(item_id))
 
 
 class StoreTest(BinCase):
@@ -107,10 +121,10 @@ class StoreTest(BinCase):
         (drop / 'paper.md.origin.json').write_text(json.dumps({'device': 'laptop', 'note': 'from class'}), encoding='utf-8')
         (drop / '.hidden.md').write_text('x', encoding='utf-8'); (drop / 'half.md.part').write_text('x', encoding='utf-8')
         now = time.time()
-        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=0, duplicates=0, waiting=1, full=False))
+        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=0, duplicates=0, waiting=1, set_aside=0, full=False))
         old = now - 120
         for f in drop.iterdir(): os.utime(f, (old, old))
-        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=1, duplicates=0, waiting=0, full=False))
+        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=1, duplicates=0, waiting=0, set_aside=0, full=False))
         item = binmod.items(self.root)[0]
         self.assertEqual(item['origin'], {'via': 'drop', 'device': 'laptop', 'note': 'from class'})
         self.assertTrue((self.root / 'items' / item['id'] / 'origin.json').is_file())
@@ -123,6 +137,89 @@ class StoreTest(BinCase):
         self.assertEqual(binmod.ingest_drops(self.root, {})['duplicates'], 1)
         kept = list((drop / '.duplicates').iterdir())
         self.assertEqual(len(kept), 1); self.assertEqual(kept[0].read_bytes(), b'# Twice\n')
+
+    def settle(self, *files):
+        old = time.time() - 120
+        link_safe = {'follow_symlinks': False} if os.utime in os.supports_follow_symlinks else {}
+        for f in files: os.utime(f, (old, old), **link_safe)
+
+    def test_two_ingests_at_once_take_each_drop_once(self):
+        # review finding 4: the page's two GETs (or the page and the CLI) ingesting together made empty item folders
+        drop = binmod.ensure(self.root) / 'drop'
+        for n in range(30): (drop / f'd{n}.md').write_bytes(f'# drop {n}\n'.encode() * 500)
+        self.settle(*drop.iterdir())
+        errors = []
+        def go():
+            try: binmod.ingest_drops(self.root, {})
+            except Exception as e: errors.append(repr(e))
+        threads = [threading.Thread(target=go) for _ in range(3)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual([d.name for d in (self.root / 'items').iterdir() if not (d / 'item.json').exists()], [])
+        shas = [i['sha256'] for i in binmod.items(self.root)]
+        self.assertEqual((len(shas), len(set(shas))), (30, 30))
+
+    def test_an_unreadable_drop_is_set_aside_and_the_rest_taken(self):
+        # review finding 5: one file the server cannot read broke every GET library/bin and CLI list
+        drop = binmod.ensure(self.root) / 'drop'
+        (drop / 'locked.md').write_bytes(b'# Locked\n'); (drop / 'fine.md').write_bytes(b'# Fine\n')
+        self.settle(*drop.iterdir())
+        real = binmod._sha256
+        def sha(path):
+            if Path(path).name == 'locked.md': raise PermissionError(13, 'Permission denied')
+            return real(path)
+        with mock.patch.object(binmod, '_sha256', sha): r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['set_aside']), (1, 1))
+        self.assertEqual([i['name'] for i in binmod.items(self.root)], ['fine.md'])
+        self.assertEqual([f.name.split('-', 1)[1] for f in (drop / '.unreadable').iterdir()], ['locked.md'])
+        self.assertEqual(binmod.ingest_drops(self.root, {})['set_aside'], 0, 'set aside once, not counted again')
+
+    def test_a_link_in_drop_is_set_aside_never_followed(self):
+        # review finding 6: a symbolic link was followed and the link itself moved into items/
+        drop = binmod.ensure(self.root) / 'drop'
+        secret = self.base / 'secret.txt'; secret.write_text('PRIVATE', encoding='utf-8')
+        try: os.symlink(secret, drop / 'innocent.md')
+        except (OSError, NotImplementedError) as e: self.skipTest(f'no symbolic links here: {e}')
+        self.settle(drop / 'innocent.md', secret)
+        r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['set_aside']), (0, 1))
+        self.assertEqual(binmod.items(self.root), [])
+        kept = list((drop / '.links').iterdir())
+        self.assertEqual(len(kept), 1); self.assertTrue(kept[0].is_symlink())
+        self.assertEqual(secret.read_text(encoding='utf-8'), 'PRIVATE')
+
+    def test_a_hard_linked_drop_is_copied(self):
+        # review finding 6: a file with a second name outside the bin could change after the bin hashed it
+        drop = binmod.ensure(self.root) / 'drop'
+        outside = self.base / 'outside.md'; outside.write_bytes(b'# Shared bytes\n')
+        try: os.link(outside, drop / 'linked.md')
+        except (OSError, NotImplementedError) as e: self.skipTest(f'no hard links here: {e}')
+        self.settle(drop / 'linked.md')
+        self.assertEqual(binmod.ingest_drops(self.root, {})['taken'], 1)
+        item = binmod.items(self.root)[0]; stored = self.root / 'items' / item['id'] / 'original.md'
+        self.assertFalse(os.path.samefile(stored, outside), 'the bin keeps its own copy')
+        self.assertFalse((drop / 'linked.md').exists()); self.assertTrue(outside.exists())
+        outside.write_bytes(b'# Changed later\n')
+        self.assertEqual(stored.read_bytes(), b'# Shared bytes\n')
+        self.assertEqual([f.name for f in drop.iterdir()], [])
+
+    def test_a_too_large_drop_and_its_sidecar_are_set_aside(self):
+        drop = binmod.ensure(self.root) / 'drop'; binmod.MAX_FILE = 4
+        (drop / 'big.md').write_bytes(b'# too big\n'); (drop / 'big.md.origin.json').write_text('{"device": "pc"}', encoding='utf-8')
+        self.settle(*drop.iterdir())
+        self.assertEqual(binmod.ingest_drops(self.root, {})['set_aside'], 1)
+        self.assertEqual(sorted(f.name.split('-', 1)[1] for f in (drop / '.too-large').iterdir()), ['big.md', 'big.md.origin.json'])
+
+    def test_known_is_asked_only_for_a_settled_drop(self):
+        calls = []
+        def known(): calls.append(1); return {}
+        binmod.ingest_drops(self.root, known)
+        self.assertEqual(calls, [], 'an empty drop folder reads nothing from the catalog')
+        drop = self.root / 'drop'; (drop / 'a.md').write_bytes(b'# A\n'); (drop / 'b.md').write_bytes(b'# B\n')
+        self.settle(*drop.iterdir())
+        binmod.ingest_drops(self.root, known)
+        self.assertEqual(calls, [1], 'asked once for the whole pass')
 
 
 def sort(**kw):
@@ -154,30 +251,71 @@ class ProposalTest(BinCase):
 
     def test_decide_flow(self):
         item = self.receive(b'# A note\n', 'a.md')['item']
-        with self.assertRaisesRegex(ValueError, '^Sort it before approving.$'): binmod.decide(self.root, item['id'], 'approve')
+        with self.assertRaisesRegex(ValueError, '^Sort it before approving.$'): self.decide(item['id'], 'approve')
         binmod.propose(self.root, item['id'], dict(action='reject', sorter='claude', reason='Build log.'))
-        with self.assertRaisesRegex(ValueError, 'Sort it'): binmod.decide(self.root, item['id'], 'approve')
+        with self.assertRaisesRegex(ValueError, 'Sort it'): self.decide(item['id'], 'approve')
         binmod.propose(self.root, item['id'], sort(kind='note', title='A note'))
-        out = binmod.decide(self.root, item['id'], 'approve')
+        out = self.decide(item['id'], 'approve')
         self.assertEqual((out['state'], out['decision']['verdict']), ('approved', 'approve'))
-        out = binmod.decide(self.root, item['id'], 'reject')
+        out = self.decide(item['id'], 'reject')
         self.assertEqual(out['state'], 'rejected')
         self.assertTrue((self.root / 'items' / item['id'] / 'original.md').is_file(), 'a rejected item keeps its bytes')
-        self.assertEqual(binmod.decide(self.root, item['id'], 'keep')['state'], 'kept')
-        with self.assertRaises(ValueError): binmod.decide(self.root, item['id'], 'publish')
+        self.assertEqual(self.decide(item['id'], 'keep')['state'], 'kept')
+        self.assertEqual(self.decide(item['id'], 'approve')['state'], 'approved', 'a kept add can still be approved')
+        with self.assertRaises(ValueError): self.decide(item['id'], 'publish')
 
     def test_propose_refused_when_approved_or_published(self):
         item = self.receive(b'# B\n', 'b.md')['item']
-        binmod.propose(self.root, item['id'], sort(kind='note')); binmod.decide(self.root, item['id'], 'approve')
+        binmod.propose(self.root, item['id'], sort(kind='note')); self.decide(item['id'], 'approve')
         with self.assertRaisesRegex(ValueError, '^Approved: reject or keep it first.$'): binmod.propose(self.root, item['id'], sort())
         d = self.root / 'items' / item['id']; it = json.loads((d / 'item.json').read_text(encoding='utf-8'))
         (d / 'item.json').write_text(json.dumps(dict(it, state='published')), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, '^Already published.$'): binmod.propose(self.root, item['id'], sort())
-        with self.assertRaisesRegex(ValueError, '^Already published.$'): binmod.decide(self.root, item['id'], 'reject')
+        with self.assertRaisesRegex(ValueError, '^Already published.$'): self.decide(item['id'], 'reject')
+
+    def test_approve_names_the_proposal_the_owner_saw(self):
+        # review finding 1: a re-sort between page load and Approve was approved unseen
+        item = self.receive(b'# Note one\n', 'one.md')['item']
+        binmod.propose(self.root, item['id'], sort(kind='note', title='What the owner saw'))
+        seen = self.seen(item['id'])
+        binmod.propose(self.root, item['id'], sort(kind='note', title='Swapped by a sorter', collection='elsewhere'))
+        with self.assertRaisesRegex(ValueError, '^The sorter changed its suggestion'):
+            binmod.decide(self.root, item['id'], 'approve', seen)
+        self.assertEqual(binmod.items(self.root)[0]['state'], 'proposed')
+        for wrong in (None, '', 'f' * 16):
+            with self.subTest(seen=wrong), self.assertRaisesRegex(ValueError, 'changed its suggestion'):
+                binmod.decide(self.root, item['id'], 'reject', wrong)
+        out = self.decide(item['id'], 'approve')
+        self.assertEqual((out['state'], out['proposal']['title'], out['decision']['proposal']), ('approved', 'Swapped by a sorter', self.seen(item['id'])))
+
+    def test_undo_puts_back_the_state_before_the_last_verdict(self):
+        item = self.receive(b'# Undo\n', 'u.md')['item']
+        self.assertEqual(self.decide(item['id'], 'reject')['state'], 'rejected')
+        self.assertEqual(self.decide(item['id'], 'undo')['state'], 'new')
+        with self.assertRaisesRegex(ValueError, '^That can no longer be undone.$'): self.decide(item['id'], 'undo')
+        binmod.propose(self.root, item['id'], sort(kind='note'))
+        self.decide(item['id'], 'approve'); self.decide(item['id'], 'keep')
+        self.assertEqual(self.decide(item['id'], 'undo')['state'], 'approved')
+        self.decide(item['id'], 'reject')
+        binmod.propose(self.root, item['id'], sort(kind='note', title='Re-sorted while rejected'))
+        with self.assertRaisesRegex(ValueError, 'no longer be undone'): self.decide(item['id'], 'undo')
+        self.assertEqual(binmod.items(self.root)[0]['state'], 'proposed')
 
 
 FAKES = R / 'tests' / 'fixtures' / 'bin'
 WORDS = 'Tactile timing and accuracy in gloves. '
+
+
+def damaged_epub():
+    """An EPUB whose container.xml deflate stream has a reserved block type: zipfile raises zlib.error."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr(zipfile.ZipInfo('mimetype'), b'application/epub+zip')
+        info = zipfile.ZipInfo('META-INF/container.xml'); info.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(info, b'<container>' + b'x' * 400 + b'</container>')
+    raw = bytearray(buf.getvalue()); header = raw.find(b'PK\x03\x04', 1)
+    raw[header + 30 + len('META-INF/container.xml')] = 0x07
+    return bytes(raw)
 
 
 def pdf(pages):
@@ -195,7 +333,7 @@ class StagingTest(BinCase):
 
     def approve(self, data, name, **kw):
         item = self.receive(data, name)['item']
-        binmod.propose(self.root, item['id'], sort(**kw)); binmod.decide(self.root, item['id'], 'approve')
+        binmod.propose(self.root, item['id'], sort(**kw)); self.decide(item['id'], 'approve')
         return item
 
     def stage(self, data, name):
@@ -272,7 +410,7 @@ class StagingTest(BinCase):
         m = dict(schema='mnemosyne-manifest/1', complete=False, mode='add', collections=['research'], sources=[
             dict(collection='research', key='c', title='C', kind='note', health='ready', text='other.txt')])
         lib.publish_additions(self.db, m, self.base, lib.review_additions(self.db, m, self.base)['plan'], self.base / 'b1')
-        with self.assertRaisesRegex(ValueError, 'review again'):
+        with self.assertRaisesRegex(ValueError, '^Review again.$'):       # the library's own words are not shown raw
             binmod.publish(self.root, self.db, self.originals, self.backups, plan)
         self.assertEqual(binmod.items(self.root)[0]['state'], 'approved'); self.assertEqual(lib.catalog(self.db)['total'], 3)
         with self.assertRaisesRegex(ValueError, '^Review again.$'):
@@ -285,6 +423,64 @@ class StagingTest(BinCase):
 
     def test_review_needs_something_approved(self):
         with self.assertRaisesRegex(ValueError, '^Nothing is approved yet.$'): binmod.review(self.root, self.db)
+
+    def test_publish_refuses_a_review_of_an_older_proposal(self):
+        # review finding 1: reject, re-sort and approve in another tab let an old review publish the old proposal
+        item = self.approve(b'# Note two\n\nwords words\n', 'two.md', kind='note', title='Old title', collection='old')
+        plan = binmod.review(self.root, self.db)['plan']
+        self.decide(item['id'], 'reject')
+        binmod.propose(self.root, item['id'], sort(kind='note', title='New title', collection='new'))
+        self.decide(item['id'], 'approve')
+        with self.assertRaisesRegex(ValueError, '^Review again.$'):
+            binmod.publish(self.root, self.db, self.originals, self.backups, plan)
+        self.assertFalse(self.db.exists(), 'nothing was published')
+        r = binmod.review(self.root, self.db)
+        self.assertEqual([(i['collection'], i['title'], i['kind']) for i in r['items']], [('new', 'New title', 'note')])
+        binmod.publish(self.root, self.db, self.originals, self.backups, r['plan'])
+        self.assertEqual([s['title'] for s in lib.catalog(self.db)['sources']], ['New title'])
+
+    def test_a_stale_review_copies_no_originals(self):
+        self.research_catalog()
+        self.approve(pdf([WORDS * 4] * 2), 'paper.pdf', collection='research', title='Glove paper')
+        plan = binmod.review(self.root, self.db)['plan']
+        (self.base / 'other.txt').write_text('Someone else published first.', encoding='utf-8')
+        m = dict(schema='mnemosyne-manifest/1', complete=False, mode='add', collections=['research'], sources=[
+            dict(collection='research', key='c', title='C', kind='note', health='ready', text='other.txt')])
+        lib.publish_additions(self.db, m, self.base, lib.review_additions(self.db, m, self.base)['plan'], self.base / 'b1')
+        with self.assertRaisesRegex(ValueError, '^Review again.$'):
+            binmod.publish(self.root, self.db, self.originals, self.backups, plan)
+        self.assertFalse(self.originals.exists(), 'no orphan original')
+
+    def test_a_reused_key_cannot_hold_a_searchable_source(self):
+        # review finding 2: a sorter's --key of a ready source turned it into a held one, and the page said nothing
+        self.research_catalog()
+        self.approve(b'   \n', 'blank.md', collection='research', key='a', kind='note', title='Something else')
+        with self.assertRaisesRegex(ValueError, '^blank.md would replace "Old A", which is searchable, with text that is not'):
+            binmod.review(self.root, self.db)
+        self.assertEqual(len(lib.search(self.db, 'older')['passages']), 2, 'still searchable')
+
+    def test_review_names_the_source_an_item_updates(self):
+        self.research_catalog()
+        self.approve(b'# Newer A\n\nA newer research note.\n', 'a2.md', collection='research', key='a', kind='note', title='A, newer')
+        self.approve(b'# Fresh\n', 'fresh.md', collection='research', kind='note', title='Fresh')
+        r = binmod.review(self.root, self.db)
+        self.assertEqual({i['name']: (i['action'], i['previous_title']) for i in r['items']},
+                         {'a2.md': ('changed', 'Old A'), 'fresh.md': ('added', None)})
+
+    def test_a_damaged_archive_is_held_not_a_crash(self):
+        # review finding 3: one damaged EPUB (zlib.error) made every review a 500 and crashed the CLI's text
+        item = self.approve(damaged_epub(), 'book.epub', kind='book', title='Book')
+        r = binmod.review(self.root, self.db)
+        self.assertEqual(r['items'][0]['health'], 'suspect')
+        self.assertIn('EPUB container could not be read', r['items'][0]['diagnostic'])
+        rec = binmod.extract(self.root / 'items' / item['id'], item, self.base / 'out')
+        self.assertEqual(rec['health'], 'suspect')
+        def boom(*a): raise zlib.error('Error -3 while decompressing data')
+        with mock.patch.object(binmod, '_epub', boom): rec = binmod.extract(self.root / 'items' / item['id'], item, self.base / 'out2')
+        self.assertEqual((rec['health'], rec['diagnostic']), ('suspect', 'The file could not be read; it may be damaged.'))
+        def full(*a): raise OSError(errno.ENOSPC, 'No space left on device')
+        with mock.patch.object(binmod, '_epub', full), self.assertRaises(OSError):
+            binmod.extract(self.root / 'items' / item['id'], item, self.base / 'out3')
 
     def test_two_approved_items_with_one_key(self):
         self.approve(b'# One\n', 'one.md', kind='note', key='same', title='One')
@@ -351,7 +547,7 @@ class RoutesTest(BinCase):
         self.assertEqual((view['counts']['new'], view['usage']['items'], view['collections']), (1, 1, []))
         item = view['items'][0]
         binmod.propose(self.root, item['id'], sort(kind='note', title='Idea', collection='ideas'))
-        self.assertEqual(plugin.post('library/bin/decide', {'id': item['id'], 'verdict': 'approve'}, self.ctx)[1]['state'], 'approved')
+        self.assertEqual(plugin.post('library/bin/decide', {'id': item['id'], 'verdict': 'approve', 'seen': self.seen(item['id'])}, self.ctx)[1]['state'], 'approved')
         code, r = plugin.post('library/bin/review', {}, self.ctx)
         self.assertEqual((code, r['counts']['added']), (200, 1))
         self.assertEqual(plugin.post('library/bin/publish', {'plan': 'nope'}, self.ctx), (400, {'msg': 'Review again.'}))
@@ -360,6 +556,48 @@ class RoutesTest(BinCase):
         self.assertEqual(plugin.get('library/bin', {}, self.ctx)[1]['collections'], [{'collection': 'ideas', 'sources': 1, 'searchable': 1}])
         self.assertEqual(plugin.post('library/bin/decide', 'not an object', self.ctx)[0], 400)
         self.assertEqual(plugin.post('library/bin/review', {}, self.ctx), (400, {'msg': 'Nothing is approved yet.'}))
+
+    def test_upload_refusals_say_whether_to_send_again(self):
+        # review finding 8: a final refusal (too big, empty, full) is not retried; a cut-off upload is
+        raw = b'# Cut off\n' * 4
+        first = binmod.upload_chunk(self.root, self.chunk(raw[:10], 0, len(raw)), {})
+        self.assertEqual(plugin.post('library/bin/upload', self.chunk(raw[20:], 2, len(raw), first['upload']), self.ctx),
+                         (400, {'msg': 'Send the file again from the start.', 'again': True}))
+        self.addCleanup(setattr, plugin.binbox, 'MAX_FILE', plugin.binbox.MAX_FILE); plugin.binbox.MAX_FILE = 10   # the plugin's own copy
+        self.assertEqual(plugin.post('library/bin/upload', self.chunk(b'x', 0, 11), self.ctx), (400, {'msg': 'That file is larger than 64 MB.'}))
+
+    def test_an_upload_lives_an_hour_after_its_last_chunk(self):
+        raw = b'# Slow\n' * 4; now = time.time(); up = self.root / 'uploads'
+        r = binmod.upload_chunk(self.root, self.chunk(raw[:8], 0, len(raw)), {}, now)
+        r = binmod.upload_chunk(self.root, self.chunk(raw[8:16], 1, len(raw), r['upload']), {}, now + 3000)
+        binmod.upload_chunk(self.root, self.chunk(b'y', 0, 1, name='other.md'), {}, now + 3700)
+        self.assertTrue((up / (r['upload'] + '.part')).exists(), 'still within the hour after its last chunk')
+        orphan = up / ('a' * 32 + '.part'); orphan.write_bytes(b'left behind'); old = now - 4000; os.utime(orphan, (old, old))
+        binmod.upload_chunk(self.root, self.chunk(b'z', 0, 1, name='third.md'), {}, now)
+        self.assertFalse(orphan.exists(), 'a part without its record goes after an hour')
+
+    def test_the_view_shows_every_item_waiting_for_the_owner(self):
+        # review finding 7: items[:200] could hide older proposed and approved items behind newer ones
+        self.addCleanup(setattr, plugin, 'BIN_SHOWN', plugin.BIN_SHOWN); plugin.BIN_SHOWN = 3
+        old = [self.receive(f'# Old {n}\n', f'old{n}.md')['item'] for n in range(2)]
+        for it in old: binmod.propose(self.root, it['id'], sort(kind='note'))
+        self.decide(old[0]['id'], 'approve')
+        time.sleep(1.1)
+        for n in range(4): self.receive(f'# New {n}\n', f'new{n}.md')
+        code, view = plugin.get('library/bin', {}, self.ctx)
+        self.assertEqual(code, 200)
+        names = [i['name'] for i in view['items']]
+        self.assertEqual((len(names), view['hidden']), (5, 1))
+        self.assertTrue({'old0.md', 'old1.md'} <= set(names), names)
+
+    def test_decide_route_needs_what_the_owner_saw(self):
+        item = self.receive(b'# Route\n', 'r.md')['item']; binmod.propose(self.root, item['id'], sort(kind='note'))
+        code, out = plugin.post('library/bin/decide', {'id': item['id'], 'verdict': 'approve'}, self.ctx)
+        self.assertEqual(code, 400); self.assertIn('changed its suggestion', out['msg'])
+        code, out = plugin.post('library/bin/decide', {'id': item['id'], 'verdict': 'approve', 'seen': self.seen(item['id'])}, self.ctx)
+        self.assertEqual((code, out['state']), (200, 'approved'))
+        code, out = plugin.post('library/bin/decide', {'id': item['id'], 'verdict': 'undo', 'seen': self.seen(item['id'])}, self.ctx)
+        self.assertEqual((code, out['state']), (200, 'proposed'))
 
     def test_plugin_allows_a_chunk(self):
         manifest = json.loads((R / 'plugins' / 'memory' / 'plugin.json').read_text(encoding='utf-8'))
@@ -391,6 +629,17 @@ class CliTest(BinCase):
         code, out = self.cli('collections'); self.assertEqual((code, out), (0, {'collections': []}))
         code, out = self.cli('search', 'glove', 'timing'); self.assertEqual((code, out['passages']), (0, []))
         code, err = self.cli('show', '20990101-000000-000000000000'); self.assertEqual(code, 2); self.assertIn('not in the bin', err)
+
+    def test_cli_text_of_a_damaged_file(self):
+        item = self.receive(damaged_epub(), 'book.epub')['item']
+        code, out = self.cli('text', item['id'])
+        self.assertEqual((code, out['health']), (0, 'suspect'))
+
+    def test_cli_drop_of_a_dot_name_is_taken(self):
+        code, out = self.cli('drop', str(self.file(b'# Dot\n', '.notes.md')))
+        self.assertEqual((code, out['dropped']), (0, 'notes.md'))
+        code, out = self.cli('drop', str(self.file(b'# Part\n', 'half.part')))
+        self.assertEqual(out['dropped'], 'half.part.bin')
 
     def test_cli_has_no_decide_or_publish(self):
         for cmd in ('decide', 'publish', 'review', 'approve'):
