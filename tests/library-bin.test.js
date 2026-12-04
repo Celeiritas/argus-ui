@@ -60,6 +60,7 @@ run(async b => {
   // Reject moves the card into the closed list: focus goes on (never to the page body), and Undo in the confirmation puts it back
   await bin.locator('.bin-item', {hasText: 'note.md'}).locator('button', {hasText: 'Reject'}).click();
   await status.filter({hasText: 'Rejected note.md.'}).waitFor({timeout: 5000});
+  await bin.locator('.bin-done .bin-item', {hasText: 'note.md'}).waitFor({state: 'attached', timeout: 5000});   // redrawn: focus moves right after
   check(await p.evaluate(() => document.activeElement.id === 'bin-heading' || !!document.activeElement.closest('.bin-item')), 'after Reject, focus is on the bin, not lost');
   await p.locator('#toastAct', {hasText: 'Undo'}).click();
   await bin.locator('[data-group="new"] .bin-item', {hasText: 'note.md'}).waitFor({timeout: 5000});
