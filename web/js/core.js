@@ -87,12 +87,30 @@ function alarmChime() {        // two soft beeps, made in the browser (no sound 
   } catch (e) {}
 }
 
-/* ---------- toast (with an optional action, e.g. Undo) ---------- */
-function toast(text, action) {
-  const e = $('#toast'), b = $('#toastAct'); $('#toastText').textContent = text;
-  b.hidden = !action; if (action) { b.textContent = action.label; b.onclick = () => { e.classList.remove('show'); action.fn(); }; }
-  e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), action ? 8000 : 4000);
+/* ---------- toast (with an optional action, e.g. Undo) ----------
+   It stays while a mouse rests on it or focus is in it (WCAG 2.2.1), and when it fades its action goes with it: no
+   longer working at once, hidden after the fade, so Tab and a screen reader never reach an invisible Undo (4.73.0 review).
+   quiet: shown but not announced, for a message the page already says in its own status line (one live message per event). */
+let toastHover = false, toastFrom = null;
+function toast(text, action, {quiet = false} = {}) {
+  const e = $('#toast'), b = $('#toastAct');
+  e.setAttribute('aria-live', quiet ? 'off' : 'polite');
+  $('#toastText').textContent = text;
+  b.onclick = null; b.hidden = !action;
+  if (action) { b.textContent = action.label; b.onclick = () => { toast.hide(); action.fn(); }; }
+  e.classList.add('show'); toast.later(action ? 8000 : 4000);
 }
+toast.later = ms => { clearTimeout(toast.t); toast.t = setTimeout(() => toastHover || $('#toast').contains(document.activeElement) ? toast.later(2000) : toast.hide(), ms); };
+toast.hide = () => {
+  const e = $('#toast'), b = $('#toastAct');
+  clearTimeout(toast.t); clearTimeout(toast.gone);
+  if (e.contains(document.activeElement)) (toastFrom?.isConnected && !toastFrom.closest('[hidden]') ? toastFrom : document.body).focus?.();
+  e.classList.remove('show'); b.onclick = null;
+  toast.gone = setTimeout(() => { if (!e.classList.contains('show')) b.hidden = true; }, 400);   // after the fade (--t3)
+};
+$('#toast').addEventListener('pointerenter', ev => { toastHover = ev.pointerType === 'mouse'; });   // touch has no hover to rest on
+$('#toast').addEventListener('pointerleave', () => { toastHover = false; });
+$('#toast').addEventListener('focusin', ev => { if (!$('#toast').contains(ev.relatedTarget)) toastFrom = ev.relatedTarget; });   // where focus goes back to
 // plain-language results; failures say what happened and what to do next, never blame the person
 const SAY = {
   freeze: {ok: j => `${j} is paused (frozen): stopped, and its timer waits.`, verb: 'pause'},

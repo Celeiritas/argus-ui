@@ -83,6 +83,25 @@ run(async b => {
   check(!await p.locator('#argus').evaluate(e => e.classList.contains('content')), 'and his eyes open again');
   check(p.errors.length === 0, 'no page errors ' + p.errors.join(' | '));
 
+  // ---- the toast (core.js, 4.73.0 review): a long name wraps inside it; it stays while focus is on its Undo; once it fades the
+  // Undo is hidden (Tab and a screen reader can't reach it) and does nothing; a quiet toast is shown but not announced
+  const t = await page(b, 412, 900);
+  await t.goto(BASE + 'argus'); await t.waitForTimeout(500);
+  await t.evaluate(() => { window.undone = 0; toast('Rejected a-file-name-that-goes-on-and-on-without-a-single-space-anywhere-in-it.pdf.', {label: 'Undo', fn: () => undone++}, {quiet: true}); });
+  const tb = await t.locator('#toast').boundingBox(), tw = await t.locator('#toastText').evaluate(e => [e.scrollWidth, e.clientWidth]);
+  check(tb.x >= 0 && tb.x + tb.width <= 412 && tw[0] <= tw[1] + 1, `a long name wraps inside the toast at 412 px (box ${Math.round(tb.x)} to ${Math.round(tb.x + tb.width)}, text ${tw[0]} of ${tw[1]} px)`);
+  check(await t.locator('#toast').getAttribute('aria-live') === 'off', 'a quiet toast is shown but not announced (the page says it in its own status line)');
+  await t.locator('#toastAct').focus(); await t.waitForTimeout(8600);
+  check(await t.locator('#toast').evaluate(e => e.classList.contains('show')) && await t.locator('#toastAct').isVisible(), 'while focus is on Undo, the toast stays past its 8 seconds');
+  await t.evaluate(() => document.activeElement.blur()); await t.waitForTimeout(2800);
+  const gone = await t.evaluate(() => [document.getElementById('toastAct').hidden, getComputedStyle(document.getElementById('toast')).visibility]);
+  check(gone[0] && gone[1] === 'hidden', `once focus leaves, it fades and its Undo is hidden (hidden: ${gone[0]}, visibility: ${gone[1]})`);
+  await t.evaluate(() => document.getElementById('toastAct').click());
+  check(await t.evaluate(() => undone) === 0, 'a faded Undo does nothing');
+  await t.evaluate(() => toast('Saved.'));
+  check(await t.locator('#toast').getAttribute('aria-live') === 'polite' && await t.locator('#toastAct').isHidden(), 'the next toast is announced again and has no Undo of its own');
+  check(t.errors.length === 0, 'no page errors ' + t.errors.join(' | '));
+
   // ---- reduced motion: no particles, no ring; the hold still works by its words
   const q = await page(b); await q.emulateMedia({reducedMotion: 'reduce'});
   await q.goto(BASE + 'argus'); await q.waitForTimeout(800);
