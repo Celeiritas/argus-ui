@@ -123,7 +123,9 @@ html.eink .lib-reader-text{padding:0}
 .lib-page-status,.lib-page-hint{text-align:center}
 /* Mnemosyne's bin (4.73.0, docs/mnemosyne-bin.md): upload, the sorter's proposals, approve, hold to publish. No motion of its own. */
 .mem-bin h3{margin:0 0 var(--s2)}
-.mem-bin h4{font-size:var(--fs-body);font-weight:600;color:var(--snow);margin:var(--s4) 0 var(--s1)}   /* a group: stronger than the item names under it */
+.mem-bin h4{font-size:var(--fs-body);font-weight:600;color:var(--snow);margin:0 0 var(--s1)}   /* a group: stronger than the item names under it */
+.bin-group,.bin-done{margin-top:var(--s6);padding-top:var(--s3);border-top:1px solid var(--line)}   /* each group starts with a rule and room above (4.73.0 review) */
+.bin-done summary h4{margin:0}
 .bin-item h5{font-size:var(--fs-body);font-weight:600;margin:0}
 .bin-upload{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:var(--s3) 0}
 .bin-upload label{font-size:var(--fs-sec)}
@@ -131,6 +133,8 @@ html.eink .lib-reader-text{padding:0}
 #lib-search input::placeholder,.bin-upload input::placeholder{color:var(--frost);opacity:1}   /* 8:1 on the field, not the browser's grey */
 #bin-status,#bin-ready,#bin-fail,#lib-bin-say{font-size:var(--fs-sec);line-height:1.5;overflow-wrap:anywhere}
 #bin-status,#bin-ready{margin:var(--s2) 0}
+.bin-said{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--s3)}   /* "Rejected note.md." [Undo] */
+#bin-upload[aria-disabled=true]{opacity:.7;cursor:progress}
 #bin-fail p{margin:0}
 .bin-progress{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--fs-sec)}
 .bin-progress progress{flex:1 1 140px;max-width:20rem;height:8px;accent-color:var(--teal)}
@@ -138,7 +142,6 @@ html.eink .lib-reader-text{padding:0}
 .bin-acts{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
 .bin-acts .bin-reject{margin-left:auto}   /* away from Approve: a wrong tap is less likely (4.73.0 visual review) */
 .bin-state{font-weight:600}
-.bin-done{margin-top:var(--s3)}
 #bin-close{margin-top:var(--s3)}
 .mem-bin [tabindex="-1"]:focus-visible{outline:2px solid var(--powder);outline-offset:3px}
 .mem-bin [hidden]{display:none}   /* .hold (argus.css) sets display: Hold to publish stays away until a review is ready */
