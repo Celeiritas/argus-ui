@@ -4,7 +4,7 @@
 It lists, shows, reads, searches, proposes and drops. It never decides or publishes: only the owner does,
 on the Library page. Prints JSON; exits 2 with the reason on stderr. Standard library only.
 """
-import argparse, importlib.util, json, os, shutil, sys, tempfile
+import argparse, importlib.util, json, os, shutil, sqlite3, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -83,7 +83,7 @@ def main(argv=None):
     d.add_argument('--device', default=''); d.add_argument('--note', default='')
     a = p.parse_args(argv)
     try: out = run(a)
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, sqlite3.Error) as e:          # a damaged catalog too: the reason, exit 2, no traceback
         print(str(e), file=sys.stderr); return 2
     print(json.dumps(out, ensure_ascii=False, indent=1)); return 0
 

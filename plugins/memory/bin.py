@@ -52,7 +52,9 @@ _held = threading.local()
 @contextmanager
 def locked(root):
     """One change to the bin at a time, across the server's threads and the sorter's CLI: an exclusive lock on
-    <bin>/.lock around taking files in, proposals, decisions and publishing's checks. Re-entrant within a thread."""
+    <bin>/.lock around taking files in, proposals, decisions and publishing's checks. Re-entrant within a thread.
+    Not under it: review()'s staging folder, the upload parts and publish's copy and commit. They rely on the server
+    running one POST at a time per plugin (argus_ui.py) and on propose() refusing approved items; the CLI does none of them."""
     root = ensure(root); key = str(root.resolve())
     held = getattr(_held, 'roots', None)
     if held is None: held = _held.roots = set()
@@ -69,11 +71,16 @@ def locked(root):
             elif msvcrt: f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def _printable(value):
+    """Control characters removed; a lone surrogate (a name that was not UTF-8 on disk, or a \\ud800 in JSON) becomes
+    U+FFFD, so the text can always be written as UTF-8 (round-2 review, finding 6)."""
+    return ''.join('�' if 0xd800 <= ord(ch) <= 0xdfff else ch
+                   for ch in str(value or '') if ch >= ' ' and not 0x7f <= ord(ch) < 0xa0).strip()
+
+
 def clean_name(name):
     """Display text only, never a path: the last segment, control characters removed, at most 200 characters."""
-    name = str(name or '').replace('\\', '/').split('/')[-1]
-    name = ''.join(ch for ch in name if ch >= ' ' and not 0x7f <= ord(ch) < 0xa0).strip()
-    return name[:NAME_MAX] or 'untitled'
+    return _printable(str(name or '').replace('\\', '/').split('/')[-1])[:NAME_MAX] or 'untitled'
 
 
 def sniff(name, head):
@@ -87,7 +94,7 @@ def sniff(name, head):
 
 
 def _text(value, limit):
-    return ''.join(ch for ch in str(value or '') if ch >= ' ' and not 0x7f <= ord(ch) < 0xa0).strip()[:limit]
+    return _printable(value)[:limit]
 
 
 def _origin(o):
@@ -499,6 +506,8 @@ def review(root, db, now=None):
 
 
 AGAIN_REVIEW = 'Review again.'
+NOT_RECORDED = ('Published to the library, but the bin could not mark them as published. '
+                'Choose Publish approved again: it finds them already in the library and brings the bin up to date.')
 
 
 def publish(root, db, originals_root, backups_root, plan):
@@ -529,23 +538,52 @@ def publish(root, db, originals_root, backups_root, plan):
         dst.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = dst.with_name('.' + dst.name + '.tmp'); shutil.copyfile(staging / 'originals' / s['original'], tmp); os.replace(tmp, dst)
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    try: out = library.publish_additions(db, saved['manifest'], staging / 'text', plan, Path(backups_root) / f'{stamp}-bin', originals_root)
+    backup, n = Path(backups_root) / f'{stamp}-bin', 1
+    while backup.exists(): n += 1; backup = Path(backups_root) / f'{stamp}-bin-{n}'     # a second publication in the same second
+    try: out = library.publish_additions(db, saved['manifest'], staging / 'text', plan, backup, originals_root)
     except ValueError as e:
         if 'review again' in str(e).lower(): raise ValueError(AGAIN_REVIEW) from e
         raise
-    with locked(root):
-        for seen, s in zip(saved['items'], sources):
-            d, item = _item(root, seen['id']); sid = library.source_id(s['collection'], s['key'])
-            item.update(state='published', published=dict(id=sid, revision=library.source(db, sid)['revision'],
-                                                          health=s['health'], diagnostic=s['diagnostic'], at=_now_iso()))
-            _write_json(d / 'item.json', item)
+    try:                                         # the catalog has them now: a failure here must not say "nothing was changed"
+        with locked(root):
+            for seen, s in zip(saved['items'], sources):
+                d, item = _item(root, seen['id']); sid = library.source_id(s['collection'], s['key'])
+                item.update(state='published', published=dict(id=sid, revision=library.source(db, sid)['revision'],
+                                                              health=s['health'], diagnostic=s['diagnostic'], at=_now_iso()))
+                _write_json(d / 'item.json', item)
+    except Exception as e: raise ValueError(NOT_RECORDED) from e
     searchable = sum(s['health'] == 'ready' for s in sources)
     return dict(published=len(sources), searchable=searchable, held=len(sources) - searchable, backup=out['backup'])
 
 
 def _set_aside(f, folder, now):
+    """Into folder as <seconds>-<name>, or <seconds>.<n>-<name> when that is taken: never over an earlier one.
+    Only the bin writes there, under its lock."""
     folder.mkdir(mode=0o700, exist_ok=True)
-    os.replace(f, folder / f'{int(now)}-{f.name}')
+    target, n = folder / f'{int(now)}-{f.name}', 1
+    while os.path.lexists(target): n += 1; target = folder / f'{int(now)}.{n}-{f.name}'
+    os.replace(f, target)
+
+
+SIDE_MAX = 4096                      # a sidecar is {"device", "note"}: a few hundred bytes
+
+
+def _sidecar(side):
+    """(origin, state) of a drop's <file>.origin.json: state 'none' (there is none), 'ok' (a small regular file, read),
+    or 'bad' (a link, a FIFO, a device, too large, unreadable or not a JSON object). It is never followed, never waited
+    on and never read past 4 KB (round-2 review, finding 2)."""
+    try: st = side.lstat()
+    except FileNotFoundError: return {}, 'none'
+    except OSError: return {}, 'bad'
+    if not stat.S_ISREG(st.st_mode) or st.st_size > SIDE_MAX: return {}, 'bad'
+    try:
+        fd = os.open(side, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))
+        with os.fdopen(fd, 'rb') as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): return {}, 'bad'      # swapped since the lstat
+            raw = f.read(SIDE_MAX + 1)
+        d = json.loads(raw.decode('utf-8')) if len(raw) <= SIDE_MAX else None
+    except (OSError, ValueError): return {}, 'bad'
+    return (d, 'ok') if isinstance(d, dict) else ({}, 'bad')
 
 
 def _aside(f, side, folder, now):
@@ -558,17 +596,22 @@ def _aside(f, side, folder, now):
 
 def ingest_drops(root, known, now=None):
     """Take settled files from drop/ (regular files only: not dotfiles, *.part or sidecars). A <file>.origin.json
-    sidecar ({"device", "note"}) travels with its file. Duplicates, too-large files, links and files this server
-    cannot read are set aside in drop/.duplicates, .too-large, .links and .unreadable, never deleted. A file with
-    a second name elsewhere (a hard link) is copied, so its bytes cannot change behind the bin. known: a dict, or
-    a function returning one, called only when a settled drop needs it."""
+    sidecar ({"device", "note"}) travels with its file; one that is not a small regular file is set aside in
+    drop/.unreadable and its file taken without it. Duplicates, files over 64 MB, links and files this server cannot
+    read are set aside in drop/.duplicates, .too-large, .links and .unreadable, never deleted. A file with a second
+    name elsewhere (a hard link) is copied, so its bytes cannot change behind the bin. Any other failure (the bin's
+    own folder, the catalog) leaves the file where it is, counted in "stuck", to be tried again on the next pass.
+    known: a dict, or a function returning one, called only when a settled drop needs it."""
     root = ensure(root); drop = root / 'drop'; now = time.time() if now is None else now
-    out = dict(taken=0, duplicates=0, waiting=0, set_aside=0, full=False)
+    out = dict(taken=0, duplicates=0, waiting=0, set_aside=0, stuck=0, full=False)
     cache = {}
     def lazy():
         if 'known' not in cache: cache['known'] = known() if callable(known) else known
         return cache['known']
     with locked(root):
+        for left in drop.glob('.taking-*'):      # a copy that a crash left behind: its drop is still there, and no pass runs but this one
+            try: left.unlink()
+            except OSError: pass
         for f in sorted(drop.iterdir()):
             if f.name.startswith('.') or f.name.endswith(('.part', '.origin.json')): continue
             side = f.with_name(f.name + '.origin.json'); copy = None
@@ -578,23 +621,31 @@ def ingest_drops(root, known, now=None):
                     out['set_aside'] += 1; _aside(f, side, drop / '.links', now); continue
                 if not stat.S_ISREG(st.st_mode): continue          # a folder or a device file: not a drop
                 if now - st.st_mtime < DROP_SETTLE: out['waiting'] += 1; continue
-                origin = dict(_read_json(side) or {}, via='drop')
+                if st.st_size > MAX_FILE: raise ValueError(TOO_BIG)      # before any copy: a huge hard link never fills the disk
+                note, side_state = _sidecar(side)
+                if side_state == 'bad':
+                    try: _set_aside(side, drop / '.unreadable', now)
+                    except OSError: pass                 # it stays; a name ending .origin.json is never taken in
+                origin = dict(note, via='drop')
                 if st.st_nlink > 1:
                     copy = drop / f'.taking-{secrets.token_hex(8)}'; shutil.copyfile(f, copy)
                 r = receive(root, f.name, copy or f, origin, lazy)
             except ValueError as e:
                 if copy: copy.unlink(missing_ok=True)
                 if str(e) == FULL: out['full'] = True; break
-                out['set_aside'] += 1; _aside(f, side, drop / '.too-large', now); continue
+                if str(e) == TOO_BIG: out['set_aside'] += 1; _aside(f, side, drop / '.too-large', now); continue
+                out['stuck'] += 1; continue              # not the file's fault: it stays, and the next pass tries again
             except OSError as e:
                 if copy: copy.unlink(missing_ok=True)
                 if e.errno in DISK_ERRORS: raise
                 if not os.path.lexists(f): continue      # taken away while the bin looked
-                out['set_aside'] += 1; _aside(f, side, drop / '.unreadable', now); continue
+                if e.filename2 is None and e.filename is not None and str(e.filename) == str(f):   # reading the drop failed: the file's fault
+                    out['set_aside'] += 1; _aside(f, side, drop / '.unreadable', now); continue
+                out['stuck'] += 1; continue              # writing into the bin failed: the drop is fine, it waits
             if 'duplicate' in r:
                 if copy: copy.unlink(missing_ok=True)
                 out['duplicates'] += 1; _aside(f, side, drop / '.duplicates', now); continue
             out['taken'] += 1
             if copy: f.unlink()                  # only this name: the bytes are the bin's own copy now, the other name keeps its own
-            if side.is_file(): os.replace(side, root / 'items' / r['item']['id'] / 'origin.json')
+            if side_state == 'ok' and _sidecar(side)[1] == 'ok': os.replace(side, root / 'items' / r['item']['id'] / 'origin.json')
     return out

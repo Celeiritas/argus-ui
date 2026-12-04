@@ -353,15 +353,17 @@ def bin_call(work):
 BIN_SHOWN = 200
 
 def bin_view(ctx):
-    """GET library/bin: takes settled drops first, then the items: every one waiting for the owner (proposed or
-    approved), and the newest 200 others; counts by state, how many are not shown, usage and collections."""
+    """GET library/bin: takes settled drops first, then the items: every one still open (new, proposed, approved or
+    kept) and the newest 200 closed ones (rejected or published, which pile up); counts by state, how many are not
+    shown, usage and collections."""
     root, db = binbox.location(ctx), library.location(ctx)
     drops = binbox.ingest_drops(root, lambda: library.known(db))
     every = binbox.items(root)
     counts = dict.fromkeys(binbox.STATES, 0)
     for i in every: counts[i.get('state')] = counts.get(i.get('state'), 0) + 1
-    others = [i['id'] for i in every if i.get('state') not in ('proposed', 'approved')][:BIN_SHOWN]
-    shown = set(others) | {i['id'] for i in every if i.get('state') in ('proposed', 'approved')}
+    closed = ('rejected', 'published')
+    newest_closed = [i['id'] for i in every if i.get('state') in closed][:BIN_SHOWN]     # items() is newest first
+    shown = set(newest_closed) | {i['id'] for i in every if i.get('state') not in closed}
     return dict(items=[i for i in every if i['id'] in shown], hidden=len(every) - len(shown), counts=counts,
                 usage=binbox.usage(root), drops=drops, collections=library.collections(db))
 

@@ -121,10 +121,10 @@ class StoreTest(BinCase):
         (drop / 'paper.md.origin.json').write_text(json.dumps({'device': 'laptop', 'note': 'from class'}), encoding='utf-8')
         (drop / '.hidden.md').write_text('x', encoding='utf-8'); (drop / 'half.md.part').write_text('x', encoding='utf-8')
         now = time.time()
-        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=0, duplicates=0, waiting=1, set_aside=0, full=False))
+        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=0, duplicates=0, waiting=1, set_aside=0, stuck=0, full=False))
         old = now - 120
         for f in drop.iterdir(): os.utime(f, (old, old))
-        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=1, duplicates=0, waiting=0, set_aside=0, full=False))
+        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=1, duplicates=0, waiting=0, set_aside=0, stuck=0, full=False))
         item = binmod.items(self.root)[0]
         self.assertEqual(item['origin'], {'via': 'drop', 'device': 'laptop', 'note': 'from class'})
         self.assertTrue((self.root / 'items' / item['id'] / 'origin.json').is_file())
@@ -166,8 +166,8 @@ class StoreTest(BinCase):
         (drop / 'locked.md').write_bytes(b'# Locked\n'); (drop / 'fine.md').write_bytes(b'# Fine\n')
         self.settle(*drop.iterdir())
         real = binmod._sha256
-        def sha(path):
-            if Path(path).name == 'locked.md': raise PermissionError(13, 'Permission denied')
+        def sha(path):      # as open() raises it: with the file's name, so the bin knows the drop is at fault
+            if Path(path).name == 'locked.md': raise PermissionError(13, 'Permission denied', str(path))
             return real(path)
         with mock.patch.object(binmod, '_sha256', sha): r = binmod.ingest_drops(self.root, {})
         self.assertEqual((r['taken'], r['set_aside']), (1, 1))
@@ -210,6 +210,87 @@ class StoreTest(BinCase):
         self.settle(*drop.iterdir())
         self.assertEqual(binmod.ingest_drops(self.root, {})['set_aside'], 1)
         self.assertEqual(sorted(f.name.split('-', 1)[1] for f in (drop / '.too-large').iterdir()), ['big.md', 'big.md.origin.json'])
+
+    # --- round-2 code review (b1fe2fd) ------------------------------------------------------------------------------
+    def test_a_sidecar_is_never_followed_waited_on_or_read_whole(self):
+        # finding 2: a link, a FIFO or a huge sidecar was followed, blocked the GET under the bin lock, or was read whole
+        drop = binmod.ensure(self.root) / 'drop'
+        (drop / 'big-side.md').write_bytes(b'# Big sidecar\n')
+        (drop / 'big-side.md.origin.json').write_text(json.dumps({'device': 'pc', 'note': 'x' * 5000}), encoding='utf-8')
+        (drop / 'list-side.md').write_bytes(b'# A list, not an object\n'); (drop / 'list-side.md.origin.json').write_text('[1]', encoding='utf-8')
+        names = ['big-side.md', 'list-side.md']
+        secret = self.base / 'secret.json'; secret.write_text('{"device": "PRIVATE"}', encoding='utf-8')
+        try: os.symlink(secret, drop / 'link-side.md.origin.json'); (drop / 'link-side.md').write_bytes(b'# Linked sidecar\n'); names.append('link-side.md')
+        except (OSError, NotImplementedError): pass        # no symbolic links here (Windows without the right): CI runs it
+        if hasattr(os, 'mkfifo'):
+            os.mkfifo(drop / 'fifo-side.md.origin.json'); (drop / 'fifo-side.md').write_bytes(b'# FIFO sidecar\n'); names.append('fifo-side.md')
+        self.settle(*drop.iterdir())
+        done = []
+        t = threading.Thread(target=lambda: done.append(binmod.ingest_drops(self.root, {})), daemon=True); t.start(); t.join(10)
+        self.assertFalse(t.is_alive(), 'a sidecar never makes the bin wait')
+        self.assertEqual((done[0]['taken'], done[0]['set_aside']), (len(names), 0))
+        items = {i['name']: i for i in binmod.items(self.root)}
+        self.assertEqual(sorted(items), sorted(names))
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(items[name]['origin'], {'via': 'drop', 'device': '', 'note': ''}, 'taken without the sidecar')
+                self.assertFalse((self.root / 'items' / items[name]['id'] / 'origin.json').exists())
+        aside = sorted(f.name.split('-', 1)[1] for f in (drop / '.unreadable').iterdir())
+        self.assertEqual(aside, sorted(n + '.origin.json' for n in names))
+        self.assertEqual(secret.read_text(encoding='utf-8'), '{"device": "PRIVATE"}')
+
+    def test_a_too_large_hard_link_is_set_aside_before_any_copy(self):
+        # finding 3: a hard-linked drop was copied in full before the size check (a huge one filled the disk first)
+        drop = binmod.ensure(self.root) / 'drop'; binmod.MAX_FILE = 4
+        outside = self.base / 'outside.md'; outside.write_bytes(b'# Too big to copy\n')
+        try: os.link(outside, drop / 'huge.md')
+        except (OSError, NotImplementedError) as e: self.skipTest(f'no hard links here: {e}')
+        self.settle(drop / 'huge.md')
+        with mock.patch.object(binmod.shutil, 'copyfile', side_effect=AssertionError('copied')) as copy:
+            r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['set_aside'], copy.call_count), (1, 0))
+        self.assertEqual([f.name.split('-', 1)[1] for f in (drop / '.too-large').iterdir()], ['huge.md'])
+
+    def test_a_drop_that_fails_for_another_reason_stays_and_is_counted(self):
+        # finding 6: any ValueError went to .too-large, and a failure writing into the bin went to .unreadable
+        drop = binmod.ensure(self.root) / 'drop'
+        (drop / 'fine.md').write_bytes(b'# Fine\n'); self.settle(drop / 'fine.md')
+        def broken(): raise ValueError('The catalog could not be read.')
+        r = binmod.ingest_drops(self.root, broken)
+        self.assertEqual((r['taken'], r['set_aside'], r['stuck']), (0, 0, 1))
+        self.assertEqual(sorted(f.name for f in drop.iterdir()), ['fine.md'], 'left in place, not filed as too large')
+        real = binmod._write_json
+        def write(path, obj):           # the bin's own folder refuses: the drop is readable and must not be called unreadable
+            if Path(path).name == 'item.json': raise PermissionError(13, 'Permission denied', str(path))
+            return real(path, obj)
+        with mock.patch.object(binmod, '_write_json', write): r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['set_aside'], r['stuck']), (0, 0, 1))
+        self.assertEqual(sorted(f.name for f in drop.iterdir()), ['fine.md'])
+        self.assertEqual([d for d in (self.root / 'items').iterdir()], [], 'no half-made item')
+        self.assertEqual(binmod.ingest_drops(self.root, {})['taken'], 1, 'the next pass takes it')
+
+    def test_names_that_are_not_utf8_are_kept_readable(self):
+        # finding 6: a lone surrogate (a non-UTF-8 name on disk, or \ud800 in JSON) failed item.json and filed a fine note as too large
+        self.assertEqual(binmod.clean_name('old\udcff zip.md'), 'old� zip.md')
+        self.assertEqual(binmod._text('pc\ud800', 60), 'pc�')
+        item = self.receive(b'# Old name\n', 'old\udcffname.md', origin={'via': 'upload', 'device': 'pc\ud800'})['item']
+        self.assertEqual((item['name'], item['origin']['device']), ('old�name.md', 'pc�'))
+        self.assertEqual(json.loads((self.root / 'items' / item['id'] / 'item.json').read_text(encoding='utf-8'))['name'], 'old�name.md')
+        r = binmod.upload_chunk(self.root, dict(upload='', name='bad\ud800.md', size=4, index=0, data=b64(b'# Up'), device='x'), {})
+        self.assertEqual(r['msg'], 'Added bad�.md to the bin.')
+
+    def test_set_aside_never_writes_over_an_earlier_file(self):
+        drop = binmod.ensure(self.root) / 'drop'; now = time.time()
+        for body in (b'first', b'second', b'third'):
+            (drop / 'same.md').write_bytes(body); binmod._set_aside(drop / 'same.md', drop / '.duplicates', now)
+        kept = {f.name: f.read_bytes() for f in (drop / '.duplicates').iterdir()}
+        self.assertEqual(sorted(kept.values()), [b'first', b'second', b'third'])
+        self.assertEqual(sorted(n.split('-', 1)[1] for n in kept), ['same.md'] * 3)
+
+    def test_a_copy_left_by_a_crash_is_cleaned(self):
+        drop = binmod.ensure(self.root) / 'drop'; (drop / '.taking-0123456789abcdef').write_bytes(b'half a copy')
+        binmod.ingest_drops(self.root, {})
+        self.assertEqual(list(drop.iterdir()), [])
 
     def test_known_is_asked_only_for_a_settled_drop(self):
         calls = []
@@ -397,6 +478,22 @@ class StagingTest(BinCase):
         name, raw = lib.original_file(self.db, self.originals, done[paper['id']]['published']['id'])
         self.assertEqual(raw, pdf([WORDS * 4] * 2))
 
+    def test_published_but_not_recorded_says_so_and_heals(self):
+        # round-2 finding 4: a failure after the catalog took them answered "Nothing was changed" while it had changed
+        self.research_catalog()
+        item = self.approve(b'# Recorded later\n\nThe disk filled at the last step.\n', 'late.md', collection='research', kind='note', title='Late')
+        plan = binmod.review(self.root, self.db)['plan']
+        with mock.patch.object(binmod.library, 'source', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
+            with self.assertRaisesRegex(ValueError, '^Published to the library, but the bin could not mark them as published'):
+                binmod.publish(self.root, self.db, self.originals, self.backups, plan)
+        self.assertEqual((binmod.items(self.root)[0]['state'], lib.catalog(self.db)['total']), ('approved', 3))
+        again = binmod.review(self.root, self.db)          # what the message asks for: Publish approved again
+        self.assertEqual([i['action'] for i in again['items']], ['unchanged'])
+        out = binmod.publish(self.root, self.db, self.originals, self.backups, again['plan'])
+        self.assertEqual((out['published'], lib.catalog(self.db)['total']), (1, 3))
+        self.assertEqual(binmod.items(self.root)[0]['state'], 'published')
+        self.assertEqual(binmod.items(self.root)[0]['published']['id'], lib.source_id('research', 'bin/' + item['sha256'][:16]))
+
     def test_first_publish_creates_the_catalog(self):
         self.approve(b'# First\n', 'first.md', kind='note', title='First')
         out = binmod.publish(self.root, self.db, self.originals, self.backups, binmod.review(self.root, self.db)['plan'])
@@ -577,18 +674,20 @@ class RoutesTest(BinCase):
         self.assertFalse(orphan.exists(), 'a part without its record goes after an hour')
 
     def test_the_view_shows_every_item_waiting_for_the_owner(self):
-        # review finding 7: items[:200] could hide older proposed and approved items behind newer ones
+        # review finding 7, and round 2 finding 5: only closed items (rejected, published) are capped; every new,
+        # proposed, approved or kept one is shown, however many newer closed ones pile up
         self.addCleanup(setattr, plugin, 'BIN_SHOWN', plugin.BIN_SHOWN); plugin.BIN_SHOWN = 3
-        old = [self.receive(f'# Old {n}\n', f'old{n}.md')['item'] for n in range(2)]
-        for it in old: binmod.propose(self.root, it['id'], sort(kind='note'))
-        self.decide(old[0]['id'], 'approve')
+        old = [self.receive(f'# Old {n}\n', f'old{n}.md')['item'] for n in range(4)]
+        for it in old[:2]: binmod.propose(self.root, it['id'], sort(kind='note'))
+        self.decide(old[0]['id'], 'approve'); self.decide(old[2]['id'], 'keep')     # approved, proposed, kept, new
         time.sleep(1.1)
-        for n in range(4): self.receive(f'# New {n}\n', f'new{n}.md')
+        for n in range(4): self.decide(self.receive(f'# New {n}\n', f'new{n}.md')['item']['id'], 'reject')
         code, view = plugin.get('library/bin', {}, self.ctx)
         self.assertEqual(code, 200)
         names = [i['name'] for i in view['items']]
-        self.assertEqual((len(names), view['hidden']), (5, 1))
-        self.assertTrue({'old0.md', 'old1.md'} <= set(names), names)
+        self.assertEqual((len(names), view['hidden']), (7, 1))
+        self.assertTrue({'old0.md', 'old1.md', 'old2.md', 'old3.md'} <= set(names), names)
+        self.assertEqual(view['counts']['rejected'], 4)
 
     def test_decide_route_needs_what_the_owner_saw(self):
         item = self.receive(b'# Route\n', 'r.md')['item']; binmod.propose(self.root, item['id'], sort(kind='note'))
@@ -640,6 +739,11 @@ class CliTest(BinCase):
         self.assertEqual((code, out['dropped']), (0, 'notes.md'))
         code, out = self.cli('drop', str(self.file(b'# Part\n', 'half.part')))
         self.assertEqual(out['dropped'], 'half.part.bin')
+
+    def test_cli_says_a_damaged_catalog_and_exits_2(self):
+        self.db.write_bytes(b'not a database, just bytes that are long enough to be read as a header' * 4)
+        code, err = self.cli('collections')
+        self.assertEqual(code, 2); self.assertNotIn('Traceback', err)
 
     def test_cli_has_no_decide_or_publish(self):
         for cmd in ('decide', 'publish', 'review', 'approve'):

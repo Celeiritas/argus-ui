@@ -18,13 +18,18 @@ A sorter never approves and never publishes. The tool has no command for either.
 On {{SERVER}}, next to the catalog: `~/.local/share/argus-ui/plugins/memory/bin/` (or `ARGUS_LIBRARY_BIN`).
 
 ```
-drop/                     files to take in (+ optional <file>.origin.json: {"device", "note"})
+drop/                     files to take in (+ optional <file>.origin.json: {"device", "note"}, at most 4 KB)
   .duplicates/ .too-large/  drops the bin could not take, set aside (never deleted)
-  .links/ .unreadable/      symbolic links (never followed) and files this server cannot read, set aside
+  .links/ .unreadable/      symbolic links (never followed) and files this server cannot read, set aside;
+                            a sidecar that is not a small regular file goes to .unreadable, its file is taken without it
 uploads/                  uploads in progress (removed an hour after their last piece)
 items/<id>/               one arrival: original.<ext>, item.json, proposal.json, decision.json, origin.json
 staging/                  the last review (replaced by the next one)
 ```
+
+A drop that fails for any other reason (the bin's own folder, the catalog) stays where it is and is tried again on
+the next pass; the page counts it ("could not be taken in this time"). A set-aside file is named
+`<seconds>-<name>` (`<seconds>.<n>-<name>` if that is taken), so nothing set aside is ever written over.
 
 An item id is `YYYYMMDD-HHMMSS-<12 hex of the file's sha256>`. Its state is `new`, `proposed`, `approved`,
 `rejected`, `kept` or `published`. The same bytes are never stored twice: a file already in the bin, or already
@@ -77,7 +82,7 @@ would replace a searchable source with text that is not.
 
 ## Commands
 
-All print JSON; a refusal exits 2 with the reason on stderr. `--bin` and `--db` override the default places.
+All print JSON; a refusal (a damaged catalog too) exits 2 with the reason on stderr. `--bin` and `--db` override the default places.
 
 | Command | What it does |
 |---|---|
@@ -100,8 +105,14 @@ and catalog; otherwise "Review again" and nothing is copied): the catalog is bac
 first, sources are added or updated, and **no source is ever retired** by the bin. PDF and EPUB originals are
 kept under `originals/bin/<sha256>.<ext>` so the reader can open them.
 
+If the catalog took them but the bin could not mark them published (a full disk, say), the page says so and asks
+for **Publish approved** again: the next review finds them unchanged in the library and brings the bin up to date.
+
 The owner's verdicts are approve (a suggested add, proposed or kept), reject, keep, and undo of the last verdict,
-from its confirmation. A file the bin cannot read is held with "The file could not be read; it may be damaged."
-instead of stopping the review.
+with the **Undo** beside the bin's status line (it stays as long as that sentence) or in the toast. A file the bin
+cannot read is held with "The file could not be read; it may be damaged." instead of stopping the review.
+
+The Bin view shows every open item (new, proposed, approved, kept) and the newest 200 closed ones (rejected or
+published); older closed ones are counted, not shown.
 
 Limits: one file up to 64 MB; the bin up to 5000 items and 10 GB; 25 items per publication.
