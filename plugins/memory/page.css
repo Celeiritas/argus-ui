@@ -123,15 +123,20 @@ html.eink .lib-reader-text{padding:0}
 .lib-page-status,.lib-page-hint{text-align:center}
 /* Mnemosyne's bin (4.73.0, docs/mnemosyne-bin.md): upload, the sorter's proposals, approve, hold to publish. No motion of its own. */
 .mem-bin h3{margin:0 0 var(--s2)}
-.mem-bin h4{font-size:var(--fs-sec);font-weight:600;color:var(--powder);margin:var(--s4) 0 0}
+.mem-bin h4{font-size:var(--fs-body);font-weight:600;color:var(--snow);margin:var(--s4) 0 var(--s1)}   /* a group: stronger than the item names under it */
 .bin-item h5{font-size:var(--fs-body);font-weight:600;margin:0}
 .bin-upload{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin:var(--s3) 0}
 .bin-upload label{font-size:var(--fs-sec)}
-.bin-upload input[type=text]{flex:1 1 140px;min-width:0;min-height:44px;font:inherit;color:var(--snow);background:var(--bg,#09141d);border:1px solid var(--frost);border-radius:8px;padding:10px}
-#bin-status,#bin-ready,#lib-bin-say{font-size:var(--fs-sec);line-height:1.5;overflow-wrap:anywhere}
+.bin-upload input[type=text]{flex:1 1 140px;min-width:0;max-width:20rem;min-height:44px;font:inherit;color:var(--snow);background:var(--bg,#09141d);border:1px solid var(--frost);border-radius:8px;padding:10px}
+#lib-search input::placeholder,.bin-upload input::placeholder{color:var(--frost);opacity:1}   /* 8:1 on the field, not the browser's grey */
+#bin-status,#bin-ready,#bin-fail,#lib-bin-say{font-size:var(--fs-sec);line-height:1.5;overflow-wrap:anywhere}
 #bin-status,#bin-ready{margin:var(--s2) 0}
-#bin-held{margin:0 0 var(--s2);padding-left:var(--s4)}
+#bin-fail p{margin:0}
+.bin-progress{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--fs-sec)}
+.bin-progress progress{flex:1 1 140px;max-width:20rem;height:8px;accent-color:var(--teal)}
+#bin-plan{margin:0 0 var(--s2);padding-left:var(--s4)}
 .bin-acts{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
+.bin-acts .bin-reject{margin-left:auto}   /* away from Approve: a wrong tap is less likely (4.73.0 visual review) */
 .bin-state{font-weight:600}
 .bin-done{margin-top:var(--s3)}
 #bin-close{margin-top:var(--s3)}

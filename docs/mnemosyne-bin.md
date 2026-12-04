@@ -20,7 +20,8 @@ On {{SERVER}}, next to the catalog: `~/.local/share/argus-ui/plugins/memory/bin/
 ```
 drop/                     files to take in (+ optional <file>.origin.json: {"device", "note"})
   .duplicates/ .too-large/  drops the bin could not take, set aside (never deleted)
-uploads/                  uploads in progress (removed after an hour unfinished)
+  .links/ .unreadable/      symbolic links (never followed) and files this server cannot read, set aside
+uploads/                  uploads in progress (removed an hour after their last piece)
 items/<id>/               one arrival: original.<ext>, item.json, proposal.json, decision.json, origin.json
 staging/                  the last review (replaced by the next one)
 ```
@@ -58,7 +59,12 @@ bin_cli.py propose 20261203-101500-ab12cd34ef56 --action add --collection haptic
 
 A new proposal replaces the old one while the item is new, proposed, rejected or kept. An approved item must be
 rejected or kept by the owner before it can be re-sorted; a published one is final (a later change arrives as a
-new file).
+new file). Each proposal gets its own `ref`: the owner's decision names the ref on their screen, so a proposal
+made after the page loaded is never approved unseen (the page says the sorter changed its suggestion and shows it).
+
+Leave `--key` out unless you mean to **update** a source already in the library: the default key is new for every
+file. A reused key replaces that source's text; the review shows "updating <its title>", and refuses an item that
+would replace a searchable source with text that is not.
 
 ### Rules
 
@@ -66,7 +72,8 @@ new file).
 - Never approve, publish, or ask someone else's tool to. Only the owner does that, on the page.
 - The bin holds personal material. Do not copy its contents into issues, commits, public documents or other
   services. A reason says what a file is, not what it says at length.
-- One sorter at a time; say who you are with `--sorter` (letters, digits, space, `._-`, up to 40).
+- One sorter at a time; say who you are with `--sorter` (letters, digits, space, `._-`, up to 40). The tool and the
+  page take turns on the bin's lock (`<bin>/.lock`), so a proposal never crosses a decision half-written.
 
 ## Commands
 
@@ -87,8 +94,14 @@ All print JSON; a refusal exits 2 with the reason on stderr. `--bin` and `--db` 
 The owner's **Publish approved** reviews up to 25 approved items: each is extracted on {{SERVER}} (Markdown and
 text as UTF-8; PDFs with poppler's `pdftotext`; EPUB and DOCX with the library's importers), and anything the
 library would refuse is held instead (`suspect`, with the reason). The page shows how many will be searchable
-and how many held; holding the button publishes them with `library.publish_additions`: the catalog is backed up
+and how many held, with each item's title, collection and the source it updates; holding the button publishes
+them with `library.publish_additions`, if nothing changed since the review (the same items, proposals, decisions
+and catalog; otherwise "Review again" and nothing is copied): the catalog is backed up
 first, sources are added or updated, and **no source is ever retired** by the bin. PDF and EPUB originals are
 kept under `originals/bin/<sha256>.<ext>` so the reader can open them.
+
+The owner's verdicts are approve (a suggested add, proposed or kept), reject, keep, and undo of the last verdict,
+from its confirmation. A file the bin cannot read is held with "The file could not be read; it may be damaged."
+instead of stopping the review.
 
 Limits: one file up to 64 MB; the bin up to 5000 items and 10 GB; 25 items per publication.
