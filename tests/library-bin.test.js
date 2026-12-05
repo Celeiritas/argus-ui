@@ -73,6 +73,22 @@ run(async b => {
   await p.waitForTimeout(500);
   check(await p.locator('#toastAct').isHidden(), "the toast's Undo went too: nothing undoes it twice");
 
+  // round 3: a decision on its way keeps focus on its button (busy, not disabled); an Undo the server never answered stays with
+  // its sentence and takes focus, so trying again is one key away
+  await p.route(/library\/bin\/decide$/, async r => { await new Promise(go => setTimeout(go, 800)); await r.continue(); }, {times: 1});
+  await bin.locator('.bin-item', {hasText: 'note.md'}).locator('button', {hasText: 'Reject'}).focus(); await p.keyboard.press('Enter');
+  await p.waitForTimeout(300);
+  check(await p.evaluate(() => document.activeElement.textContent.trim() === 'Reject' && document.activeElement.getAttribute('aria-disabled') === 'true'), 'while Reject is on its way, focus stays on it and it reads unavailable');
+  await status.filter({hasText: 'Rejected note.md.'}).waitFor({timeout: 5000});
+  await bin.locator('.bin-done .bin-item', {hasText: 'note.md'}).waitFor({state: 'attached', timeout: 5000});
+  await p.route(/library\/bin\/decide$/, r => r.abort(), {times: 1});
+  await undo.click();
+  await status.filter({hasText: 'note.md is still rejected. Choose Undo to try again.'}).waitFor({timeout: 5000});
+  check(await undo.isVisible() && await p.evaluate(() => document.activeElement.id) === 'bin-undo', 'an Undo the server never answered stays, says the decision stands, and has focus');
+  await p.keyboard.press('Enter');
+  await bin.locator('[data-group="new"] .bin-item', {hasText: 'note.md'}).waitFor({timeout: 5000});
+  check(true, 'pressing it again puts the file back');
+
   // a queue: the server refuses an empty file for good, says so, and still sends the next file (no Send again)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-queue-')), empty = path.join(dir, 'empty.md'), next = path.join(dir, 'next.md');
   fs.writeFileSync(empty, ''); fs.writeFileSync(next, '# Next in the queue\n');

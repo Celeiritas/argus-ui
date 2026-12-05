@@ -134,7 +134,7 @@ html.eink .lib-reader-text{padding:0}
 #bin-status,#bin-ready,#bin-fail,#lib-bin-say{font-size:var(--fs-sec);line-height:1.5;overflow-wrap:anywhere}
 #bin-status,#bin-ready{margin:var(--s2) 0}
 .bin-said{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--s3)}   /* "Rejected note.md." [Undo] */
-#bin-upload[aria-disabled=true]{opacity:.7;cursor:progress}
+#bin-upload[aria-disabled=true],#bin-undo[aria-disabled=true],.bin-acts button[aria-disabled=true]{opacity:.7;cursor:progress}   /* busy with the last press: still focusable (round 3) */
 #bin-fail p{margin:0}
 .bin-progress{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--fs-sec)}
 .bin-progress progress{flex:1 1 140px;max-width:20rem;height:8px;accent-color:var(--teal)}

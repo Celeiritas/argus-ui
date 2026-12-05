@@ -477,8 +477,8 @@
   // and each can be undone from its confirmation. Returns count(), for Library home's "Bin: 2 to decide, 1 approved" line.
   const BIN_CHUNK = 524288, deviceKey = 'mnemosyne-bin-device';
   const DONE_SAY = {approve: n => `Approved ${n}.`, reject: n => `Rejected ${n}.`, keep: n => `Kept ${n} for you.`};
-  const VERB = {approve: 'Approve', keep: 'Keep in bin', reject: 'Reject'};
-  const verb = (v, state) => v === 'keep' && state === 'rejected' ? 'Move to Kept' : VERB[v];   // a rejected file is already in the bin
+  const VERB = {approve: 'Approve', keep: 'Move to Kept', reject: 'Reject'};   // one label for one verdict, named after its group (round 3)
+  const WAS = {approve: 'approved', keep: 'kept', reject: 'rejected'};
   const KIND_SAY = {paper: 'a paper', book: 'a book', summary: 'a summary', note: 'a note', guide: 'a guide', learning: 'one of our learnings', unknown: 'an unclassified source'};
   const STATE_SAY = {approved: 'Approved: Publish approved puts it in the library.', rejected: 'Rejected. Its file stays in the bin.'};
   // what the owner can do in each state, in this order; Reject sits apart, on the right, away from Approve
@@ -531,7 +531,7 @@
       const state = i.state === 'published' ? `<p class="bin-state">Published.${pub && pub.health !== 'ready' ? ` Not searchable yet: ${e(heldSay(pub.diagnostic, pub.health))}.` : ''}</p>`
         : STATE_SAY[i.state] ? `<p class="bin-state">${STATE_SAY[i.state]}</p>` : '';
       const acts = (ACTS[i.state] || []).filter(v => v !== 'approve' || p?.action === 'add');
-      const buttons = acts.map(v => `<button type="button" data-verdict="${v}" aria-describedby="${e(hid)}"${v === 'reject' ? ' class="bin-reject"' : ''}>${verb(v, i.state)}</button>`).join('');
+      const buttons = acts.map(v => `<button type="button" data-verdict="${v}" aria-describedby="${e(hid)}"${v === 'reject' ? ' class="bin-reject"' : ''}>${VERB[v]}</button>`).join('');
       return `<article class="lib-result bin-item" data-id="${e(i.id)}" data-name="${e(i.name)}" data-seen="${e(p?.ref || '')}">
         <h5 id="${e(hid)}" tabindex="-1">${e(i.name)}</h5>
         <p class="lib-meta">${e(i.format === 'other' ? 'Other file' : String(i.format).toUpperCase())} · ${e(bytes(i.size))} · From ${e(from)} · ${e(when(i.received_at))}</p>
@@ -552,7 +552,9 @@
       $('#bin-counts').textContent = [u.items ? `${u.items} in the bin, ${bytes(u.bytes)} of 10 GB.` : '',
         drops.waiting ? `${many(drops.waiting, 'dropped file arrives', 'dropped files arrive')} within a minute.` : '',
         drops.set_aside ? `${many(drops.set_aside, 'dropped file was', 'dropped files were')} set aside in the drop folder: a link, unreadable or too large.` : '',
-        drops.stuck ? `${many(drops.stuck, 'dropped file', 'dropped files')} could not be taken in this time; ${drops.stuck === 1 ? 'it waits' : 'they wait'} in the drop folder for the next try.` : '',
+        drops.disk ? 'The server\'s disk is full or failing, so dropped files wait in the drop folder.'
+          : drops.stuck ? `${many(drops.stuck, 'dropped file', 'dropped files')} could not be taken in this time; ${drops.stuck === 1 ? 'it waits' : 'they wait'} in the drop folder for the next try.` : '',
+        drops.full && !u.full ? 'A dropped file waits in the drop folder: it would take the bin past 10 GB.' : '',
         d.hidden ? `${many(d.hidden, 'older item is', 'older items are')} not shown.` : '',
         u.full ? 'The bin is full: approve, reject or keep what is in it first.' : ''].filter(Boolean).join(' ');
       homeLine(d);
@@ -647,27 +649,37 @@
     try { $('#bin-from').value = localStorage.getItem(deviceKey) || ''; } catch (_) { /* nothing stored here */ }
     $('#bin-from').addEventListener('change', () => { try { localStorage.setItem(deviceKey, $('#bin-from').value.trim().slice(0, 60)); } catch (_) { /* kept for this visit */ } });
 
-    async function undo(id, name) {      // from the bin's Undo or the toast's: either one, once
-      api.toast.hide?.(); $('#bin-undo').hidden = true; $('#bin-undo').onclick = null;
+    // busy, not disabled: a disabled button drops keyboard focus to the page body while the answer comes (round 3)
+    const pending = (b, on) => on ? b.setAttribute('aria-disabled', 'true') : b.removeAttribute('aria-disabled');
+    const isPending = b => b.getAttribute('aria-disabled') === 'true';
+    async function undo(id, name, verdict) {      // from the bin's Undo or the toast's: one at a time
+      const u = $('#bin-undo');
+      if (isPending(u)) return;
+      api.toast.hide?.(); pending(u, true);
       const art = el.querySelector(`.bin-item[data-id="${CSS.escape(id)}"]`);
       const r = await api.post('library/bin/decide', {id, verdict: 'undo', seen: art ? art.dataset.seen : ''});
+      pending(u, false);
+      if (!r.ok && r.status !== 400) {    // no answer: the decision stands, and its Undo stays to try again (round 3)
+        say(`The server did not answer; ${name} is still ${WAS[verdict]}. Choose Undo to try again.`, () => undo(id, name, verdict));
+        u.focus(); return;
+      }
       say(r.ok ? `Put ${name} back as it was.` : r.data?.msg || 'The server did not answer; nothing changed.');
       await load(); focusFirst(id);
     }
     $('#bin-items').addEventListener('click', async event => {
       const btn = event.target.closest('button[data-verdict]');
-      if (!btn) return;
+      if (!btn || isPending(btn)) return;
       const art = btn.closest('.bin-item'), {id, name, seen} = art.dataset, verdict = btn.dataset.verdict;
       const cards = [...art.closest('[data-group]').querySelectorAll('.bin-item')], at = cards.indexOf(art);
       const next = (cards[at + 1] || cards[at - 1])?.dataset.id;
-      btn.disabled = true; forget();
+      pending(btn, true); forget();
       const r = await api.post('library/bin/decide', {id, verdict, seen});
       if (!r.ok) {
         say(r.data?.msg || 'The server did not answer; nothing changed.');
-        if (r.status === 400) { await load(); focusFirst(id, next); } else btn.disabled = false;     // a re-sort: show what it says now
+        if (r.status === 400) { await load(); focusFirst(id, next); } else pending(btn, false);     // a re-sort: show what it says now
         return;
       }
-      const text = DONE_SAY[verdict](name), back = () => undo(id, name);
+      const text = DONE_SAY[verdict](name), back = () => undo(id, name, verdict);
       say(text, back); api.toast(text, {label: 'Undo', fn: back}, {quiet: true});    // the status line speaks; the toast is for the eyes
       await load();
       focusFirst(next, id);                // never a button: a second Enter decides nothing
@@ -769,7 +781,7 @@
           <div class="bin-said"><p id="bin-status" role="status" aria-live="polite"></p><button id="bin-undo" type="button" aria-describedby="bin-status" hidden>Undo</button></div>
           <div id="bin-fail" role="alert"></div><button id="bin-again" type="button" hidden>Send again</button>
           <div class="bin-publish"><button id="bin-review" type="button" hidden>Publish approved</button>
-            <p id="bin-ready" role="status" aria-live="polite"></p><ul id="bin-plan" class="lib-meta"></ul><button id="bin-hold" type="button" class="primary" aria-describedby="bin-ready" hidden>Hold to publish</button></div>
+            <p id="bin-ready"></p><ul id="bin-plan" class="lib-meta"></ul><button id="bin-hold" type="button" class="primary" aria-describedby="bin-ready" hidden>Hold to publish</button></div>
           <p id="bin-counts" class="lib-meta"></p><div id="bin-items"></div>
           <button id="bin-close" type="button">Close the bin</button>
         </section>
