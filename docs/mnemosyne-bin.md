@@ -28,8 +28,11 @@ staging/                  the last review (replaced by the next one)
 ```
 
 A drop that fails for any other reason (the bin's own folder, the catalog) stays where it is and is tried again on
-the next pass; the page counts it ("could not be taken in this time"). A set-aside file is named
-`<seconds>-<name>` (`<seconds>.<n>-<name>` if that is taken), so nothing set aside is ever written over.
+the next pass; the page counts it ("could not be taken in this time"). A full or failing disk ends the pass and sets
+`disk` in the answer: every drop waits, the page says "The server's disk is full or failing", and the bin can still be
+listed and decided. A drop that would take the bin past 10 GB waits too (`full`). A set-aside file is named
+`<seconds>-<name>` (`<seconds>.<n>-<name>` if that is taken; a file and its sidecar share one prefix), so nothing set
+aside is ever written over.
 
 An item id is `YYYYMMDD-HHMMSS-<12 hex of the file's sha256>`. Its state is `new`, `proposed`, `approved`,
 `rejected`, `kept` or `published`. The same bytes are never stored twice: a file already in the bin, or already

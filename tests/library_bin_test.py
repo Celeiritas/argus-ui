@@ -121,10 +121,10 @@ class StoreTest(BinCase):
         (drop / 'paper.md.origin.json').write_text(json.dumps({'device': 'laptop', 'note': 'from class'}), encoding='utf-8')
         (drop / '.hidden.md').write_text('x', encoding='utf-8'); (drop / 'half.md.part').write_text('x', encoding='utf-8')
         now = time.time()
-        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=0, duplicates=0, waiting=1, set_aside=0, stuck=0, full=False))
+        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=0, duplicates=0, waiting=1, set_aside=0, stuck=0, full=False, disk=False))
         old = now - 120
         for f in drop.iterdir(): os.utime(f, (old, old))
-        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=1, duplicates=0, waiting=0, set_aside=0, stuck=0, full=False))
+        self.assertEqual(binmod.ingest_drops(self.root, {}, now), dict(taken=1, duplicates=0, waiting=0, set_aside=0, stuck=0, full=False, disk=False))
         item = binmod.items(self.root)[0]
         self.assertEqual(item['origin'], {'via': 'drop', 'device': 'laptop', 'note': 'from class'})
         self.assertTrue((self.root / 'items' / item['id'] / 'origin.json').is_file())
@@ -291,6 +291,87 @@ class StoreTest(BinCase):
         drop = binmod.ensure(self.root) / 'drop'; (drop / '.taking-0123456789abcdef').write_bytes(b'half a copy')
         binmod.ingest_drops(self.root, {})
         self.assertEqual(list(drop.iterdir()), [])
+
+    # --- round-3 code review (7e768ff) ------------------------------------------------------------------------------
+    def test_a_full_disk_leaves_drops_waiting_and_the_bin_listed(self):
+        # finding 1: ENOSPC while taking a drop made every GET library/bin and CLI list fail for as long as it sat there
+        drop = binmod.ensure(self.root) / 'drop'
+        self.receive(b'# Already in\n', 'in.md')
+        (drop / 'a.md').write_bytes(b'# A\n'); (drop / 'b.md').write_bytes(b'# B\n'); self.settle(*drop.iterdir())
+        real = binmod._write_json
+        def write(path, obj):
+            if Path(path).name == 'item.json': raise OSError(errno.ENOSPC, 'No space left on device', str(path))
+            return real(path, obj)
+        with mock.patch.object(binmod, '_write_json', write): r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['stuck'], r['set_aside'], r['disk']), (0, 1, 0, True))
+        self.assertEqual(sorted(f.name for f in drop.iterdir()), ['a.md', 'b.md'], 'both wait in the drop folder')
+        self.assertEqual([i['name'] for i in binmod.items(self.root)], ['in.md'], 'no half-made item; the bin still lists')
+        r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['disk']), (2, False), 'with room again, the next pass takes them')
+
+    def test_a_full_disk_while_copying_a_hard_link_is_not_a_crash(self):
+        drop = binmod.ensure(self.root) / 'drop'
+        outside = self.base / 'outside.md'; outside.write_bytes(b'# Shared\n')
+        try: os.link(outside, drop / 'linked.md')
+        except (OSError, NotImplementedError) as e: self.skipTest(f'no hard links here: {e}')
+        self.settle(drop / 'linked.md')
+        with mock.patch.object(binmod.shutil, 'copyfile', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
+            r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['stuck'], r['disk']), (1, True))
+        self.assertEqual([f.name for f in drop.iterdir()], ['linked.md'])
+
+    def test_a_deeply_nested_or_bom_sidecar(self):
+        # finding 2: 4 KB of "[" raised RecursionError on Windows, past _sidecar; nit: PowerShell 5 writes a BOM
+        drop = binmod.ensure(self.root) / 'drop'
+        (drop / 'deep.md').write_bytes(b'# Deep\n'); (drop / 'deep.md.origin.json').write_text('[' * 4000, encoding='utf-8')
+        (drop / 'bom.md').write_bytes(b'# BOM\n'); (drop / 'bom.md.origin.json').write_bytes(b'\xef\xbb\xbf{"device": "pc", "note": "ps5"}')
+        self.settle(*drop.iterdir())
+        real = json.loads
+        def loads(raw, *a, **k):        # Linux allows deeper nesting than Windows: make it fail the way Windows does
+            if raw.startswith('['): raise RecursionError('maximum recursion depth exceeded')
+            return real(raw, *a, **k)
+        with mock.patch.object(binmod.json, 'loads', loads): r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['taken'], r['stuck']), (2, 0))
+        items = {i['name']: i for i in binmod.items(self.root)}
+        self.assertEqual(items['bom.md']['origin'], {'via': 'drop', 'device': 'pc', 'note': 'ps5'})
+        self.assertEqual(items['deep.md']['origin'], {'via': 'drop', 'device': '', 'note': ''})
+        self.assertEqual([f.name.split('-', 1)[1] for f in (drop / '.unreadable').iterdir()], ['deep.md.origin.json'])
+        self.assertEqual(binmod._sidecar(self.file('[' * 4000, 'real.origin.json'))[1], 'bad', 'without the mock too')
+
+    def test_too_many_open_files_is_not_the_drops_fault(self):
+        # finding 3: EMFILE carries the drop's name, and a good drop went to .unreadable for good
+        drop = binmod.ensure(self.root) / 'drop'
+        (drop / 'good.md').write_bytes(b'# Good\n'); self.settle(drop / 'good.md')
+        def sha(path): raise OSError(errno.EMFILE, 'Too many open files', str(path))
+        with mock.patch.object(binmod, '_sha256', sha): r = binmod.ingest_drops(self.root, {})
+        self.assertEqual((r['set_aside'], r['stuck'], r['disk']), (0, 1, False))
+        self.assertEqual([f.name for f in drop.iterdir()], ['good.md'])
+        self.assertEqual(binmod.ingest_drops(self.root, {})['taken'], 1)
+
+    def test_a_drop_and_its_sidecar_keep_one_prefix(self):
+        # nit: each name got its own suffix, so a pair could split across two earlier set-asides
+        drop = binmod.ensure(self.root) / 'drop'; aside = drop / '.duplicates'; now = 1796366005
+        aside.mkdir(); (aside / f'{now}-x.md').write_bytes(b'earlier')
+        (drop / 'x.md').write_bytes(b'later'); (drop / 'x.md.origin.json').write_text('{}', encoding='utf-8')
+        binmod._aside(drop / 'x.md', drop / 'x.md.origin.json', aside, now)
+        self.assertEqual(sorted(f.name for f in aside.iterdir()), [f'{now}-x.md', f'{now}.2-x.md', f'{now}.2-x.md.origin.json'])
+
+    def test_a_sidecar_that_vanishes_after_the_take_is_not_an_error(self):
+        drop = binmod.ensure(self.root) / 'drop'
+        (drop / 'v.md').write_bytes(b'# V\n'); (drop / 'v.md.origin.json').write_text('{"device": "pc"}', encoding='utf-8')
+        self.settle(*drop.iterdir())
+        real = os.replace
+        def replace(a, b):
+            if str(a).endswith('.origin.json'): raise FileNotFoundError(errno.ENOENT, 'gone', str(a))
+            return real(a, b)
+        with mock.patch.object(binmod.os, 'replace', replace): r = binmod.ingest_drops(self.root, {})
+        self.assertEqual(r['taken'], 1)
+
+    def test_a_proposal_from_an_argv_that_was_not_utf8(self):
+        item = self.receive(b'# Argv\n', 'argv.md')['item']
+        out = binmod.propose(self.root, item['id'], sort(kind='note', reason='from a Latin-1 shell \udce9t\u00e9', title='Caf\udce9'))
+        self.assertEqual((out['proposal']['reason'], out['proposal']['title']), ('from a Latin-1 shell \ufffdt\u00e9', 'Caf\ufffd'))
+        self.assertEqual([f.name for f in (self.root / 'items' / item['id']).iterdir() if f.name.endswith('.tmp')], [])
 
     def test_known_is_asked_only_for_a_settled_drop(self):
         calls = []

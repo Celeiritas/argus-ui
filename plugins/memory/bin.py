@@ -71,11 +71,15 @@ def locked(root):
             elif msvcrt: f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def _printable(value):
-    """Control characters removed; a lone surrogate (a name that was not UTF-8 on disk, or a \\ud800 in JSON) becomes
+def _whole(value):
+    """A lone surrogate (a name that was not UTF-8 on disk, a \\ud800 in JSON, an argv that was not UTF-8) becomes
     U+FFFD, so the text can always be written as UTF-8 (round-2 review, finding 6)."""
-    return ''.join('�' if 0xd800 <= ord(ch) <= 0xdfff else ch
-                   for ch in str(value or '') if ch >= ' ' and not 0x7f <= ord(ch) < 0xa0).strip()
+    return ''.join('�' if 0xd800 <= ord(ch) <= 0xdfff else ch for ch in value)
+
+
+def _printable(value):
+    """Control characters removed, lone surrogates made U+FFFD (_whole)."""
+    return _whole(ch for ch in str(value or '') if ch >= ' ' and not 0x7f <= ord(ch) < 0xa0).strip()
 
 
 def clean_name(name):
@@ -214,7 +218,7 @@ def _propose(root, item_id, p):
     d, item = _item(root, item_id)
     _not_published(item)
     if item.get('state') == 'approved': raise ValueError('Approved: reject or keep it first.')
-    p = p if isinstance(p, dict) else {}
+    p = {k: _whole(v) if isinstance(v, str) else v for k, v in p.items()} if isinstance(p, dict) else {}   # a CLI argv that was not UTF-8
     action = p.get('action')
     if action not in ACTIONS: raise ValueError('Choose add, reject or keep.')
     sorter = p.get('sorter')
@@ -556,13 +560,17 @@ def publish(root, db, originals_root, backups_root, plan):
     return dict(published=len(sources), searchable=searchable, held=len(sources) - searchable, backup=out['backup'])
 
 
-def _set_aside(f, folder, now):
-    """Into folder as <seconds>-<name>, or <seconds>.<n>-<name> when that is taken: never over an earlier one.
-    Only the bin writes there, under its lock."""
+def _free_prefix(folder, names, now):
+    """<seconds>-, or <seconds>.<n>- when any of names is taken under it, so a file and its sidecar keep one prefix."""
     folder.mkdir(mode=0o700, exist_ok=True)
-    target, n = folder / f'{int(now)}-{f.name}', 1
-    while os.path.lexists(target): n += 1; target = folder / f'{int(now)}.{n}-{f.name}'
-    os.replace(f, target)
+    prefix, n = f'{int(now)}-', 1
+    while any(os.path.lexists(folder / (prefix + name)) for name in names): n += 1; prefix = f'{int(now)}.{n}-'
+    return prefix
+
+
+def _set_aside(f, folder, now, prefix=None):
+    """Into folder as <prefix><name> (_free_prefix): never over an earlier one. Only the bin writes there, under its lock."""
+    os.replace(f, folder / ((prefix or _free_prefix(folder, [f.name], now)) + f.name))
 
 
 SIDE_MAX = 4096                      # a sidecar is {"device", "note"}: a few hundred bytes
@@ -581,17 +589,31 @@ def _sidecar(side):
         with os.fdopen(fd, 'rb') as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): return {}, 'bad'      # swapped since the lstat
             raw = f.read(SIDE_MAX + 1)
-        d = json.loads(raw.decode('utf-8')) if len(raw) <= SIDE_MAX else None
-    except (OSError, ValueError): return {}, 'bad'
+        d = json.loads(raw.decode('utf-8-sig')) if len(raw) <= SIDE_MAX else None    # -sig: PowerShell 5 writes a BOM
+    except (OSError, ValueError, RecursionError): return {}, 'bad'    # 4 KB of "[" nests deep enough on Windows (round 3, 2)
     return (d, 'ok') if isinstance(d, dict) else ({}, 'bad')
 
 
 def _aside(f, side, folder, now):
-    """A drop the bin could not take, with its sidecar, into drop/<folder>/; a failure here only leaves it in place."""
+    """A drop the bin could not take, with its sidecar, into drop/<folder>/ under one prefix; a failure here only
+    leaves it in place."""
+    try: prefix = _free_prefix(folder, [f.name, side.name], now)
+    except OSError: return
     for g in (f, side):
         try:
-            if os.path.lexists(g): _set_aside(g, folder, now)
+            if os.path.lexists(g): _set_aside(g, folder, now, prefix)
         except OSError: pass
+
+
+def _gone(path):
+    """Remove the bin's own temporary copy; a failure leaves it for the next pass's .taking-* clean-up."""
+    try: path.unlink(missing_ok=True)
+    except OSError: pass
+
+
+# an error opening or reading the drop itself that is the file's own (its permissions, a loop, a device without a
+# reader): set aside. Anything else (EMFILE, ENFILE, ...) is this server's state, and the drop waits (round 3, finding 3).
+FILE_FAULTS = {errno.EACCES, errno.EPERM} | {getattr(errno, n) for n in ('ELOOP', 'ENXIO') if hasattr(errno, n)}
 
 
 def ingest_drops(root, known, now=None):
@@ -600,10 +622,11 @@ def ingest_drops(root, known, now=None):
     drop/.unreadable and its file taken without it. Duplicates, files over 64 MB, links and files this server cannot
     read are set aside in drop/.duplicates, .too-large, .links and .unreadable, never deleted. A file with a second
     name elsewhere (a hard link) is copied, so its bytes cannot change behind the bin. Any other failure (the bin's
-    own folder, the catalog) leaves the file where it is, counted in "stuck", to be tried again on the next pass.
+    own folder, the catalog) leaves the file where it is, counted in "stuck", to be tried again on the next pass; a full
+    or failing disk also sets "disk" and ends the pass, so the bin still lists and decides (round 3, finding 1).
     known: a dict, or a function returning one, called only when a settled drop needs it."""
     root = ensure(root); drop = root / 'drop'; now = time.time() if now is None else now
-    out = dict(taken=0, duplicates=0, waiting=0, set_aside=0, stuck=0, full=False)
+    out = dict(taken=0, duplicates=0, waiting=0, set_aside=0, stuck=0, full=False, disk=False)
     cache = {}
     def lazy():
         if 'known' not in cache: cache['known'] = known() if callable(known) else known
@@ -631,21 +654,25 @@ def ingest_drops(root, known, now=None):
                     copy = drop / f'.taking-{secrets.token_hex(8)}'; shutil.copyfile(f, copy)
                 r = receive(root, f.name, copy or f, origin, lazy)
             except ValueError as e:
-                if copy: copy.unlink(missing_ok=True)
+                if copy: _gone(copy)
                 if str(e) == FULL: out['full'] = True; break
                 if str(e) == TOO_BIG: out['set_aside'] += 1; _aside(f, side, drop / '.too-large', now); continue
                 out['stuck'] += 1; continue              # not the file's fault: it stays, and the next pass tries again
             except OSError as e:
-                if copy: copy.unlink(missing_ok=True)
-                if e.errno in DISK_ERRORS: raise
+                if copy: _gone(copy)
+                if e.errno in DISK_ERRORS: out['stuck'] += 1; out['disk'] = True; break    # no drop can come in now; the rest wait
                 if not os.path.lexists(f): continue      # taken away while the bin looked
-                if e.filename2 is None and e.filename is not None and str(e.filename) == str(f):   # reading the drop failed: the file's fault
-                    out['set_aside'] += 1; _aside(f, side, drop / '.unreadable', now); continue
-                out['stuck'] += 1; continue              # writing into the bin failed: the drop is fine, it waits
+                if e.errno in FILE_FAULTS and e.filename2 is None and e.filename is not None and str(e.filename) == str(f):
+                    out['set_aside'] += 1; _aside(f, side, drop / '.unreadable', now); continue     # the drop itself cannot be read
+                out['stuck'] += 1; continue              # the bin or the server failed: the drop is fine, it waits
             if 'duplicate' in r:
-                if copy: copy.unlink(missing_ok=True)
+                if copy: _gone(copy)
                 out['duplicates'] += 1; _aside(f, side, drop / '.duplicates', now); continue
             out['taken'] += 1
-            if copy: f.unlink()                  # only this name: the bytes are the bin's own copy now, the other name keeps its own
-            if side_state == 'ok' and _sidecar(side)[1] == 'ok': os.replace(side, root / 'items' / r['item']['id'] / 'origin.json')
+            try:                                 # the item is in: a name left behind comes back as a duplicate, a sidecar stays put
+                if copy: f.unlink()              # only this name: the bytes are the bin's own copy now, the other name keeps its own
+            except OSError: pass
+            try:
+                if side_state == 'ok' and _sidecar(side)[1] == 'ok': os.replace(side, root / 'items' / r['item']['id'] / 'origin.json')
+            except OSError: pass
     return out
