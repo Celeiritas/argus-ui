@@ -100,6 +100,26 @@ run(async b => {
   check(await t.evaluate(() => undone) === 0, 'a faded Undo does nothing');
   await t.evaluate(() => toast('Saved.'));
   check(await t.locator('#toast').getAttribute('aria-live') === 'polite' && await t.locator('#toastAct').isHidden(), 'the next toast is announced again and has no Undo of its own');
+  // round 3: while a toast shows, focus is scrolled clear of it; Escape puts it away; a toast without a button that replaces one
+  // whose Undo has focus gives focus back (never to the page body); a new toast under a still mouse fades on time
+  const pad = await t.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom), innerHeight - document.getElementById('toast').getBoundingClientRect().top]);
+  check(pad[0] >= pad[1], `while a toast shows, keyboard focus is scrolled clear of it (scroll padding ${pad[0]} px, toast top ${Math.round(pad[1])} px above the bottom)`);
+  await t.keyboard.press('Escape');
+  check(!await t.locator('#toast').evaluate(e => e.classList.contains('show')), 'Escape puts the toast away');
+  check(parseFloat(await t.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)) < pad[0], 'and the scroll padding goes with it');
+  const back = await t.evaluate(() => {
+    const x = [...document.querySelectorAll('button')].find(b => b.offsetParent && !b.closest('#toast')); x.dataset.from = '1'; x.focus();
+    toast('Marked.', {label: 'Undo', fn: () => {}}); document.getElementById('toastAct').focus(); toast('Saved.');
+    return [document.activeElement.dataset.from === '1', document.activeElement.tagName];
+  });
+  check(back[0], `a toast without a button, replacing one whose Undo had focus, gives focus back where it came from (on ${back[1]})`);
+  await t.evaluate(() => toast('Under the mouse.', {label: 'Undo', fn: () => {}}));
+  const ub = await t.locator('#toast').boundingBox();
+  const [mx, my] = [ub.x + ub.width / 2, ub.y + ub.height - 6];                          // near its bottom middle: still inside the next, smaller toast
+  await t.mouse.move(mx - 4, my); await t.mouse.move(mx, my);                             // a moving mouse holds this one
+  await t.evaluate(() => toast('Next, under a still mouse.')); await t.waitForTimeout(4700);
+  check(!await t.locator('#toast').evaluate(e => e.classList.contains('show')), 'a new toast under a mouse that does not move fades on time');
+  await t.mouse.move(0, 0);
   check(t.errors.length === 0, 'no page errors ' + t.errors.join(' | '));
 
   // ---- reduced motion: no particles, no ring; the hold still works by its words

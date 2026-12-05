@@ -90,26 +90,35 @@ function alarmChime() {        // two soft beeps, made in the browser (no sound 
 /* ---------- toast (with an optional action, e.g. Undo) ----------
    It stays while a mouse rests on it or focus is in it (WCAG 2.2.1), and when it fades its action goes with it: no
    longer working at once, hidden after the fade, so Tab and a screen reader never reach an invisible Undo (4.73.0 review).
-   quiet: shown but not announced, for a message the page already says in its own status line (one live message per event). */
+   quiet: shown but not announced, for a message the page already says in its own status line (one live message per event).
+   While it shows, --toastpad (its top to the viewport's bottom) keeps keyboard focus from landing under it (SC 2.4.11), and
+   Escape puts it away (round-3 review). */
 let toastHover = false, toastFrom = null;
 function toast(text, action, {quiet = false} = {}) {
-  const e = $('#toast'), b = $('#toastAct');
-  e.setAttribute('aria-live', quiet ? 'off' : 'polite');
+  const e = $('#toast'), b = $('#toastAct'), had = e.contains(document.activeElement);
+  if (had && !action) toast.giveBack();                   // its Undo is going: focus goes back, never to the page body
+  e.setAttribute('aria-live', quiet && !had ? 'off' : 'polite');   // focus sits on its button: say the new text, so Undo is never pressed unheard
   $('#toastText').textContent = text;
   b.onclick = null; b.hidden = !action;
   if (action) { b.textContent = action.label; b.onclick = () => { toast.hide(); action.fn(); }; }
+  toastHover = false;                                     // only a mouse that moves over this toast holds it (pointermove below)
   e.classList.add('show'); toast.later(action ? 8000 : 4000);
+  document.documentElement.style.setProperty('--toastpad', `${Math.max(0, Math.ceil(innerHeight - e.getBoundingClientRect().top)) + 8}px`);
 }
 toast.later = ms => { clearTimeout(toast.t); toast.t = setTimeout(() => toastHover || $('#toast').contains(document.activeElement) ? toast.later(2000) : toast.hide(), ms); };
+toast.giveBack = () => { if ($('#toast').contains(document.activeElement)) (toastFrom?.isConnected && !toastFrom.closest('[hidden]') ? toastFrom : document.body).focus?.(); };
 toast.hide = () => {
   const e = $('#toast'), b = $('#toastAct');
   clearTimeout(toast.t); clearTimeout(toast.gone);
-  if (e.contains(document.activeElement)) (toastFrom?.isConnected && !toastFrom.closest('[hidden]') ? toastFrom : document.body).focus?.();
-  e.classList.remove('show'); b.onclick = null;
+  toast.giveBack();
+  e.classList.remove('show'); b.onclick = null; toastHover = false;
+  document.documentElement.style.removeProperty('--toastpad');
   toast.gone = setTimeout(() => { if (!e.classList.contains('show')) b.hidden = true; }, 400);   // after the fade (--t3)
 };
-$('#toast').addEventListener('pointerenter', ev => { toastHover = ev.pointerType === 'mouse'; });   // touch has no hover to rest on
+// a mouse that moves over it (touch has no hover to rest on); not pointerenter, which fires when a toast appears under a still pointer
+$('#toast').addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse') toastHover = true; });
 $('#toast').addEventListener('pointerleave', () => { toastHover = false; });
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#toast').classList.contains('show') && !$('dialog[open]')) toast.hide(); });
 $('#toast').addEventListener('focusin', ev => { if (!$('#toast').contains(ev.relatedTarget)) toastFrom = ev.relatedTarget; });   // where focus goes back to
 // plain-language results; failures say what happened and what to do next, never blame the person
 const SAY = {
@@ -670,7 +679,8 @@ const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   //
 async function refresh() { if (busy || holding()) return; try { const r = await fetch(url('api/state'), {cache: 'no-store'}); S = await r.json(); if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { d.open = true; loadLog(d); } }); } catch (e) {} }
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo
 // right after marking, and the keyboard goes to it (the row it was on has left Today); after Undo, back to the button.
-async function markKnown(job, on, name = job) {
+// keys: it was pressed from the keyboard (only then does focus go into the toast, so a mouse user's toast still fades: round 3).
+async function markKnown(job, on, name = job, keys = false) {
   let j = null;
   try { const r = await fetch(url('api/known'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job, on})}); j = await r.json(); }
   catch (e) { toast("Couldn't reach the server to change that. Check that it's on, then try again."); return false; }
@@ -678,15 +688,16 @@ async function markKnown(job, on, name = job) {
   await refresh();
   // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey
   if (on) $(`.card[data-job="${CSS.escape(job)}"]`)?.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
-  if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', fn: () => markKnown(job, false, name)}); $('#toastAct')?.focus(); }
+  if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', fn: () => markKnown(job, false, name)}); if (keys) $('#toastAct')?.focus(); }
   else { toast(`${name} counts again.`); $(`button[data-known="${CSS.escape(job)}"]`)?.focus(); }
   return true;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-known]'); if (!b || armed) return;     // a power in hand: the click casts it (below)
+  const keys = b.matches(':focus-visible');           // read before disabling it, which takes its focus away
   b.disabled = true;
   const j = (S?.jobs || []).find(x => x.job === b.dataset.known);
-  markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known).finally(() => { b.disabled = false; });
+  markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known, keys).finally(() => { b.disabled = false; });
 });
 async function post(what, job) { const r = await fetch(url('api/' + what), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job})}); return r.json(); }
 async function loadLog(d) { try { const r = await fetch(url('api/log/' + encodeURIComponent(d.dataset.log))); const j = await r.json(); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
