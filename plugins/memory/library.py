@@ -99,9 +99,25 @@ def source_url(value):
     return value
 
 
-def prepare(manifest, text_root):
+def source_id(collection, key):
+    """A source's identity: the same collection and key are the same source in every revision."""
+    return hashlib.sha256(json.dumps([collection, key], ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def damaged(text):
+    """True when extracted text holds a replacement character, a control character other than
+    newline, carriage return, tab or form feed, or a Unicode noncharacter: it is not published as ready."""
+    return any(c == '�' or (ord(c) < 32 and c not in '\n\r\t\f') or ord(c) % 65536 in (65534, 65535) or 0xFDD0 <= ord(c) <= 0xFDEF for c in text)
+
+
+def prepare(manifest, text_root, additive=False):
+    """Validate a manifest into prepared records. additive=True takes only an add-only manifest
+    (complete false, mode "add"): it adds and updates sources and never retires one (4.73.0)."""
     if not isinstance(manifest, dict): raise ValueError('Manifest must be an object')
-    if manifest.get('schema') != 'mnemosyne-manifest/1' or manifest.get('complete') is not True:
+    if additive:
+        if manifest.get('schema') != 'mnemosyne-manifest/1' or manifest.get('complete') is not False or manifest.get('mode') != 'add':
+            raise ValueError('Only an add-only manifest may be added')
+    elif manifest.get('schema') != 'mnemosyne-manifest/1' or manifest.get('complete') is not True:
         raise ValueError('Only a completed mnemosyne-manifest/1 may be published')
     scope = manifest.get('collections')
     if not isinstance(scope, list) or not scope:
@@ -116,7 +132,7 @@ def prepare(manifest, text_root):
         collection = word(item.get('collection'), 'collection', 100)
         if collection not in scope: raise ValueError('Source is outside the declared collection scope')
         key = word(item.get('key'), 'source key', 200)
-        sid = hashlib.sha256(json.dumps([collection, key], ensure_ascii=False).encode('utf-8')).hexdigest()
+        sid = source_id(collection, key)
         if sid in seen: raise ValueError('Duplicate source identity')
         seen.add(sid)
         kind, health = item.get('kind'), item.get('health')
@@ -159,7 +175,7 @@ def prepare(manifest, text_root):
             byte_count += f.stat().st_size
             if byte_count > MAX_BYTES: raise ValueError('Extracted text exceeds the per-source limit')
             raw = f.read_bytes(); text = raw.decode('utf-8-sig', errors='strict')
-            if any(c == '\ufffd' or (ord(c) < 32 and c not in '\n\r\t\f') or ord(c) % 65536 in (65534, 65535) or 0xFDD0 <= ord(c) <= 0xFDEF for c in text):
+            if damaged(text):
                 raise ValueError('Damaged extraction: repair text or publish catalog metadata with suspect health')
             hashes.append(hashlib.sha256(raw).hexdigest()); has_text = has_text or bool(text.strip())
             sections = text.split('\f') if scheme == 'pdf' else [text]
@@ -192,9 +208,10 @@ def prepare(manifest, text_root):
     return scope, prepared
 
 
-def _write_records(c, scope, records):
+def _write_records(c, scope, records, retire=True):
     now = datetime.now(timezone.utc).isoformat()
-    for collection in scope: c.execute('UPDATE sources SET active=0 WHERE collection=?', (collection,))
+    if retire:
+        for collection in scope: c.execute('UPDATE sources SET active=0 WHERE collection=?', (collection,))
     for sid, rev, content_hash, meta, pages, blocks in records:
         values = (sid, meta['collection'], meta['key'], meta['title'], meta['kind'], meta['authorship'], rev,
                   meta['health'], meta['diagnostic'], 1, now)
@@ -242,32 +259,35 @@ def initialize(path, manifest, text_root, originals=None):
     finally: c.close()
 
 
-def _publication_plan(c, scope, records):
+def _publication_plan(c, scope, records, retire=True):
     if c.execute('PRAGMA user_version').fetchone()[0] != SCHEMA:
         raise ValueError('Reviewed updates require the current library schema')
     rows = [dict(r) for r in c.execute('SELECT * FROM sources ORDER BY id')]
     current = {r['id']: r for r in rows}
     incoming = {r[0] for r in records}
     counts = dict.fromkeys(('added', 'changed', 'restored', 'retired', 'unchanged'), 0)
-    changes = []; held = 0
+    changes = []; items = []; held = 0
     for sid, revision, _, meta, _, _ in records:
         old = current.get(sid)
         action = ('added' if old is None else 'restored' if not old['active'] else
                   'unchanged' if old['revision'] == revision else 'changed')
         counts[action] += 1
+        items.append(dict(id=sid, collection=meta['collection'], key=meta['key'], health=meta['health'], action=action,
+                          previous_title=old['title'] if old else None, previous_health=old['health'] if old else None))
         if old and old['active'] and old['health'] == 'ready' and meta['health'] != 'ready': held += 1
         if action != 'unchanged':
             changes.append(dict(action=action, id=sid, collection=meta['collection'], key=meta['key'],
                                 title=meta['title'], previous_health=old['health'] if old else None, health=meta['health']))
-    for old in rows:
+    for old in rows if retire else ():
         if old['active'] and old['collection'] in scope and old['id'] not in incoming:
             counts['retired'] += 1
             changes.append(dict(action='retired', id=old['id'], collection=old['collection'],
                                 key=old['source_key'], title=old['title'], previous_health=old['health']))
     state = dict(schema=SCHEMA, sources=rows, scope=sorted(scope), revisions=sorted((r[0], r[1]) for r in records))
+    if not retire: state['mode'] = 'add'      # an add-only plan is never accepted as a complete one, or the reverse
     token = hashlib.sha256(json.dumps(state, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return dict(valid=True, published=False, plan=token, sources=len(records), collections=scope,
-                counts=counts, changes=changes, ready_to_held=held,
+                counts=counts, changes=changes, items=items, ready_to_held=held,
                 outside_scope_active=sum(bool(r['active']) and r['collection'] not in scope for r in rows))
 
 
@@ -303,6 +323,10 @@ def publish_reviewed(path, manifest, text_root, expected_plan, backup_dir, origi
     if not re.fullmatch('[0-9a-f]{64}', expected_plan or ''):
         raise ValueError('Provide the plan token from a fresh publication review')
     scope, records = prepare(manifest, text_root)
+    return _publish_guarded(path, scope, records, expected_plan, backup_dir, originals, retire=True)
+
+
+def _publish_guarded(path, scope, records, expected_plan, backup_dir, originals, retire):
     path = Path(path).resolve()
     # mode=rw refuses a missing database, even if it vanished after review.
     c = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, timeout=5)
@@ -310,7 +334,7 @@ def publish_reviewed(path, manifest, text_root, expected_plan, backup_dir, origi
     c.execute('PRAGMA foreign_keys=ON')
     try:
         c.execute('BEGIN IMMEDIATE')
-        report = _publication_plan(c, scope, records)
+        report = _publication_plan(c, scope, records, retire)
         if report['plan'] != expected_plan:
             raise ValueError('Catalog or proposed source content changed; review again')
         _verify_originals(records, originals)
@@ -326,12 +350,86 @@ def publish_reviewed(path, manifest, text_root, expected_plan, backup_dir, origi
                 raise ValueError('Backup integrity check failed; nothing published')
         with (backup_dir / 'review.json').open('x', encoding='utf-8') as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
-        result = _write_records(c, scope, records)
+        result = _write_records(c, scope, records, retire)
         c.commit()
         return dict(result, published=True, plan=expected_plan, backup=str(backup_path), counts=report['counts'])
     except BaseException:
         c.rollback()
         raise
+    finally: c.close()
+
+
+def _empty_plan(scope, records):
+    """The add-only plan for a catalog that does not exist yet: reviewed against an empty one in memory."""
+    with closing(sqlite3.connect(':memory:')) as c:
+        c.row_factory = sqlite3.Row; schema(c)
+        return _publication_plan(c, scope, records, retire=False)
+
+
+def review_additions(path, manifest, text_root, originals=None):
+    """Review an add-only manifest: what would be added or changed. Never retires; never creates a catalog."""
+    scope, records = prepare(manifest, text_root, additive=True)
+    _verify_originals(records, originals)
+    c = connect(path)
+    if c is None: return _empty_plan(scope, records)
+    try:
+        c.execute('BEGIN')
+        return _publication_plan(c, scope, records, retire=False)
+    finally: c.close()
+
+
+def publish_additions(path, manifest, text_root, expected_plan, backup_dir, originals=None):
+    """Publish a reviewed add-only manifest: lock, compare, back up, then add and update; never retire.
+    With no catalog yet, create it (exclusively) instead: there is nothing to back up, so backup is None."""
+    if not re.fullmatch('[0-9a-f]{64}', expected_plan or ''):
+        raise ValueError('Provide the plan token from a fresh publication review')
+    scope, records = prepare(manifest, text_root, additive=True)
+    path = Path(path)
+    if path.exists(): return _publish_guarded(path, scope, records, expected_plan, backup_dir, originals, retire=False)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb'): pass
+    c = connect(path, create=True)
+    try:
+        schema(c)
+        c.execute('BEGIN IMMEDIATE')
+        report = _publication_plan(c, scope, records, retire=False)
+        if report['plan'] != expected_plan:
+            raise ValueError('Catalog or proposed source content changed; review again')
+        _verify_originals(records, originals)
+        result = _write_records(c, scope, records, retire=False)
+        c.commit()
+        return dict(result, published=True, plan=expected_plan, backup=None, counts=report['counts'])
+    except BaseException:
+        c.rollback(); c.close(); c = None
+        path.unlink(missing_ok=True)      # only the empty catalog this call created a moment ago
+        raise
+    finally:
+        if c is not None: c.close()
+
+
+def known(path):
+    """{sha256: {id, title}} for the current revision of every active source, by its original's bytes
+    and by its text's hash, so a file already in the library is recognised when it arrives again."""
+    c = connect(path)
+    if c is None: return {}
+    try:
+        out = {}
+        for r in c.execute('SELECT s.id,s.title,v.content_hash,v.metadata FROM sources s JOIN revisions v ON v.id=s.revision WHERE s.active=1'):
+            d = dict(id=r['id'], title=r['title'])
+            original = json.loads(r['metadata']).get('original_sha256')
+            if original: out[original] = d
+            if r['content_hash']: out.setdefault(r['content_hash'], d)
+        return out
+    finally: c.close()
+
+
+def collections(path):
+    """Every collection with active sources: [{collection, sources, searchable}], by name."""
+    c = connect(path)
+    if c is None: return []
+    try:
+        return [dict(collection=r[0], sources=r[1], searchable=r[2]) for r in c.execute(
+            "SELECT collection,count(*),sum(health='ready') FROM sources WHERE active=1 GROUP BY collection ORDER BY collection")]
     finally: c.close()
 
 
@@ -357,7 +455,8 @@ def filters(kind='', collection='', health=''):
     return ' AND '.join(where), args
 
 
-def search(path, query, kind='paper', collection=''):
+def search(path, query, kind='', collection=''):
+    """Keyword search over searchable sources of every kind; kind narrows it ("All means all", Dax 2026-12-03, 4.73.0)."""
     query = word(query, 'search text', 300)
     tokens = re.findall(r'\w+', query, flags=re.UNICODE)[:30]
     if not tokens: return dict(passages=[], query=query)
@@ -457,7 +556,7 @@ def api(path, query, ctx):
             offset = int(q('offset', '0'))
             if not 0 <= offset <= 100000: raise ValueError('Invalid page')
             return 200, catalog(db, q('kind'), q('collection'), q('health'), offset)
-        if path == 'library/search': return 200, search(db, q('q'), q('kind', 'paper'), q('collection'))
+        if path == 'library/search': return 200, search(db, q('q'), q('kind'), q('collection'))
         if path == 'library/source':
             d = source(db, q('id'), q('revision'))
             if not d: return 404, {'msg': 'Source not found'}

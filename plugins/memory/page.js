@@ -133,7 +133,7 @@
   const EINK_SAY = {on: 'On: black and white, page by page, no motion.', off: 'Off: the usual colours and scrolling.'};
   const einkSay = m => EINK_SAY[m] || (einkScreen() ? 'Automatic: e-ink screen found.' : 'Automatic: not an e-ink screen.');
 
-  function libraryUI(el, api) {
+  function libraryUI(el, api, bin) {
     const $ = s => el.querySelector(s), e = api.esc;
     const removed = new MutationObserver(() => { if (!el.isConnected) { document.documentElement.classList.remove('eink'); removed.disconnect(); } });
     removed.observe(document.getElementById('main'), {childList: true, subtree: true});
@@ -397,6 +397,7 @@
     // Library home: this browser's recent list merged with the server's by document, the newer row winning, newest first.
     async function home() {
       const seq = ++request;
+      bin.count();                                  // "Bin: 2 to decide, 1 approved" beside Open the bin (4.73.0)
       $('#lib-heading').textContent = 'Recently checked out';
       $('#lib-more').hidden = true; $('#lib-totals').textContent = '';
       status('Loading your recently checked out documents…');
@@ -469,6 +470,257 @@
     home();
   }
 
+  // Mnemosyne's bin (4.73.0, docs/mnemosyne-bin.md): new files wait here until a sorter (Claude, Codex, Antigravity or a
+  // person, with bin_cli.py) proposes where each belongs. The owner approves here, then reviews and holds to publish: add-only,
+  // after a backup of the catalog. Uploads go one file after another, in 512 KiB chunks inside JSON (POST stays JSON-only).
+  // Every decision names the proposal on the owner's screen (seen), so a re-sort in the meantime is never approved unseen,
+  // and each can be undone from its confirmation. Returns count(), for Library home's "Bin: 2 to decide, 1 approved" line.
+  const BIN_CHUNK = 524288, deviceKey = 'mnemosyne-bin-device';
+  const DONE_SAY = {approve: n => `Approved ${n}.`, reject: n => `Rejected ${n}.`, keep: n => `Kept ${n} for you.`};
+  const VERB = {approve: 'Approve', keep: 'Move to Kept', reject: 'Reject'};   // one label for one verdict, named after its group (round 3)
+  const WAS = {approve: 'approved', keep: 'kept', reject: 'rejected'};
+  const KIND_SAY = {paper: 'a paper', book: 'a book', summary: 'a summary', note: 'a note', guide: 'a guide', learning: 'one of our learnings', unknown: 'an unclassified source'};
+  const STATE_SAY = {approved: 'Approved: Publish approved puts it in the library.', rejected: 'Rejected. Its file stays in the bin.'};
+  // what the owner can do in each state, in this order; Reject sits apart, on the right, away from Approve
+  const ACTS = {proposed: ['approve', 'keep', 'reject'], kept: ['approve', 'reject'], new: ['keep', 'reject'], approved: ['keep', 'reject'], rejected: ['keep']};
+  const SORTERS = 'Claude, Codex or Antigravity';
+  const GROUPS = [['proposed', 'To decide', ''], ['approved', 'Approved, ready to publish', ''],
+    ['new', 'Waiting for a sorter', `Ask ${SORTERS} to sort the bin; each file gets a suggested place.`],
+    ['kept', 'Kept for you', `These wait for you. Approve where a place is suggested, ask ${SORTERS} to sort them again, or reject them.`]];
+  // the server's reasons for holding an item (bin.py), in plain words; any other reason is shown as it comes
+  const HELD_SAY = {
+    'Very little extracted text; inspect for scan or incomplete extraction': 'very little text came out of it; it may be a scan',
+    'Damaged characters in extraction': 'some of its text came out damaged',
+    'Extracted page separators disagree with physical PDF pages': 'its pages did not come out cleanly',
+    'No PDF text extractor on this server.': 'this server cannot read PDF text yet',
+    'PDF text extraction failed.': 'its text could not be read',
+    'Word files need the optional DOCX importer on this server.': 'this server cannot read Word files yet',
+    'The file could not be read; it may be damaged.': 'the file could not be read; it may be damaged'};
+  const unstop = s => String(s || '').trim().replace(/[\s.!?;:,]+$/, '');      // "…damaged." + "." never makes ".."
+  const lower = s => /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;   // a server sentence inside ours: "…: that file is empty"
+  const cap = s => String(s || '').replace(/^[a-z]/, c => c.toUpperCase());
+  const heldSay = (diagnostic, health) => HELD_SAY[diagnostic] || unstop(diagnostic || health);
+  const bytes = n => { n = Number(n) || 0; return n < 1024 ? `${n} bytes` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`; };
+  const when = iso => { const d = new Date(iso); return isNaN(d) ? String(iso || '') : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}); };
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+  const asBase64 = blob => new Promise((done, fail) => {
+    const r = new FileReader(); r.onload = () => done(String(r.result).split(',', 2)[1] || ''); r.onerror = () => fail(r.error); r.readAsDataURL(blob);
+  });
+
+  function binUI(el, api) {
+    const $ = s => el.querySelector(s), e = api.esc;
+    // the bin's one status line; an Undo beside it lasts as long as the sentence it undoes (4.73.0 review: no 8 s race to the toast)
+    const say = (msg, undo) => { $('#bin-status').textContent = msg; const u = $('#bin-undo'); u.hidden = !undo; u.onclick = undo || null; };
+    let plan = null, queue = [], sending = false, failed = [];
+    function homeLine(d) {
+      const c = d.counts || {}, decide = Number(c.proposed) || 0, approved = Number(c.approved) || 0;
+      const parts = [decide && `${decide} to decide`, approved && `${approved} approved`].filter(Boolean);
+      $('#lib-bin-say').textContent = parts.length ? `Bin: ${parts.join(', ')}` : '';
+    }
+
+    function proposal(p) {
+      if (!p) return '<p>Not sorted yet.</p>';
+      const what = p.action === 'add' ? `add to ${e(p.collection)} as ${e(KIND_SAY[p.kind] || p.kind)}: “${e(p.title)}”`
+        : p.action === 'reject' ? `reject${p.duplicate_of ? ' (it repeats a source already in the library)' : ''}`
+        : 'keep it in the bin; it could not tell what this is';
+      return `<p>Sorter suggests: ${what}</p><p class="lib-meta">Sorted by ${e(cap(p.sorter))}: ${e(p.reason)}</p>`;
+    }
+    function card(i) {
+      const p = i.proposal, o = i.origin || {}, hid = 'bin-n-' + i.id, pub = i.published;
+      const from = o.device || (o.via === 'drop' ? 'the drop folder' : 'an upload');
+      const state = i.state === 'published' ? `<p class="bin-state">Published.${pub && pub.health !== 'ready' ? ` Not searchable yet: ${e(heldSay(pub.diagnostic, pub.health))}.` : ''}</p>`
+        : STATE_SAY[i.state] ? `<p class="bin-state">${STATE_SAY[i.state]}</p>` : '';
+      const acts = (ACTS[i.state] || []).filter(v => v !== 'approve' || p?.action === 'add');
+      const buttons = acts.map(v => `<button type="button" data-verdict="${v}" aria-describedby="${e(hid)}"${v === 'reject' ? ' class="bin-reject"' : ''}>${VERB[v]}</button>`).join('');
+      return `<article class="lib-result bin-item" data-id="${e(i.id)}" data-name="${e(i.name)}" data-seen="${e(p?.ref || '')}">
+        <h5 id="${e(hid)}" tabindex="-1">${e(i.name)}</h5>
+        <p class="lib-meta">${e(i.format === 'other' ? 'Other file' : String(i.format).toUpperCase())} · ${e(bytes(i.size))} · From ${e(from)} · ${e(when(i.received_at))}</p>
+        ${o.note ? `<p class="lib-meta">${e(o.note)}</p>` : ''}${proposal(p)}${state}
+        ${buttons ? `<div class="bin-acts">${buttons}</div>` : ''}</article>`;
+    }
+    function render(d) {
+      const items = Array.isArray(d.items) ? d.items : [], c = d.counts || {}, u = d.usage || {}, drops = d.drops || {};
+      const of = (...states) => items.filter(i => states.includes(i.state));
+      const done = of('rejected', 'published'), wasOpen = $('#bin-items .bin-done')?.open;
+      const html = GROUPS.map(([state, title, help]) => {
+        const list = of(state);
+        return list.length ? `<div class="bin-group" data-group="${state}"><h4>${title} (${Number(c[state]) || list.length})</h4>${help ? `<p class="lib-meta">${help}</p>` : ''}${list.map(card).join('')}</div>` : '';
+      }).join('') + (done.length ? `<details class="bin-done" data-group="done"${wasOpen ? ' open' : ''}><summary><h4>Rejected and published (${(Number(c.rejected) || 0) + (Number(c.published) || 0) || done.length})</h4></summary>${done.map(card).join('')}</details>` : '');
+      $('#bin-items').innerHTML = html || '<p class="lib-meta">The bin is empty. Upload files here; agents and other devices can drop them in too.</p>';
+      const n = Number(c.approved) || 0, review = $('#bin-review');
+      review.textContent = `Publish approved (${n})`; review.hidden = !n;
+      $('#bin-counts').textContent = [u.items ? `${u.items} in the bin, ${bytes(u.bytes)} of 10 GB.` : '',
+        drops.waiting ? `${many(drops.waiting, 'dropped file arrives', 'dropped files arrive')} within a minute.` : '',
+        drops.set_aside ? `${many(drops.set_aside, 'dropped file was', 'dropped files were')} set aside in the drop folder: a link, unreadable or too large.` : '',
+        drops.disk ? 'The server\'s disk is full or failing, so dropped files wait in the drop folder.'
+          : drops.stuck ? `${many(drops.stuck, 'dropped file', 'dropped files')} could not be taken in this time; ${drops.stuck === 1 ? 'it waits' : 'they wait'} in the drop folder for the next try.` : '',
+        drops.full && !u.full ? 'A dropped file waits in the drop folder: it would take the bin past 10 GB.' : '',
+        d.hidden ? `${many(d.hidden, 'older item is', 'older items are')} not shown.` : '',
+        u.full ? 'The bin is full: approve, reject or keep what is in it first.' : ''].filter(Boolean).join(' ');
+      homeLine(d);
+    }
+    // a review is only good for the bin it saw: anything that changes the bin puts the hold away
+    function forget() { plan = null; $('#bin-hold').hidden = true; $('#bin-ready').textContent = ''; $('#bin-plan').replaceChildren(); }
+    async function load() {
+      const r = await api.get('library/bin');
+      if (!el.isConnected) return false;
+      if (!r.ok) { say(r.data?.msg || 'The bin did not answer. Choose Open the bin to try again.'); return false; }
+      render(r.data); return true;
+    }
+    async function count() {
+      const r = await api.get('library/bin');
+      if (!el.isConnected) return;
+      if (r.status === 403) { $('#lib-bin').hidden = true; $('#lib-bin-say').textContent = ''; return; }   // the owner's alone
+      if (r.ok && r.data) homeLine(r.data);
+    }
+    // focus after a decision: the next card of its group, so triage goes on down the list (4.73.0 review), else the item's
+    // own name if it is still on screen, else the heading. After an undo or a re-sort: the item itself first.
+    const onScreen = node => !!node && !node.closest('details:not([open])') && !node.closest('[hidden]');
+    function focusFirst(...ids) {
+      for (const id of ids) { const n = id && el.querySelector(`#bin-n-${CSS.escape(id)}`); if (onScreen(n)) return n.focus(); }
+      $('#bin-heading').focus();
+    }
+
+    // one file: chunks in order, a bar for the eyes; the server's sentence when it is in ("Added …", "Already in the bin.").
+    // A refusal is final (too big, empty, the bin full) or worth sending again (cut off, no answer, the bin unavailable).
+    function progress(file, sent) {
+      $('#bin-progress').hidden = !file;
+      if (!file) return;
+      const pct = file.size ? Math.floor(sent * 100 / file.size) : 0;
+      $('#bin-bar').value = pct; $('#bin-bar-say').textContent = `${file.name}: ${pct}%`;
+    }
+    async function send(file) {
+      const device = $('#bin-from').value.trim().slice(0, 60);
+      let upload = '', index = 0, sent = 0;
+      for (;;) {
+        progress(file, sent);
+        let data;
+        try { data = await asBase64(file.slice(sent, sent + BIN_CHUNK)); } catch (_) { return {ok: false, again: false, why: 'this device could not read it'}; }
+        const r = await api.post('library/bin/upload', {upload, name: file.name, size: file.size, index, data, device});
+        if (!r.ok) {
+          if (r.status === 400 && !r.data?.again) return {ok: false, again: false, why: lower(unstop(r.data?.msg)) || 'the server refused it'};
+          return {ok: false, again: true, why: r.status === 0 ? 'the server did not answer' : r.status === 400 ? 'the upload was cut off' : lower(unstop(r.data?.msg)) || 'the server could not take it'};
+        }
+        if (r.data.done) return {ok: true, msg: r.data.msg};
+        upload = r.data.upload; sent = r.data.received; index++;
+      }
+    }
+    function showFailures(stopped) {      // stays until it is resolved: a decision or a publication never clears it
+      const box = $('#bin-fail');
+      box.innerHTML = failed.map(f => `<p>${e(f.text)}</p>`).join(''); box.classList.toggle('mem-warn', failed.length > 0);
+      $('#bin-again').hidden = !stopped;
+    }
+    // while files go, Upload files says Uploading… and takes no new picks (aria-disabled: it keeps focus); focus that was on
+    // Send again waits there, and comes back to Send again if the queue stops again (4.73.0 review)
+    const up = $('#bin-upload');
+    function busy(on) {
+      sending = on; up.textContent = on ? 'Uploading…' : 'Upload files';
+      if (on) up.setAttribute('aria-disabled', 'true'); else up.removeAttribute('aria-disabled');
+    }
+    async function sendAll(again) {
+      if (sending || !queue.length) return;
+      const fromAgain = document.activeElement === $('#bin-again');
+      busy(true); forget();
+      if (fromAgain) up.focus();
+      failed = again ? failed.filter(f => !f.again) : []; showFailures(false);
+      const total = queue.length, said = [];
+      let stopped = false;
+      try {
+        while (queue.length) {
+          const file = queue[0];
+          say(total > 1 ? `Uploading ${file.name} (${total - queue.length + 1} of ${total})…` : `Uploading ${file.name}…`);
+          const r = await send(file);
+          if (r.ok) { said.push(total > 1 && !r.msg.includes(file.name) ? `${file.name}: ${r.msg}` : r.msg); queue.shift(); continue; }
+          if (r.again) { failed.push({again: true, text: `${file.name} was not uploaded: ${r.why}. Choose Send again to retry it from the start.`}); stopped = true; break; }
+          failed.push({again: false, text: `${file.name} was not uploaded: ${r.why}.`}); queue.shift();
+        }
+        const waiting = stopped ? queue.length - 1 : 0;
+        say([...said, waiting ? `${many(waiting, 'more file waits', 'more files wait')} for Send again.` : ''].filter(Boolean).join(' '));
+      } finally {
+        busy(false); progress(null); showFailures(stopped); await load();
+        const at = document.activeElement;
+        if (at === up || !at || at === document.body) (stopped ? $('#bin-again') : up).focus();
+      }
+    }
+    const pick = $('#bin-files');
+    up.addEventListener('click', () => { if (!sending) pick.click(); });
+    pick.addEventListener('change', () => { if (sending || !pick.files.length) return; queue = [...pick.files]; pick.value = ''; sendAll(false); });
+    $('#bin-again').addEventListener('click', () => sendAll(true));
+    try { $('#bin-from').value = localStorage.getItem(deviceKey) || ''; } catch (_) { /* nothing stored here */ }
+    $('#bin-from').addEventListener('change', () => { try { localStorage.setItem(deviceKey, $('#bin-from').value.trim().slice(0, 60)); } catch (_) { /* kept for this visit */ } });
+
+    // busy, not disabled: a disabled button drops keyboard focus to the page body while the answer comes (round 3)
+    const pending = (b, on) => on ? b.setAttribute('aria-disabled', 'true') : b.removeAttribute('aria-disabled');
+    const isPending = b => b.getAttribute('aria-disabled') === 'true';
+    async function undo(id, name, verdict) {      // from the bin's Undo or the toast's: one at a time
+      const u = $('#bin-undo');
+      if (isPending(u)) return;
+      api.toast.hide?.(); pending(u, true);
+      const art = el.querySelector(`.bin-item[data-id="${CSS.escape(id)}"]`);
+      const r = await api.post('library/bin/decide', {id, verdict: 'undo', seen: art ? art.dataset.seen : ''});
+      pending(u, false);
+      if (!r.ok && r.status !== 400) {    // no answer: the decision stands, and its Undo stays to try again (round 3)
+        say(`The server did not answer; ${name} is still ${WAS[verdict]}. Choose Undo to try again.`, () => undo(id, name, verdict));
+        u.focus(); return;
+      }
+      say(r.ok ? `Put ${name} back as it was.` : r.data?.msg || 'The server did not answer; nothing changed.');
+      await load(); focusFirst(id);
+    }
+    $('#bin-items').addEventListener('click', async event => {
+      const btn = event.target.closest('button[data-verdict]');
+      if (!btn || isPending(btn)) return;
+      const art = btn.closest('.bin-item'), {id, name, seen} = art.dataset, verdict = btn.dataset.verdict;
+      const cards = [...art.closest('[data-group]').querySelectorAll('.bin-item')], at = cards.indexOf(art);
+      const next = (cards[at + 1] || cards[at - 1])?.dataset.id;
+      pending(btn, true); forget();
+      const r = await api.post('library/bin/decide', {id, verdict, seen});
+      if (!r.ok) {
+        say(r.data?.msg || 'The server did not answer; nothing changed.');
+        if (r.status === 400) { await load(); focusFirst(id, next); } else pending(btn, false);     // a re-sort: show what it says now
+        return;
+      }
+      const text = DONE_SAY[verdict](name), back = () => undo(id, name, verdict);
+      say(text, back); api.toast(text, {label: 'Undo', fn: back}, {quiet: true});    // the status line speaks; the toast is for the eyes
+      await load();
+      focusFirst(next, id);                // never a button: a second Enter decides nothing
+    });
+    $('#bin-review').addEventListener('click', async () => {
+      forget(); say('Checking what will be published…');
+      const r = await api.post('library/bin/review', {});
+      if (!r.ok) { say(r.data?.msg || 'The server did not answer; nothing was published.'); return; }
+      const d = r.data, rows = Array.isArray(d.items) ? d.items : [], held = rows.filter(i => i.health !== 'ready').length;
+      plan = d.plan; say('');
+      const n = rows.length, now = n - held;
+      $('#bin-ready').textContent = `Ready to publish ${n}` + (!held ? (n === 1 ? ', searchable now.' : ', all searchable now.')
+        : !now ? (n === 1 ? ', not searchable yet.' : ', none searchable yet.') : `: ${now} searchable now, ${held} not searchable yet.`)
+        + (d.remaining ? ` ${many(d.remaining, 'more approved file goes', 'more approved files go')} in the next round.` : '');
+      $('#bin-plan').innerHTML = rows.map(i => `<li>${e(i.title || i.name)} into ${e(i.collection)}`
+        + (i.previous_title ? `, ${i.action === 'restored' ? 'bringing back' : 'updating'} “${e(i.previous_title)}”` : '')
+        + (i.health !== 'ready' ? `: not searchable yet, ${e(heldSay(i.diagnostic, i.health))}` : '') + '</li>').join('');
+      const hold = $('#bin-hold'); hold.hidden = false; hold.focus();
+    });
+    api.holdConfirm($('#bin-hold'), async () => {
+      if (!plan) return false;
+      const r = await api.post('library/bin/publish', {plan});
+      if (!r.ok) {
+        const m = r.data?.msg; forget();
+        say(m === 'Review again.' ? 'The bin changed since the review; nothing was published. Choose Publish approved again.' : m || 'The server did not answer; nothing was published.');
+        await load(); $('#bin-heading').focus(); return false;
+      }
+      const d = r.data; forget();
+      say(`Published ${d.published}.` + (d.held ? ` ${d.held} of them ${d.held === 1 ? 'is' : 'are'} not searchable yet: open “Rejected and published” below to see why.` : '')
+        + (d.backup ? ' The catalog was backed up first.' : ' This started a new catalog.'));
+      api.toast(`Published ${d.published}.`, null, {quiet: true});
+      await load(); $('#bin-heading').focus();      // the hold went away with the review
+    });
+    $('#lib-bin').addEventListener('click', async () => {
+      const bin = $('#bin'); bin.hidden = false; $('#bin-heading').focus();
+      await load();
+    });
+    $('#bin-close').addEventListener('click', () => { $('#bin').hidden = true; forget(); $('#lib-bin').focus(); });
+    return {count};
+  }
+
   function fill(el, api, v) {
     const e = api.esc, $ = s => el.querySelector(s);
     $('#mem-summary').textContent = v.summary || 'Backup status';
@@ -511,7 +763,7 @@
             <label>Collection<select id="lib-collection"><option value="">All collections</option></select></label>
             <label>Availability (browse only)<select id="lib-health"><option value="">Any status</option><option value="ready">Searchable</option><option value="pending">Pending extraction</option><option value="failed">Failed extraction</option><option value="suspect">Needs text review</option><option value="catalog-only">Catalog only</option><option value="unknown">Unknown</option></select></label>
           </details>
-          <div class="lib-tools"><button id="lib-home" type="button">Library home</button><button id="lib-browse" type="button">Browse shelves</button><span id="lib-totals"></span></div>
+          <div class="lib-tools"><button id="lib-home" type="button">Library home</button><button id="lib-browse" type="button">Browse shelves</button><button id="lib-bin" type="button" aria-describedby="lib-bin-say">Open the bin</button><span id="lib-bin-say"></span><span id="lib-totals"></span></div>
           <details class="lib-settings"><summary>Reading settings</summary>
             <label>E-ink mode<select id="lib-eink"><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option></select></label>
             <p id="lib-settings-say" class="lib-meta" role="status"></p>
@@ -519,6 +771,19 @@
           </details>
           <p class="lib-preview"><a id="lib-preview" href="${api.esc(api.url('plugins/memory/reading-room-preview.html'))}">Try the reading room preview</a><small>Sample books · Colorful shelves and a sliding index</small></p>
           <p id="lib-status" role="status" aria-live="polite"></p><div id="lib-results"></div><button id="lib-more" type="button" hidden>Show more sources</button>
+        </section>
+        <section class="panel mem-bin" id="bin" aria-labelledby="bin-heading" hidden>
+          <h3 id="bin-heading" tabindex="-1">The bin</h3>
+          <p class="lib-meta">New files wait here until a sorter suggests where each one belongs. You approve, then hold to publish: nothing reaches the library before that, and nothing in the library is removed.</p>
+          <div class="bin-upload"><label for="bin-from">Sent from</label><input id="bin-from" type="text" maxlength="60" autocomplete="off" placeholder="Device name">
+            <input id="bin-files" type="file" multiple hidden><button id="bin-upload" type="button" class="primary">Upload files</button></div>
+          <div id="bin-progress" class="bin-progress" hidden><progress id="bin-bar" max="100" value="0" aria-label="Upload progress"></progress><span id="bin-bar-say" aria-hidden="true"></span></div>
+          <div class="bin-said"><p id="bin-status" role="status" aria-live="polite"></p><button id="bin-undo" type="button" aria-describedby="bin-status" hidden>Undo</button></div>
+          <div id="bin-fail" role="alert"></div><button id="bin-again" type="button" hidden>Send again</button>
+          <div class="bin-publish"><button id="bin-review" type="button" hidden>Publish approved</button>
+            <p id="bin-ready"></p><ul id="bin-plan" class="lib-meta"></ul><button id="bin-hold" type="button" class="primary" aria-describedby="bin-ready" hidden>Hold to publish</button></div>
+          <p id="bin-counts" class="lib-meta"></p><div id="bin-items"></div>
+          <button id="bin-close" type="button">Close the bin</button>
         </section>
         <div class="mem-backup-summary"><h3>Backups</h3><p id="mem-summary" role="status">Checking backups…</p></div>
         <details class="mem-backups" id="mem-backups"><summary>Backup controls and history</summary><div class="mem-backup-panels">
@@ -546,12 +811,12 @@
         </div></details>
       </div>`;
       el.querySelector('#mem-backups').addEventListener('click', e => { if (e.target.closest('summary')) el.dataset.backupTouched = '1'; });
-      libraryUI(el, api);
+      libraryUI(el, api, binUI(el, api));
       const btn = el.querySelector('#mem-backup'), why = el.querySelector('#mem-why');
       api.holdConfirm(btn, async () => {
         const r = await api.post('backup', {});
         const msg = (r.data && r.data.msg) || (r.ok ? 'Backup started.' : 'No answer from the server: nothing was started.');
-        el.dataset.said = '1'; why.textContent = msg; api.toast(msg);
+        el.dataset.said = '1'; why.textContent = msg; api.toast(msg, null, {quiet: true});   // #mem-why speaks; the toast is for the eyes
         if (!r.ok) return false;
         await load(el, api); why.textContent = msg;
         const from = el.querySelector('.mem-copies li[data-key="server"] .mark'), to = el.querySelector('.mem-shelf .filling .mem-bar');

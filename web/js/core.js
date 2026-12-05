@@ -87,12 +87,39 @@ function alarmChime() {        // two soft beeps, made in the browser (no sound 
   } catch (e) {}
 }
 
-/* ---------- toast (with an optional action, e.g. Undo) ---------- */
-function toast(text, action) {
-  const e = $('#toast'), b = $('#toastAct'); $('#toastText').textContent = text;
-  b.hidden = !action; if (action) { b.textContent = action.label; b.onclick = () => { e.classList.remove('show'); action.fn(); }; }
-  e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), action ? 8000 : 4000);
+/* ---------- toast (with an optional action, e.g. Undo) ----------
+   It stays while a mouse rests on it or focus is in it (WCAG 2.2.1), and when it fades its action goes with it: no
+   longer working at once, hidden after the fade, so Tab and a screen reader never reach an invisible Undo (4.73.0 review).
+   quiet: shown but not announced, for a message the page already says in its own status line (one live message per event).
+   While it shows, --toastpad (its top to the viewport's bottom) keeps keyboard focus from landing under it (SC 2.4.11), and
+   Escape puts it away (round-3 review). */
+let toastHover = false, toastFrom = null;
+function toast(text, action, {quiet = false} = {}) {
+  const e = $('#toast'), b = $('#toastAct'), had = e.contains(document.activeElement);
+  if (had && !action) toast.giveBack();                   // its Undo is going: focus goes back, never to the page body
+  e.setAttribute('aria-live', quiet && !had ? 'off' : 'polite');   // focus sits on its button: say the new text, so Undo is never pressed unheard
+  $('#toastText').textContent = text;
+  b.onclick = null; b.hidden = !action;
+  if (action) { b.textContent = action.label; b.onclick = () => { toast.hide(); action.fn(); }; }
+  toastHover = false;                                     // only a mouse that moves over this toast holds it (pointermove below)
+  e.classList.add('show'); toast.later(action ? 8000 : 4000);
+  document.documentElement.style.setProperty('--toastpad', `${Math.max(0, Math.ceil(innerHeight - e.getBoundingClientRect().top)) + 8}px`);
 }
+toast.later = ms => { clearTimeout(toast.t); toast.t = setTimeout(() => toastHover || $('#toast').contains(document.activeElement) ? toast.later(2000) : toast.hide(), ms); };
+toast.giveBack = () => { if ($('#toast').contains(document.activeElement)) (toastFrom?.isConnected && !toastFrom.closest('[hidden]') ? toastFrom : document.body).focus?.(); };
+toast.hide = () => {
+  const e = $('#toast'), b = $('#toastAct');
+  clearTimeout(toast.t); clearTimeout(toast.gone);
+  toast.giveBack();
+  e.classList.remove('show'); b.onclick = null; toastHover = false;
+  document.documentElement.style.removeProperty('--toastpad');
+  toast.gone = setTimeout(() => { if (!e.classList.contains('show')) b.hidden = true; }, 400);   // after the fade (--t3)
+};
+// a mouse that moves over it (touch has no hover to rest on); not pointerenter, which fires when a toast appears under a still pointer
+$('#toast').addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse') toastHover = true; });
+$('#toast').addEventListener('pointerleave', () => { toastHover = false; });
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#toast').classList.contains('show') && !$('dialog[open]')) toast.hide(); });
+$('#toast').addEventListener('focusin', ev => { if (!$('#toast').contains(ev.relatedTarget)) toastFrom = ev.relatedTarget; });   // where focus goes back to
 // plain-language results; failures say what happened and what to do next, never blame the person
 const SAY = {
   freeze: {ok: j => `${j} is paused (frozen): stopped, and its timer waits.`, verb: 'pause'},

@@ -85,7 +85,8 @@ class LibraryTest(unittest.TestCase):
         source=self.m['sources'][0];source.pop('text');source.update(kind='book',file_format='epub',page_scheme='none',
             chapters=[dict(text='start.txt',label='Opening',member='OPS/start.xhtml'),dict(text='ending.txt',label='Ending',member='OPS/ending.xhtml',linear=False)])
         self.publish()
-        self.assertEqual(lib.search(self.db,'Distinctive')['passages'],[])
+        self.assertEqual(lib.search(self.db,'Distinctive',kind='paper')['passages'],[])
+        self.assertEqual(lib.search(self.db,'Distinctive')['passages'][0]['kind'],'book')   # All source types: every kind (4.73.0)
         hit=lib.search(self.db,'Distinctive',kind='book')['passages'][0]
         self.assertEqual(hit['chapter']['number'],2);self.assertIsNone(hit['pdf_page'])
         self.assertEqual(hit['chapter']['member'],'OPS/ending.xhtml')
@@ -104,14 +105,20 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(before,lib.catalog(self.db))
 
     def test_exact_search_needs_no_models_and_preserves_page_identity(self):
-        self.publish(); result = lib.search(self.db, 'tactile timing')['passages']
+        self.publish(); result = lib.search(self.db, 'tactile timing', kind='paper')['passages']
         self.assertEqual(len(result), 1); self.assertEqual(result[0]['pdf_page'], 2)
+        self.assertEqual(sorted(r['kind'] for r in lib.search(self.db, 'tactile timing')['passages']), ['learning', 'paper'])
         self.assertEqual(result[0]['kind'], 'paper'); self.assertIn('accuracy', result[0]['text'])
         self.assertEqual(len(result[0]['revision']), 64)
 
-    def test_originals_scope_never_substitutes_notes(self):
-        self.publish(); self.assertEqual(lib.search(self.db, 'boss')['passages'], [])
+    def test_all_kinds_by_default_and_a_filter_never_widens(self):
+        # "All means all" (Dax 2026-12-03): no kind searches every kind; Original papers stays a filter and never
+        # substitutes notes when it finds nothing.
+        self.publish(); self.assertEqual(lib.search(self.db, 'boss')['passages'][0]['kind'], 'learning')
+        self.assertEqual(lib.search(self.db, 'boss', kind='paper')['passages'], [])
         self.assertEqual(lib.search(self.db, 'boss', kind='learning')['passages'][0]['kind'], 'learning')
+        code, out = lib.api('library/search', {'q': ['boss']}, types.SimpleNamespace(data_dir=str(self.root)))
+        self.assertEqual((code, out['passages'][0]['kind']), (200, 'learning'))
 
     def test_fts_syntax_is_literal_and_invalid_filter_refused(self):
         self.publish(); self.assertEqual(lib.search(self.db, '" OR * NOT (')['passages'], [])
@@ -237,6 +244,92 @@ class LibraryTest(unittest.TestCase):
         ctx=types.SimpleNamespace(data_dir=str(self.root))
         code,data=lib.api('library/ask',{},ctx)
         self.assertEqual(code,410);self.assertIn('retired',data['msg'])
+
+
+class AdditionsTest(unittest.TestCase):
+    """Add-only publication (the Mnemosyne bin's door): adds and updates, never retires (4.73.0)."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name); self.db = self.root / 'library.sqlite'
+        (self.root / 'paper.txt').write_text('First page: touch perception.\fSecond page: tactile timing and accuracy.', encoding='utf-8')
+        (self.root / 'note.txt').write_text('Our project note about the boss and tactile timing.', encoding='utf-8')
+        (self.root / 'new.txt').write_text('A new arrival about haptic gloves.', encoding='utf-8')
+        lib.publish(self.db, dict(schema='mnemosyne-manifest/1', complete=True, collections=['research'], sources=[
+            dict(collection='research', key='one', title='Touch study', kind='paper', health='ready', text='paper.txt', page_scheme='pdf'),
+            dict(collection='research', key='two', title='Own learning', kind='learning', health='ready', text='note.txt')]), self.root)
+
+    def adds(self, *sources):
+        return dict(schema='mnemosyne-manifest/1', complete=False, mode='add',
+                    collections=sorted({s['collection'] for s in sources}), sources=list(sources))
+
+    def new(self, key='three', collection='research', text='new.txt'):
+        return dict(collection=collection, key=key, title='Glove note', kind='note', health='ready', text=text)
+
+    def add(self, manifest, folder='backup'):
+        plan = lib.review_additions(self.db, manifest, self.root, None)['plan']
+        return lib.publish_additions(self.db, manifest, self.root, plan, self.root / folder, None)
+
+    def active(self, path=None):
+        with closing(sqlite3.connect(path or self.db)) as c:
+            return c.execute('SELECT count(*) FROM sources WHERE active=1').fetchone()[0]
+
+    def test_additions_never_retire(self):
+        m = self.adds(self.new())
+        r = lib.review_additions(self.db, m, self.root, None)
+        self.assertEqual(r['counts'], dict(added=1, changed=0, restored=0, retired=0, unchanged=0))
+        self.assertEqual([i['action'] for i in r['items']], ['added'])
+        self.assertEqual(r['items'][0]['id'], lib.source_id('research', 'three'))
+        out = lib.publish_additions(self.db, m, self.root, r['plan'], self.root / 'backup', None)
+        self.assertTrue(out['published']); self.assertEqual(self.active(), 3)
+        self.assertEqual(lib.search(self.db, 'gloves', 'note')['passages'][0]['title'], 'Glove note')
+
+    def test_additions_refuse_complete_manifest(self):
+        for m in (dict(self.adds(self.new()), complete=True), dict(self.adds(self.new()), mode='replace'),
+                  {k: v for k, v in self.adds(self.new()).items() if k != 'mode'}):
+            with self.subTest(m=m), self.assertRaisesRegex(ValueError, 'add-only'):
+                lib.review_additions(self.db, m, self.root, None)
+        with self.assertRaises(ValueError): lib.publish(self.db, self.adds(self.new()), self.root)   # the old door still wants a complete one
+
+    def test_additions_changed_revision_keeps_old(self):
+        old = lib.source(self.db, lib.source_id('research', 'two'))['revision']
+        r = self.add(self.adds(dict(self.new('two'), title='Own learning')))
+        self.assertEqual(r['counts']['changed'], 1); self.assertEqual(self.active(), 2)
+        with closing(sqlite3.connect(self.db)) as c:
+            self.assertTrue(c.execute('SELECT 1 FROM revisions WHERE id=?', (old,)).fetchone())
+
+    def test_additions_stale_plan(self):
+        m = self.adds(self.new())
+        plan = lib.review_additions(self.db, m, self.root, None)['plan']
+        self.add(self.adds(self.new('four')), 'other-backup')
+        with self.assertRaisesRegex(ValueError, 'Catalog or proposed source content changed; review again'):
+            lib.publish_additions(self.db, m, self.root, plan, self.root / 'backup', None)
+        self.assertEqual(self.active(), 3); self.assertFalse((self.root / 'backup').exists())
+
+    def test_additions_backup(self):
+        out = self.add(self.adds(self.new()))
+        backup = self.root / 'backup' / 'library.sqlite'
+        self.assertEqual(out['backup'], str(backup)); self.assertEqual(self.active(backup), 2)
+        with closing(sqlite3.connect(backup)) as c: self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+        self.assertTrue((self.root / 'backup' / 'review.json').is_file())
+
+    def test_additions_create_missing_catalog(self):
+        fresh = self.root / 'fresh.sqlite'; m = self.adds(self.new())
+        r = lib.review_additions(fresh, m, self.root, None)
+        self.assertEqual(r['counts']['added'], 1); self.assertFalse(fresh.exists())
+        out = lib.publish_additions(fresh, m, self.root, r['plan'], self.root / 'backup', None)
+        self.assertTrue(out['published']); self.assertIsNone(out['backup']); self.assertEqual(self.active(fresh), 1)
+        self.assertFalse((self.root / 'backup').exists())
+
+    def test_known_and_collections(self):
+        known = lib.known(self.db)
+        note = hashlib.sha256((self.root / 'note.txt').read_bytes()).hexdigest()
+        self.assertEqual(known[note], {'id': lib.source_id('research', 'two'), 'title': 'Own learning'})
+        self.assertEqual(lib.collections(self.db), [{'collection': 'research', 'sources': 2, 'searchable': 2}])
+        self.assertEqual(lib.known(self.root / 'missing.sqlite'), {}); self.assertEqual(lib.collections(self.root / 'missing.sqlite'), [])
+
+    def test_damaged_rule(self):
+        self.assertTrue(lib.damaged('a�')); self.assertTrue(lib.damaged('a\x07')); self.assertTrue(lib.damaged('a﷐'))
+        self.assertFalse(lib.damaged('plain\ntext\f\r\t'))
 
 
 if __name__ == '__main__': unittest.main()
