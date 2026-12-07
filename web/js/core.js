@@ -92,7 +92,8 @@ function alarmChime() {        // two soft beeps, made in the browser (no sound 
    longer working at once, hidden after the fade, so Tab and a screen reader never reach an invisible Undo (4.73.0 review).
    quiet: shown but not announced, for a message the page already says in its own status line (one live message per event).
    While it shows, --toastpad (its top to the viewport's bottom) keeps keyboard focus from landing under it (SC 2.4.11), and
-   Escape puts it away (round-3 review). */
+   Escape puts it away (round-3 review). When it goes with focus on its button, focus goes back where it came from (toastFrom:
+   an element, or a function that finds it), else to the page's heading (landing()), never the page body (round-4 review). */
 let toastHover = false, toastFrom = null;
 function toast(text, action, {quiet = false} = {}) {
   const e = $('#toast'), b = $('#toastAct'), had = e.contains(document.activeElement);
@@ -106,7 +107,18 @@ function toast(text, action, {quiet = false} = {}) {
   document.documentElement.style.setProperty('--toastpad', `${Math.max(0, Math.ceil(innerHeight - e.getBoundingClientRect().top)) + 8}px`);
 }
 toast.later = ms => { clearTimeout(toast.t); toast.t = setTimeout(() => toastHover || $('#toast').contains(document.activeElement) ? toast.later(2000) : toast.hide(), ms); };
-toast.giveBack = () => { if ($('#toast').contains(document.activeElement)) (toastFrom?.isConnected && !toastFrom.closest('[hidden]') ? toastFrom : document.body).focus?.(); };
+// where focus lands when the place it came from has gone: the page's first heading on screen (focusable from a script only),
+// else #main. Never the page body, where the next Tab starts again at the top (round-4 review)
+function landing() {
+  const h = $$('#main h1, #main h2').find(x => x.getClientRects().length && !x.closest('[hidden],[inert]')) || $('#main');
+  if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+  return h;
+}
+toast.giveBack = () => {
+  if (!$('#toast').contains(document.activeElement)) return;
+  const from = typeof toastFrom === 'function' ? toastFrom() : toastFrom;   // a function finds its place again after a redraw
+  (from?.isConnected && !from.closest('[hidden]') ? from : landing()).focus();
+};
 toast.hide = () => {
   const e = $('#toast'), b = $('#toastAct');
   clearTimeout(toast.t); clearTimeout(toast.gone);
@@ -687,7 +699,12 @@ async function markKnown(job, on, name = job) {
   await refresh();
   // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey
   if (on) $(`.card[data-job="${CSS.escape(job)}"]`)?.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
-  if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', fn: () => markKnown(job, false, name)}); $('#toastAct')?.focus(); }
+  // the button was disabled while this ran, so focus had already dropped and the toast cannot learn where it came from:
+  // name the way back here, after focusing it (its focusin records an empty origin): the card's Unmark on Argus's page,
+  // looked up when needed, since Watch redraws every 15 s; on Today the row has gone, so landing() gives Today's heading
+  // (round-4 review SHOULD 1)
+  if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', fn: () => markKnown(job, false, name)}); $('#toastAct')?.focus();
+    toastFrom = () => $(`button[data-known="${CSS.escape(job)}"]`); }
   else { toast(`${name} counts again.`); $(`button[data-known="${CSS.escape(job)}"]`)?.focus(); }
   return true;
 }

@@ -88,7 +88,7 @@ dl .wide{grid-column:2/5}
 .actions [data-act=bolt]{margin-left:var(--s4)}   /* Run / Restart stands 24 px from Pause / Resume: a thumb can't hit the wrong one */
 .why{margin:var(--s2) 0 0;font-size:var(--fs-sec);line-height:1.4;color:var(--snow)}.why b{color:var(--bad);font-weight:600}
 button{font:inherit;font-size:var(--fs-sec);font-weight:600;color:var(--snow);background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 var(--s3);cursor:pointer;min-height:var(--hit);min-width:var(--hit);position:relative;transition:border-color var(--t2)}   /* 44 px to the thumb, and it looks it */
-button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
+button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible,#main h1:focus-visible,#main h2:focus-visible,#main:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 button[disabled]{opacity:.45;cursor:default}
 details{margin-right:auto}
 details summary{cursor:pointer;color:var(--powder);font-size:var(--fs-sec);min-height:var(--hit);display:flex;align-items:center;gap:var(--s1);list-style:none}

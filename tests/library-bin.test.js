@@ -127,11 +127,17 @@ run(async b => {
   await p.locator('.lib-excerpt', {hasText: 'Quillwort meadows'}).first().waitFor({timeout: 5000});
   check(true, 'the Library search finds the published note with All source types');
 
-  await p.locator('#lib-home').click(); await open.click(); await bin.locator('.bin-item').first().waitFor();
+  // Open the bin on an open bin keeps the old cards and redraws them when the server answers: wait for that answer
+  await Promise.all([p.waitForResponse(r => r.url().endsWith('/library/bin') && r.request().method() === 'GET'), open.click()]);
+  await bin.locator('.bin-item').first().waitFor();
   check(await noOverflow(p), 'no sideways scroll at 375 px');
-  const short = await bin.locator('button:visible').evaluateAll(bs => bs.filter(b => b.getBoundingClientRect().height < 44).map(b => b.textContent.trim()));
-  check(!short.length, 'every bin button is at least 44 px tall' + (short.length ? ': ' + short.join(', ') : ''));
-  const names = await bin.locator('button:visible').evaluateAll(bs => bs.map(b => b.textContent.trim()));
+  // find and measure in one step in the page: a locator's evaluateAll finds first and measures in a second call, and a
+  // redraw in between left it measuring removed cards (0 px; CI 2026-12-05, 2c6a5bd)
+  const btns = await bin.evaluate(el => [...el.querySelectorAll('button')].map(b => ({t: b.textContent.trim(), r: b.getBoundingClientRect(), v: getComputedStyle(b).visibility}))
+    .filter(b => b.r.width > 0 && b.r.height > 0 && b.v !== 'hidden').map(b => ({t: b.t, h: b.r.height})));
+  const short = btns.filter(b => b.h < 44).map(b => `${b.t} (${b.h} px)`);
+  check(btns.length >= 4 && !short.length, 'every bin button is at least 44 px tall' + (short.length ? ': ' + short.join(', ') : ''));
+  const names = btns.map(b => b.t);
   check(names.every(n => /^[A-Z][a-z]+\b/.test(n)), 'bin buttons start with a verb: ' + names.join(', '));
   await shot(p, 'library-bin-phone');
   check(!p.errors.length, 'no page errors' + (p.errors.length ? ': ' + p.errors.join(' | ') : ''));

@@ -56,6 +56,16 @@ run(async b => {
   await p.locator('#toastAct').click();
   await p.waitForFunction(() => document.getElementById('needs-h')?.textContent === '1 thing needs you', null, {timeout: 6000}).catch(() => {});
   check(await row().count() === 1 && !(await jobNow(p)).known && await p.locator('#needs-h').textContent() === '1 thing needs you', 'Undo: the row comes back, the mark is gone');
+  // by keyboard, then Escape: the row has left Today, so focus goes to Today's heading, never the page body (round-4 review SHOULD 1)
+  await row().locator('button.knownbtn').focus(); await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.activeElement?.id === 'toastAct', null, {timeout: 6000}).catch(() => {});
+  check(await p.evaluate(() => document.activeElement?.id === 'toastAct'), 'by keyboard too, focus goes to the toast\'s Undo');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+  const esc1 = await p.evaluate(() => ({id: document.activeElement?.id, tag: document.activeElement?.tagName, shown: document.getElementById('toast').classList.contains('show')}));
+  check(!esc1.shown && esc1.id === 'needs-h', `Escape puts the toast away, and focus goes to Today's heading (${JSON.stringify(esc1)})`);
+  await p.evaluate(j => markKnown(j, false), JOB);
+  await p.waitForFunction(() => document.getElementById('needs-h')?.textContent === '1 thing needs you', null, {timeout: 6000}).catch(() => {});
+  check(await row().count() === 1 && !(await jobNow(p)).known, 'the mark comes off again (for what follows)');
 
   // ---- from its card on Argus: grey, "Known, low priority · marked today", Unmark ----
   // on Hermes' own page: on a phone the All view folds a group whose only failure is known (4.52.0, docs/home.md "On a phone"),
@@ -81,6 +91,9 @@ run(async b => {
   const calm = await card.evaluate(e => /3px 0px 0px/.test(getComputedStyle(e).boxShadow));
   check(!calm, 'a known failure loses the failed card\'s red bar and tint');
   check(await card.locator('button.knownbtn').textContent() === 'Unmark', 'the card offers Unmark');
+  // the card stayed, so Escape on the toast's Undo puts focus on its Unmark (round-4 review SHOULD 1)
+  await w.keyboard.press('Escape'); await w.waitForTimeout(150);
+  check(await w.evaluate(j => !!document.activeElement?.matches(`button.knownbtn[data-known="${CSS.escape(j)}"][data-on="0"]`), JOB), 'Escape on the toast\'s Undo puts focus on the card\'s Unmark');
   // the phone's All view: Hermes, its only failure known, is one line that counts it and opens Hermes' page
   const a = await page(b, 412, 915); await a.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));
   await a.goto(BASE + 'argus'); await a.locator('.persona').first().waitFor({timeout: 5000}).catch(() => {});

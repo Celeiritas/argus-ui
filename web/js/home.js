@@ -89,8 +89,9 @@ const home = (() => {
     const problem = why ? `<p class="people-problem today-problem" role="status">${esc(why)}</p>` : '';
     const rows = `<ul class="needlist">${list.map((n, i) => row(n, seen && !seen.has(n.key), i === 0)).join('')}</ul>`;
     // what needs you first, in a solid card, the server's line under it; else one band for "Nothing needs you" and that line
-    const needsPart = now && !list.length ? `<section class="needs calm" aria-labelledby="needs-h"><h2 class="state" id="needs-h">${state}</h2>${nowBand(now)}${rows}</section>`
-      : `<section class="needs${list.length ? ' first' : ''}" aria-labelledby="needs-h"><h2 class="state${list.length ? ' bad' : ''}" id="needs-h">${state}</h2>
+    // the heading takes focus from a script (tabindex -1) when the row a button was on has left: core.js landing()
+    const needsPart = now && !list.length ? `<section class="needs calm" aria-labelledby="needs-h"><h2 class="state" id="needs-h" tabindex="-1">${state}</h2>${nowBand(now)}${rows}</section>`
+      : `<section class="needs${list.length ? ' first' : ''}" aria-labelledby="needs-h"><h2 class="state${list.length ? ' bad' : ''}" id="needs-h" tabindex="-1">${state}</h2>
         ${now || list.length || asking ? '' : '<p class="quiet">The realm is quiet.</p>'}
         ${rows}</section>${now ? nowBand(now) : ''}`;
     // rows listed while a section has not answered yet: say so under the lines (the heading says it when nothing is listed)
@@ -98,6 +99,7 @@ const home = (() => {
     const html = `<section class="home${PHONE.matches ? ' phone' : ''}" aria-label="Today">${problem}${needsPart}${devices.line()}${newsLines(list)}${ask}</section>`;
     if (html.replace(/ fresh/g, '') === last) { drawModes(); return; }
     const focused = document.activeElement?.closest?.('#main a')?.getAttribute('href');   // a redraw must not drop keyboard focus
+    const headFocus = document.activeElement?.id === 'needs-h';
     const gone = seen && !RM.matches ? $$('#main .need[data-key]').filter(li => !keys.has(li.dataset.key)).map(li => [li, [...li.parentNode.children].indexOf(li)]) : [];
     const modeFocus = modeControl?.contains(document.activeElement) ? document.activeElement : null;
     if (modeControl) $('#modeParking').append(modeControl);
@@ -110,6 +112,7 @@ const home = (() => {
       li.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(12px)'}], {duration: 200, easing: 'ease-in', fill: 'forwards'}).finished.then(() => li.remove(), () => li.remove()); });
     wireFixes();                           // the fix buttons are press-and-hold (holdConfirm), as on Watch
     if (focused) $$('#main a').find(a => a.getAttribute('href') === focused)?.focus();
+    if (headFocus) $('#needs-h')?.focus({preventScroll: true});
     if (had > 0 && !list.length) look.react('content');       // Needs you just emptied: Argus gives a slow, contented blink
     had = list.length; seen = keys;
   }
