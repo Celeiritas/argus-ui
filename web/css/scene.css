@@ -132,7 +132,7 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
 .tabbar{display:none}
 @media (max-width:599.98px){
  :root{--tabh:72px}
- html{scroll-padding-bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 8px)}   /* a control that gets keyboard focus is scrolled above the bar, not under it */
+ html{scroll-padding-bottom:max(calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 8px), var(--toastpad,0px))}   /* a control that gets keyboard focus is scrolled above the bar (and a toast above it), not under them */
  .realms{display:none}
  body{padding-bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px))}
  #scene{bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px))}

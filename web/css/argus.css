@@ -88,11 +88,11 @@ dl .wide{grid-column:2/5}
 .actions [data-act=bolt]{margin-left:var(--s4)}   /* Run / Restart stands 24 px from Pause / Resume: a thumb can't hit the wrong one */
 .why{margin:var(--s2) 0 0;font-size:var(--fs-sec);line-height:1.4;color:var(--snow)}.why b{color:var(--bad);font-weight:600}
 button{font:inherit;font-size:var(--fs-sec);font-weight:600;color:var(--snow);background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 var(--s3);cursor:pointer;min-height:var(--hit);min-width:var(--hit);position:relative;transition:border-color var(--t2)}   /* 44 px to the thumb, and it looks it */
-button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
+button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible,#main h1:focus-visible,#main h2:focus-visible,#main:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 button[disabled]{opacity:.45;cursor:default}
 details{margin-right:auto}
 details summary{cursor:pointer;color:var(--powder);font-size:var(--fs-sec);min-height:var(--hit);display:flex;align-items:center;gap:var(--s1);list-style:none}
-details summary::before{content:"▸";transition:transform var(--t2)}details[open] summary::before{transform:rotate(90deg)}
+details summary::before{content:"▸";content:"▸" / "";transition:transform var(--t2)}   /* "/ ''": the arrow is not part of the summary's name; older browsers keep the first */details[open] summary::before{transform:rotate(90deg)}
 pre{white-space:pre-wrap;word-break:break-all;font-size:var(--fs-meta);line-height:1.4;color:var(--powder);max-height:220px;overflow:auto;margin:var(--s2) 0 0;background:#09141d;border:1px solid rgb(35 63 82 / .6);border-radius:8px;padding:var(--s2)}
 /* stone (frozen) */
 .stone{position:absolute;inset:0;pointer-events:none;border-radius:12px;transform-origin:top center;
@@ -116,9 +116,10 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:var(--fs-meta);line-heig
 @keyframes shake{0%,100%{transform:translate(0)}25%{transform:translate(-2px,1px)}50%{transform:translate(2px,-1px)}75%{transform:translate(-1px,1px)}}
 .empty{color:var(--powder);padding:var(--s4);border:1px dashed var(--line);border-radius:12px;font-size:var(--fs-sec)}
 .empty b{display:block;color:var(--snow);font-weight:600;margin-bottom:var(--s1)}
-.toast{position:fixed;left:50%;bottom:var(--s6);transform:translateX(-50%);width:max-content;max-width:min(520px,calc(100vw - 32px));display:flex;align-items:center;gap:var(--s3);background:var(--slate);border:1px solid var(--line);color:var(--snow);padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:12px;font-size:var(--fs-sec);opacity:0;transition:opacity var(--t3) ease-out;pointer-events:none;z-index:60;max-width:calc(100vw - 32px)}
-.toast.show{opacity:1;pointer-events:auto}
-.toast button{flex:none}#toastText{flex:1}
+.toast{position:fixed;left:50%;bottom:var(--s6);transform:translateX(-50%);width:max-content;max-width:min(520px,calc(100vw - 32px));display:flex;align-items:center;gap:var(--s3);background:var(--slate);border:1px solid var(--line);color:var(--snow);padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:12px;font-size:var(--fs-sec);opacity:0;visibility:hidden;transition:opacity var(--t3) ease-out,visibility 0s linear var(--t3);pointer-events:none;z-index:60;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;visibility:visible;transition:opacity var(--t3) ease-out;pointer-events:auto}   /* faded = hidden: nothing in it can be reached (4.73.0) */
+.toast button{flex:none}#toastText{flex:1;min-width:0;overflow-wrap:anywhere}   /* a long file name wraps inside the toast */
+html{scroll-padding-bottom:var(--toastpad,0px)}   /* while a toast shows (core.js sets it), keyboard focus is scrolled above it, not under it */
 #fx{position:fixed;inset:0;pointer-events:none;z-index:49;overflow:hidden}
 #flash{position:fixed;inset:0;pointer-events:none;z-index:48;background:#fffbe0;opacity:0}
 .p{position:absolute;will-change:transform,opacity}
@@ -127,6 +128,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:var(--fs-meta);line-heig
 .hold-ring{width:18px;height:18px;flex:none;border-radius:50%;background:conic-gradient(var(--bolt) calc(var(--p,0) * 360deg),rgba(167,182,196,.35) 0);
   -webkit-mask:radial-gradient(circle,transparent 5px,#000 6px);mask:radial-gradient(circle,transparent 5px,#000 6px)}
 .hold.holding{border-color:var(--bolt)}.hold.done .hold-ring{background:var(--ok)}
+.primary.hold .hold-ring{background:conic-gradient(#081118 calc(var(--p,0) * 360deg),rgba(8,17,24,.3) 0)}   /* yellow on white was 1.2:1; the dark ring of .fixbtn (4.73.0) */
 .hold-label{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){.hold-ring{display:none}}
 /* Desktop / Game mode (core.js drawModes, docs/modes.md): one rounded pill under the name, on every section. The mode the

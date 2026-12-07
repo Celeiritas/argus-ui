@@ -5,8 +5,9 @@
 # passwords and keys).
 # Since 1.1.0 each copy is told in one plain sentence (what it is, when it was last made, and what to do only when
 # something is not fine); docs/memory.md lists every sentence, and tests/memory_test.py checks each one word for word.
-import json, math, os, re, subprocess, importlib.util
+import json, math, os, re, sqlite3, subprocess, importlib.util
 from datetime import datetime
+from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location('memory_library', os.path.join(os.path.dirname(__file__), 'library.py'))
 library = importlib.util.module_from_spec(_spec)
@@ -14,6 +15,9 @@ _spec.loader.exec_module(library)
 _spec = importlib.util.spec_from_file_location('memory_places', os.path.join(os.path.dirname(__file__), 'places.py'))
 places = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(places)
+_spec = importlib.util.spec_from_file_location('memory_bin', os.path.join(os.path.dirname(__file__), 'bin.py'))
+binbox = importlib.util.module_from_spec(_spec)        # Mnemosyne's bin (docs/mnemosyne-bin.md, 1.5.0)
+_spec.loader.exec_module(binbox)
 
 CONFIG = os.path.expanduser(os.environ.get('ARGUS_MEMORY_CONFIG', '~/.config/argus-ui/memory.json'))
 MNEMOSYNE = os.path.expanduser(os.environ.get('ARGUS_MNEMOSYNE', '~/.mnemosyne'))     # where <Server>-brain/ is looked for
@@ -336,7 +340,45 @@ def person(who):
 
 PLACE_BAD = {'msg': 'Check the reading place.'}
 
+BIN_DOWN = {'msg': 'The bin is unavailable. Nothing was changed.'}
+
+def bin_call(work):
+    """A bin answer: 200, or 400 with the bin's own sentence for the owner ("again": true when sending the file
+    again from the start can fix it), or 503 when the disk or catalog fails."""
+    try: return 200, work()
+    except binbox.Again as e: return 400, {'msg': str(e), 'again': True}
+    except ValueError as e: return 400, {'msg': str(e)}
+    except (OSError, sqlite3.Error): return 503, BIN_DOWN
+
+BIN_SHOWN = 200
+
+def bin_view(ctx):
+    """GET library/bin: takes settled drops first, then the items: every one still open (new, proposed, approved or
+    kept) and the newest 200 closed ones (rejected or published, which pile up); counts by state, how many are not
+    shown, usage and collections."""
+    root, db = binbox.location(ctx), library.location(ctx)
+    drops = binbox.ingest_drops(root, lambda: library.known(db))
+    every = binbox.items(root)
+    counts = dict.fromkeys(binbox.STATES, 0)
+    for i in every: counts[i.get('state')] = counts.get(i.get('state'), 0) + 1
+    closed = ('rejected', 'published')
+    newest_closed = [i['id'] for i in every if i.get('state') in closed][:BIN_SHOWN]     # items() is newest first
+    shown = set(newest_closed) | {i['id'] for i in every if i.get('state') not in closed}
+    return dict(items=[i for i in every if i['id'] in shown], hidden=len(every) - len(shown), counts=counts,
+                usage=binbox.usage(root), drops=drops, collections=library.collections(db))
+
+def bin_post(path, body, ctx):
+    if not isinstance(body, dict): return 400, {'msg': 'Send a JSON object.'}
+    root, db = binbox.location(ctx), library.location(ctx)
+    if path == 'library/bin/upload': return bin_call(lambda: binbox.upload_chunk(root, body, lambda: library.known(db)))
+    if path == 'library/bin/decide': return bin_call(lambda: binbox.decide(root, body.get('id'), body.get('verdict'), body.get('seen')))
+    if path == 'library/bin/review': return bin_call(lambda: binbox.review(root, db))
+    if path == 'library/bin/publish':
+        return bin_call(lambda: binbox.publish(root, db, library.roots(ctx), Path(ctx.data_dir) / 'backups', body.get('plan')))
+    return 404, {'ok': False, 'msg': 'not found'}
+
 def get(path, query, ctx, who=None):
+    if path == 'library/bin': return bin_call(lambda: bin_view(ctx))
     if path == 'library/places':
         if not person(who): return 403, {'msg': 'Sign in to keep reading places.'}
         return 200, places.load(places_file(ctx), person(who))
@@ -361,6 +403,7 @@ def post(path, body, ctx, who=None):
         if not isinstance(body, dict): return 400, PLACE_BAD
         try: return 200, places.put(places_file(ctx), person(who), body.get('kind'), {k: body.get(k) for k in ('id', 'revision', 'offset', 'cfi', 'fraction')})
         except ValueError: return 400, PLACE_BAD
+    if path.startswith('library/bin/'): return bin_post(path, body, ctx)
     if path != 'backup': return 404, {'ok': False, 'msg': 'not found'}
     v = view(ctx)                             # nothing in the body is read: the unit is the brain job's, found here
     if not v['can_backup']: return 409, {'ok': False, 'msg': v['why_not']}
