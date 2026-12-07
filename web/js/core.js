@@ -117,7 +117,8 @@ function landing() {
 toast.giveBack = () => {
   if (!$('#toast').contains(document.activeElement)) return;
   const from = typeof toastFrom === 'function' ? toastFrom() : toastFrom;   // a function finds its place again after a redraw
-  (from?.isConnected && !from.closest('[hidden]') ? from : landing()).focus();
+  if (from?.isConnected && !from.closest('[hidden],[inert]')) from.focus();
+  if ($('#toast').contains(document.activeElement)) landing().focus();   // it took no focus (a row fading out on Today is inert)
 };
 toast.hide = () => {
   const e = $('#toast'), b = $('#toastAct');
