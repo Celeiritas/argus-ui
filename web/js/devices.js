@@ -46,10 +46,23 @@ const devices = (() => {
     if (fresh) say(failed ? 'Could not ask the server about your devices.' : data.problem ? 'The device list could not be read.'
       : data.devices?.length ? `${verb()}. ${data.probe_problem ? `${data.probe_problem}. ` : ''}${spoken()}.` : 'Checked. No devices listed.');
   }
+  // written only when it changed (compared as the browser writes it), and focus kept: Check again, or the help link, or if
+  // that went, the Devices heading; never the page body. Watch skips its own redraw while only this changes (core.js fresh())
+  const tpl = document.createElement('template');
   function drawPanel() {
     const box = $('#devbody'); if (!box) return;
-    const had = document.activeElement?.classList?.contains('devagain');
-    box.innerHTML = body(); if (had) $('#devbody .devagain')?.focus();
+    tpl.innerHTML = body();
+    if (tpl.innerHTML !== box.innerHTML) {
+      // where scroll anchoring is off (Watch at every width, Today: html.still, argus.css), the panel keeps the view still
+      // itself: when it starts above the top of the screen, the page goes to where it was plus what the panel grew or shrank,
+      // so what the reader looks at below stays put (round-5 review 3 S3: a list of 6 devices moved it 247 px). A place, not a
+      // step: near the end of the page a shrink has already pulled the page back by itself (round-5 review 5). Nothing when its
+      // height is the same: a scroll stops one the reader has under way (round-5 review 6)
+      const off = document.documentElement.classList.contains('still'), top = box.getBoundingClientRect().top, h0 = box.offsetHeight, y0 = scrollY;
+      const back = keepFocus(box); box.innerHTML = tpl.innerHTML; back();
+      const d = box.offsetHeight - h0;
+      if (off && top < 0 && d) scrollTo(scrollX, y0 + d);
+    }
     if (location.hash === '#devices' && !scrolled && data) { scrolled = true; $('#devices')?.scrollIntoView({block: 'start'}); }
   }
   const when = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); };
@@ -78,9 +91,9 @@ const devices = (() => {
     return `${probe}<ul class="devlist">${data.devices.map(row).join('')}</ul><p class="devmeta">${t ? `<span>${verb()} ${esc(t)}${failed ? ' · could not ask again' : ''}</span>` : ''}<button type="button" class="devagain"${busy ? ' aria-disabled="true"' : ''}>${busy ? 'Checking…' : 'Check again'}</button></p>`;
   }
   // Watch: the panel, after the task groups (core.js render())
-  function panel() {
-    ask();
-    return `<section class="devices" id="devices" aria-labelledby="devices-h"><h2 id="devices-h">Devices</h2><div id="devbody">${body()}</div></section>`;
+  function panel(bare) {               // bare: without its list, for Watch's "has anything changed" (core.js fresh())
+    if (!bare) ask();
+    return `<section class="devices" id="devices" aria-labelledby="devices-h"><h2 id="devices-h">Devices</h2><div id="devbody">${bare ? '' : body()}</div></section>`;
   }
   // Today: one line with a count for each status in its colour, that opens the list. Only when there is a list to show.
   // When the last ask failed, the line says so instead of counts that may be old.

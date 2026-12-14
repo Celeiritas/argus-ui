@@ -42,8 +42,11 @@ run(async b => {
     ARGUS_STATIC: path.join(T, 'pkg', 'static'), ARGUS_BUNDLED: path.join(T, 'pkg', 'bundled'),
     ARGUS_SYSTEMCTL: SYSTEMCTL, ARGUS_JOURNALCTL: path.join(FX, 'fake_journal.sh'),
     ARGUS_DEV: '1', ARGUS_WATCH: '0', ARGUS_SUMMARY: '0', ARGUS_EVENTS: path.join(ST, 'events.jsonl'), ARGUS_WATCH_STATE: path.join(ST, 'watch.json')};
-  // not through Serve (no ARGUS_SERVE_UID: Serve is root's), so the page opened at 127.0.0.1 gets the local port
+  // not through Serve, so the page opened at 127.0.0.1 gets the local port. Serve is a user id that is not this runner's (as
+  // tests/own_origin_test.py's ME + 1): the default, root's, is the runner's own in a container that runs the tests as root,
+  // and with ARGUS_DEV the browser's connections would then count as Serve's. No getuid (Windows): no /proc, never Serve.
   for (const k of ['ARGUS_WEATHER', 'ARGUS_PEOPLE', 'ARGUS_BIND', 'ARGUS_ALLOWED_HOSTS', 'ARGUS_SERVE_UID']) delete env[k];
+  if (process.getuid) env.ARGUS_SERVE_UID = String(process.getuid() + 1);
   const log = fs.openSync(path.join(D, 'server.log'), 'w');
   const srv = spawn(PY, [path.join(T, 'pkg', 'argus_ui.py')], {env, stdio: ['ignore', log, log]});
   try {

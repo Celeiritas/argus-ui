@@ -33,6 +33,8 @@ const SIDE = ['mentor', 'olympus', 'home', 'phone'];
 const side = SIDE.includes(here) || !!plugin, onOlympus = here === 'olympus';     // Olympus: a playground where the powers act on the scene
 const only = side ? null : here === 'argus' ? (SEG[1] === 'argus' ? 'argus' : null) : here;   // Watch: one agent's tasks, or all (null)
 document.body.classList.toggle('side', side); document.body.classList.toggle('play', onOlympus); document.body.classList.toggle('today', here === 'home');
+// Watch and Today redraw themselves: the page's own scroll anchoring is off there (argus.css html.still; devices.js keeps the view)
+document.documentElement.classList.toggle('still', !side || here === 'home');
 let gaze = null, drag = null, armed = null, justDragged = false;   // what Argus watches; drag/armed belong to the god tools (powers.js)                                                // Argus watches whatever you throw on Olympus
 
 /* ---------- sound & S26 Ultra LRA haptics (silent no-op outside LeafyLauncher's Portal sheet) ---------- */
@@ -100,20 +102,95 @@ function toast(text, action, {quiet = false} = {}) {
   if (had && !action) toast.giveBack();                   // its Undo is going: focus goes back, never to the page body
   e.setAttribute('aria-live', quiet && !had ? 'off' : 'polite');   // focus sits on its button: say the new text, so Undo is never pressed unheard
   $('#toastText').textContent = text;
-  b.onclick = null; b.hidden = !action;
-  if (action) { b.textContent = action.label; b.onclick = () => { toast.hide(); action.fn(); }; }
+  b.onclick = null; b.hidden = !action; b.removeAttribute('aria-disabled');
+  // stay: the action says how it went with a toast of its own, which gives focus back once (round-5 review NICE 4). Until
+  // then this one stays, its button busy and still focused, rather than hand focus away twice while the answer comes
+  if (action) { b.textContent = action.label; b.onclick = () => {
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    if (!action.stay) { toast.hide(); action.fn(); return; }
+    b.setAttribute('aria-disabled', 'true'); Promise.resolve(action.fn()).finally(() => b.removeAttribute('aria-disabled')); }; }
   toastHover = false;                                     // only a mouse that moves over this toast holds it (pointermove below)
   e.classList.add('show'); toast.later(action ? 8000 : 4000);
   document.documentElement.style.setProperty('--toastpad', `${Math.max(0, Math.ceil(innerHeight - e.getBoundingClientRect().top)) + 8}px`);
 }
 toast.later = ms => { clearTimeout(toast.t); toast.t = setTimeout(() => toastHover || $('#toast').contains(document.activeElement) ? toast.later(2000) : toast.hide(), ms); };
 // where focus lands when the place it came from has gone: the page's first heading on screen (focusable from a script only),
-// else #main. Never the page body, where the next Tab starts again at the top (round-4 review)
+// else #main. Never the page body, where the next Tab starts again at the top (round-4 review). Not a heading read only by a
+// screen reader (.sr, 1 px: a plugin page's own title), where the focus ring cannot be seen (SC 2.4.7), and not one inside a
+// link or button (Watch's group headings), which may not take focus of its own; h3 too, so a plugin page lands on its first
+// visible heading, such as the Library's (round-5 review NICE 1 and 3)
 function landing() {
-  const h = $$('#main h1, #main h2').find(x => x.getClientRects().length && !x.closest('[hidden],[inert]')) || $('#main');
+  const fit = x => { const r = x.getBoundingClientRect(); return r.width > 1 && r.height > 1 && !x.closest('[hidden],[inert],.sr,a,button,summary'); };
+  const h = $$('#main h1, #main h2, #main h3').find(fit) || $('#main');
   if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
   return h;
 }
+/* A redraw replaces #main's HTML, and the element that had keyboard focus goes with it: focus falls to the page body and the
+   next Tab starts again at the top (SC 2.4.3). keepFocus() notes what had focus before the redraw and returns a function that,
+   after it, focuses its twin in the new HTML without scrolling (round-5 review SHOULD 2). The twin: the element with the same
+   id; else, in the same card, row or section (data-job, data-alert, data-check, data-key, id), the same kind of element with
+   the same link, label and data-* (the second of two alike stays the second); if that has gone (Pause became Resume), the
+   control at the same place there; if the card or row has gone, the first control of the section it was in (a god's group:
+   its link; trouble: its next block), scrolled into view if it is off screen; else the page's heading (landing(), the same).
+   Nothing moves if focus was not in it, or if something else has taken focus in the meantime (Today's mode control puts its
+   own back). */
+const FOCUSABLE = 'a[href],button:not([disabled]),summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const SCOPE = '[data-job],[data-alert],[data-check],[data-key],[data-trouble],[id]';
+function keepFocus(root = $('#main')) {
+  const a = document.activeElement;
+  if (!a || a === root || !root?.contains(a)) return () => {};
+  const sig = e => [e.tagName, e.getAttribute('href'), e.getAttribute('aria-label'), ...[...e.attributes].filter(x => x.name.startsWith('data-')).map(x => `${x.name}=${x.value}`)].join('\n');
+  const scopeSel = e => e.id ? '#' + CSS.escape(e.id) : ['job', 'alert', 'check', 'key', 'trouble'].map(k => e.hasAttribute('data-' + k) ? `${e.tagName}[data-${k}="${CSS.escape(e.getAttribute('data-' + k))}"]` : '').find(Boolean);
+  const usable = e => e && e.getClientRects().length && !e.closest('[hidden],[inert]');
+  const s = a.parentElement?.closest(SCOPE), scope = s && root.contains(s) && s !== root ? scopeSel(s) : null;
+  const tab = a.getAttribute('tabindex'), mine = sig(a), at = (s && root.contains(s) && s !== root ? s : root);
+  const nth = [...at.querySelectorAll(a.tagName)].filter(e => sig(e) === mine).indexOf(a);
+  const place = [...at.querySelectorAll(FOCUSABLE)].filter(usable).indexOf(a);
+  const part = a.closest('section[aria-labelledby],article[aria-labelledby]')?.getAttribute('aria-labelledby');   // its section (or trouble block), by its heading's id
+  return () => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== a) return;            // something else took focus: leave it
+    if (a.isConnected && usable(a)) return;                            // not redrawn after all
+    // the same control, or one where it was: no scrolling. Anything further away: into view, only if it is off screen
+    const put = (e, near = true) => { if (!usable(e)) return false; if (tab !== null && !e.hasAttribute('tabindex') && !e.matches(FOCUSABLE)) e.setAttribute('tabindex', tab);   // a heading again
+      e.focus({preventScroll: true}); if (!near) { const r = e.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) e.scrollIntoView({block: 'center'}); }
+      return document.activeElement === e; };
+    if (a.id && put(root.querySelector('#' + CSS.escape(a.id)))) return;
+    const there = scope ? root.querySelector(scope) : root;
+    if (there) {
+      // a heading with an id has no twin but itself (a plain h2 is like any other); never a heading inside a link (round-5 review 2)
+      const twins = a.id && !a.matches(FOCUSABLE) ? [] : [...there.querySelectorAll(a.tagName)].filter(e => sig(e) === mine && usable(e) && (e.matches(FOCUSABLE) || !e.parentElement?.closest('a,button')));
+      if (put(twins[Math.max(0, Math.min(nth, twins.length - 1))])) return;
+      const all = [...there.querySelectorAll(FOCUSABLE)].filter(usable);
+      if (place >= 0 && all.length && put(all[Math.min(place, all.length - 1)])) return;
+    }
+    // its card went: its section's heading, which says where the reader is (a Today row that left; a fix button that became
+    // "Restarting it now"; the Devices panel's link went), not the section's first control, which could be the mode switch
+    // or another row's hold button (round-5 review 3 S1, N2). A heading inside a link (a Watch group's) is not one: then
+    // the section's first control, that group's link
+    const h = part && document.getElementById(part), s2 = h?.closest('section,article');
+    if (h && !h.parentElement?.closest('a,button')) { if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1'); if (put(h, false)) return; }
+    if (s2 && put([...s2.querySelectorAll(FOCUSABLE)].find(usable), false)) return;
+    put(landing(), false);
+  };
+}
+/* Watch writes its chips (#nav) and its main part (#main) only when what it would write changed, or when something else
+   touched them since (a power's stone, a log opened, another page drawn there): every write replaces the focused control,
+   which a screen reader then reads out again, four times a minute on a page where nothing happened (round-5 review S2).
+   fresh(el, html, key) says whether to write, judged by key (html without the parts that keep themselves current: the Devices
+   panel's list, drawn by devices.js, and "What happened lately", by askLately(); their own writes are not a change either:
+   round-5 review 2 MUST); settled() forgets what render() itself did after writing (stones, hold buttons). */
+const written = {}, touched = new Set();
+const partOf = n => { const e = n?.nodeType === 1 ? n : n?.parentElement;   // an open log's own text (loadLog) is not a change
+  return e && !e.closest('details[data-log] pre, #devbody, #lately') ? e.closest('#main,#nav')?.id : undefined; };
+const watcher = new MutationObserver(rs => rs.forEach(r => { const p = partOf(r.target); if (p) touched.add(p); }));
+['#main', '#nav'].forEach(s => $(s) && watcher.observe($(s), {subtree: true, childList: true, attributes: true, characterData: true}));
+function fresh(el, html, key = html) {
+  watcher.takeRecords().forEach(r => { const p = partOf(r.target); if (p) touched.add(p); });
+  if (written[el.id] === key && !touched.has(el.id)) return false;
+  written[el.id] = key; return true;
+}
+const settled = (...ids) => { watcher.takeRecords(); ids.forEach(id => touched.delete(id)); };
 toast.giveBack = () => {
   if (!$('#toast').contains(document.activeElement)) return;
   const from = typeof toastFrom === 'function' ? toastFrom() : toastFrom;   // a function finds its place again after a redraw
@@ -547,7 +624,9 @@ function render() {
   const rows = {}; (S.watch || []).filter(w => !hasCard(w)).forEach(w => (rows[agentOf(w)] ||= []).push(w));   // checks with no card: compact rows
   const shown = S.personas.filter(p => (by[p.key] || lone[p.key] || rows[p.key] || p.key === only) && !SIDE.includes(p.key));
   const chip = (k, label, href) => `<a href="${href}" class="${only === k ? 'on' : ''}" ${only === k ? 'aria-current="page"' : ''}>${esc(label)}</a>`;
-  $('#nav').innerHTML = chip(null, 'All', WATCH) + shown.map(p => chip(p.key, p.name, p.key === 'argus' ? WATCH + '/argus' : url(p.key))).join('');
+  const navHtml = chip(null, 'All', WATCH) + shown.map(p => chip(p.key, p.name, p.key === 'argus' ? WATCH + '/argus' : url(p.key))).join('');
+  if (fresh($('#nav'), navHtml)) { const navBack = keepFocus($('#nav')); $('#nav').innerHTML = navHtml; navBack(); }   // a focused chip stays focused
+  settled('nav');
   if (plugin) { look.retarget(); return leafy.show(plugin); }
   if (onOlympus) { look.retarget(); return playground.show(); }
   if (here === 'home') { look.retarget(); return home.show(); }
@@ -562,13 +641,12 @@ function render() {
   const top = items.length ? `<section class="trouble" aria-labelledby="trouble-h"><h2 id="trouble-h">${tn === 1 ? 'One thing needs a look' : `${tn} things need a look`}</h2>${items.map(troubleBlock).join('')}</section>` : '';
   // on a phone the three newest show, and "Show more" opens the rest (it stays open across the 15 s redraw)
   const lmore = PHONE.matches ? `<button type="button" class="latemore" aria-controls="lately" aria-expanded="${lately.all}">${lately.all ? 'Show fewer' : 'Show more'}</button>` : '';
-  const end = only ? '' : `<section class="lately${lately.all ? ' all' : ''}" aria-labelledby="lately-h"><h2 id="lately-h">What happened lately</h2><div id="lately">${lately.html || '<p class="quiet">Loading…</p>'}</div>${lmore}</section>`;
-  // Argus's device list (devices.js, docs/devices.md) after the task groups, on the All view and Argus's own: the tasks stay first.
-  // Focus on its Check again survives this 15 s redraw (the keyboard stays where it was)
-  const devFocus = !!document.activeElement?.matches?.('#devices .devagain');
+  const endOf = inner => only ? '' : `<section class="lately${lately.all ? ' all' : ''}" aria-labelledby="lately-h"><h2 id="lately-h">What happened lately</h2><div id="lately">${inner}</div>${lmore}</section>`;
+  const end = endOf(lately.html || '<p class="quiet">Loading…</p>');
+  // Argus's device list (devices.js, docs/devices.md) after the task groups, on the All view and Argus's own: the tasks stay first
   // On a phone, the All view (4.52.0, docs/home.md "On a phone"): anything broken, then the devices, then the groups; a group
   // whose tasks all work is one line that opens its own page, and a group with trouble or a message stays open
-  const first = PHONE.matches && !only, dev = !only || only === 'argus' ? devices.panel() : '';
+  const panelled = !only || only === 'argus', first = PHONE.matches && !only, dev = panelled ? devices.panel() : '', devKey = panelled ? devices.panel(true) : '';
   const groups = list.map(p => {
     const js = (by[p.key] || []).map((j, i) => [j, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]), ls = lone[p.key] || [];
     const cr = (rows[p.key] || []).map((w, i) => [w, i]).sort((a, b) => (a[0].works === false ? 0 : 1) - (b[0].works === false ? 0 : 1) || a[1] - b[1]).map(x => x[0]);
@@ -585,14 +663,22 @@ function render() {
       ${cr.length ? `<ul class="crows" aria-label="${esc(p.name)}: checks">${cr.map(checkRow).join('')}</ul>` : ''}
       ${js.length || ls.length ? `<div class="grid">${ls.map(alertCard).join('')}${js.map(card).join('')}</div>` : cr.length ? '' : `<div class="empty"><b>No ${esc(p.name)} tasks yet</b>Background jobs named <code>${esc(p.key)}-…</code> appear here on their own, so you can watch and run them. <a href="https://github.com/Celeiritas/argus-ui#which-jobs-show-up">Learn how to add a task</a></div>`}</section>`;
   }).join('') || `<div class="empty"><b>No tasks found</b>Argus shows systemd --user jobs whose names start with an agent's key. <a href="https://github.com/Celeiritas/argus-ui#which-jobs-show-up">Learn how to add a task</a></div>`;
-  $('#main').innerHTML = top + (first ? dev + groups : groups + dev) + end;
-  if (devFocus) $('#devices .devagain')?.focus({preventScroll: true});
+  // written only when it changed (fresh()); then this 15 s redraw keeps the keyboard where it was (Check again, Pause, Unmark, a heading)
+  const html = top + (first ? dev + groups : groups + dev) + end, drew = fresh($('#main'), html, top + (first ? devKey + groups : groups + devKey) + endOf(''));
+  if (drew) {
+    const back = keepFocus();
+    $('#main').innerHTML = html;
+    wireFixes(); back();                  // after wireFixes: a hold button's label is its own until then
+    $$('.card.frozen').forEach(addStone);
+    if (armed) arm(armed, true);
+  }
   if (!only) askLately();
-  wireFixes();
-  $$('.card.frozen').forEach(addStone);
-  if (armed) arm(armed, true);
   look.retarget();
-  satellite.place(items);
+  // its eye goes into the trouble block just drawn. With no block, place() only checks whether all is well again, so it
+  // runs on every refresh: the server's first round can end (watch_ready) with nothing else new, and nothing is drawn then
+  // (round-5 review 3 N1: the eye stayed out, and "All is well again" was never said)
+  if (drew || !$('#main .tblock')) satellite.place(items);
+  settled('main');
 }
 /* ---------- alert files (docs/alerts.md): an agent's message on its task's card, or a card of its own ---------- */
 const alertsFor = j => (S.alerts || []).filter(a => a.job === j.job || (j.base && a.job === j.base));
@@ -651,9 +737,12 @@ function latelyHtml(evs, sinceAt) {
 }
 async function askLately() {
   if (Date.now() - lately.at < 10000) return; lately.at = Date.now();
+  const was = lately.html;
   try { const r = await fetch(url('api/events?limit=10'), {cache: 'no-store'}); const j = await r.json(); lately.html = latelyHtml(j.events || [], j.since); }
   catch (e) { lately.html = '<p class="quiet">Could not load what happened. It tries again with the next refresh.</p>'; lately.at = 0; }
-  const el = $('#lately'); if (el && el.innerHTML !== lately.html) el.innerHTML = lately.html;
+  // written when it changed, compared as written (the browser writes some characters back differently): render() already
+  // drew the last list, and a needless write would draw Watch again on the next refresh (fresh())
+  const el = $('#lately'); if (el && (lately.html !== was || !was)) el.innerHTML = lately.html;
 }
 // A failed task marked "Known, low priority" (j.known) is drawn in grey with when it was marked, and never counts as trouble.
 // The owner marks it here or on its Today row, and takes the mark off with Unmark (markKnown). Not a power: no hold.
@@ -661,8 +750,9 @@ const knownWhen = j => { const d = new Date(j.known); if (!j.known || isNaN(d)) 
   return d.toDateString() === new Date().toDateString() ? `today, ${since(j.known)}` : since(j.known); };
 function knownButton(j) {
   if (role() !== 'owner' || !failing(j)) return '';
-  return j.known ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="0" aria-label="Unmark ${esc(j.name)}: count it again">Unmark</button>`
-    : `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(j.name)} as known, low priority">Mark as known</button>`;
+  const busy = knownBusy.has(j.job) ? ' aria-disabled="true"' : '';       // its mark on the way: still busy after a redraw
+  return j.known ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="0"${busy} aria-label="Unmark ${esc(j.name)}: count it again">Unmark</button>`
+    : `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1"${busy} aria-label="Mark ${esc(j.name)} as known, low priority">Mark as known</button>`;
 }
 function card(j) {
   const fz = j.state === 'frozen', al = alertsFor(j), lvl = al.some(a => a.level === 'alert') ? 'alerted' : al.length ? 'warned' : '';
@@ -689,31 +779,65 @@ function addStone(c) {
   c.prepend(s);
 }
 const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
-async function refresh() { if (busy || holding()) return; try { const r = await fetch(url('api/state'), {cache: 'no-store'}); S = await r.json(); if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { d.open = true; loadLog(d); } }); } catch (e) {} }
+async function refresh() { if (busy || holding()) return; try { const r = await fetch(url('api/state'), {cache: 'no-store'}); S = await r.json(); if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; loadLog(d); } }); settled('main'); } catch (e) {} }   /* reopened only if it was drawn again (render() writes only a change), and that is not a change of its own */
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo
 // right after marking, and the keyboard goes to it (the row it was on has left Today); after Undo, back to the button.
-async function markKnown(job, on, name = job) {
-  let j = null;
-  try { const r = await fetch(url('api/known'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job, on})}); j = await r.json(); }
-  catch (e) { toast("Couldn't reach the server to change that. Check that it's on, then try again."); return false; }
-  if (!j || !j.ok) { toast((j && j.msg) || "Couldn't change that. Try again in a moment."); await refresh(); return false; }
-  await refresh();
-  // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey
-  if (on) $(`.card[data-job="${CSS.escape(job)}"]`)?.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
-  // the button was disabled while this ran, so focus had already dropped and the toast cannot learn where it came from:
-  // name the way back here, after focusing it (its focusin records an empty origin): the card's Unmark on Argus's page,
-  // looked up when needed, since Watch redraws every 15 s; on Today the row has gone, so landing() gives Today's heading
-  // (round-4 review SHOULD 1)
-  if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', fn: () => markKnown(job, false, name)}); $('#toastAct')?.focus();
-    toastFrom = () => $(`button[data-known="${CSS.escape(job)}"]`); }
-  else { toast(`${name} counts again.`); $(`button[data-known="${CSS.escape(job)}"]`)?.focus(); }
-  return true;
+// One request per task at a time. While it is on its way the task's button is busy, not disabled: a disabled button drops
+// keyboard focus to the page body at once, and a failure never put it back (round-5 review SHOULD 1). knownBusy keeps it
+// busy across Watch's redraw (knownButton()); Today's row leaves it out, so the busy mark alone never redraws Today.
+const knownBusy = new Set();
+const knownLook = (job, on) => $$(`button[data-known="${CSS.escape(job)}"]`).forEach(b => on ? b.setAttribute('aria-disabled', 'true') : b.removeAttribute('aria-disabled'));
+// a slow answer is said once, politely, after 400 ms ("Saving…"), and focus stays where it is; a fast one says nothing more.
+// The answer's toast says how it went, so the busy words go quietly when it comes. One polite region, never redrawn (as
+// devices.js #devsay: render() rebuilds #main every 15 s, and a region made anew is often not read)
+const knownSay = document.createElement('p'); knownSay.className = 'sr'; knownSay.id = 'knownSay'; knownSay.setAttribute('aria-live', 'polite'); document.body.append(knownSay);
+async function markKnown(job, on, name = job, undo = false) {
+  if (knownBusy.has(job)) return false;
+  knownBusy.add(job); knownLook(job, true);
+  const slow = setTimeout(() => { knownSay.textContent = 'Saving…'; }, 400);
+  const from = document.activeElement, y0 = scrollY;   // the button pressed, or where the toast's Undo gave focus back
+  // a refused or lost Undo keeps its Undo, focused, so it can be tried again from here (Today has no Unmark; round-5 S6);
+  // undo is true for the toast's Undo, since a click in Safari or Firefox on macOS leaves focus on the body (S2)
+  const said = msg => on || !undo ? toast(msg)
+    : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name, true)});
+  // once only: the finally below runs after refresh(), when a newer press of the same job may be busy (round-5 review 4 N3)
+  let freed = false;
+  const free = () => { if (freed) return; freed = true; clearTimeout(slow); knownBusy.delete(job); knownLook(job, false); if (!knownBusy.size) knownSay.textContent = ''; };
+  try {
+    let j = null;
+    // a request that hangs gives up after 15 s, so the button (or the toast's Undo) is never busy for good (NICE 5)
+    try { const r = await fetch(url('api/known'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job, on}), ...(AbortSignal.timeout ? {signal: AbortSignal.timeout(15000)} : {})}); j = await r.json(); }
+    catch (e) { free(); said("Couldn't reach the server to change that. Check that it's on, then try again."); return false; }
+    if (!j || !j.ok) {           // refused: the button is free again at once (focus is still on it), then the page catches up
+      free(); said((j && j.msg) || "Couldn't change that. Try again in a moment."); await refresh(); return false; }
+    // focus still where it was (or on this task's button redrawn, or nowhere: a tap in Safari focuses no button) means the
+    // reader waited, and focus goes on to the toast's Undo or the button; anywhere else, they moved on while the answer
+    // came, and focus stays where they went, and so does the view (round-5 review SHOULD 1, S4)
+    const at = document.activeElement, waited = !at || at === document.body || at === from || (!!from?.id && at.id === from.id) || !!at.matches?.(`button[data-known="${CSS.escape(job)}"]`);
+    free();                      // answered: the button and the toast's Undo work again at once, while the page catches up
+    // the way back from the toast's Undo, named after focusing it (its focusin records the button, which is gone on Today):
+    // the card's Unmark on Argus's page, looked up when needed, since Watch redraws every 15 s; if its card is folded away
+    // (a phone's All view), its group's link; on Today the row has gone, so landing() gives Today's heading (round-4 review
+    // SHOULD 1, round-5 NICE 3). Said first, then drawn: focus is on Undo before the redraw, which then leaves it alone, so
+    // it moves once (S1); Escape before that redraw skips the Mark button still showing (only an Unmark is the way back).
+    // Undo stays in the toast until its answer comes: "counts again" then gives focus straight to the button that came back
+    // (NICE 4)
+    const group = (S.jobs || []).find(x => x.job === job)?.persona;
+    if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name, true)});
+      if (waited) { $('#toastAct')?.focus(); toastFrom = () => $(`button[data-known="${CSS.escape(job)}"][data-on="0"]`) || (here !== 'home' && group ? $(`#h-${CSS.escape(group)}`)?.closest('a.ph') : null); } }
+    await refresh();
+    // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey; not
+    // once they have scrolled away meanwhile (a tap leaves focus on the button, or nowhere: round-5 review 2)
+    if (on && waited && Math.abs(scrollY - y0) < 48) $(`.card[data-job="${CSS.escape(job)}"]`)?.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
+    // the button that came back takes focus first, then the toast changes: one move (a toast without Undo gives focus back)
+    if (!on) { const back = waited && $(`button[data-known="${CSS.escape(job)}"]`); if (back) back.focus(); toast(`${name} counts again.`); }
+    return true;
+  } finally { free(); }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-known]'); if (!b || armed) return;     // a power in hand: the click casts it (below)
-  b.disabled = true;
   const j = (S?.jobs || []).find(x => x.job === b.dataset.known);
-  markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known).finally(() => { b.disabled = false; });
+  markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known);
 });
 async function post(what, job) { const r = await fetch(url('api/' + what), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job})}); return r.json(); }
 async function loadLog(d) { try { const r = await fetch(url('api/log/' + encodeURIComponent(d.dataset.log))); const j = await r.json(); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
