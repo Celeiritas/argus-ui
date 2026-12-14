@@ -335,10 +335,16 @@ function cutting(read) {
     if (k > CONVEX_CORNERS) throw new Refusal(TOO_ODD);
     if (contour[k - 1].equals(contour[0])) { contour.pop(); k--; }        // as ShapeUtils does
     const turn = holes?.length ? 0 : convex(contour);
-    if (turn) {                                            // a fan, wound as earcut winds its triangles (counter-clockwise)
-      const faces = [];
-      for (let i = 1; i < k - 1; i++) faces.push(turn > 0 ? [0, i, i + 1] : [0, i + 1, i]);
-      return faces;
+    if (turn) {                                            // a fan, wound as earcut winds its triangles (counter-clockwise),
+      const faces = [], o = contour[0];                    // kept only when every triangle of it turns that way, within
+      let ok = true, m = 0;                                // rounding (a straight run gives triangles of no area)
+      for (let i = 0; i < k; i++) m = Math.max(m, Math.abs(contour[i].x), Math.abs(contour[i].y));
+      for (let i = 1; i < k - 1 && ok; i++) {
+        const a = contour[i], b = contour[i + 1], ax = a.x - o.x, ay = a.y - o.y, bx = b.x - o.x, by = b.y - o.y, z = ax * by - ay * bx;
+        if (z * turn < -1e-12 * m * (Math.hypot(ax, ay) + Math.hypot(bx, by))) ok = false;
+        faces.push(turn > 0 ? [0, i, i + 1] : [0, i + 1, i]);
+      }
+      if (ok) return faces;
     }
     if (k > ODD_CORNERS) throw new Refusal(TOO_ODD);
     const t = performance.now();
@@ -350,10 +356,10 @@ function cutting(read) {
 // indices, and again for every morph channel of a BlendShape on it (each rebuilds the geometry: review, 4.74.1: 30
 // channels on a million quads took 49 s and 2.4 GB from 44 KB); Models (each is drawn on its own); NURBS curves, whose
 // cost grows with their order squared and their points (an order of 1001 took 10 s from 20 KB, 2 million points 3.5 GB)
-const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000;
+const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
 const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
 function fbxShape() {
-  const indices = new Map(), types = new Map(), links = [];
+  const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), links = [];
   let total = 0, models = 0, points = 0;
   return {
     polygons(geometry, n) {
@@ -367,17 +373,30 @@ function fbxShape() {
       if (name === 'Model' && ++models > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
       if (name === 'Deformer') { const k = String(id); if (!types.has(k)) types.set(k, new Set()); types.get(k).add(type); }
     },
+    shape(geometry, n) {                                  // a morph shape's Indexes: walked again by each channel that uses it
+      if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
+      const g = String(geometry); morphs.set(g, (morphs.get(g) || 0) + n);
+    },
     link(child, parent) { links.push(String(child), String(parent)); },
     order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
     points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
-    // ids are whole numbers (fbxArrays and fbxText see to it), so an id and its link name the same object; one pass over
-    // the links counts each BlendShape's channels, a second what its geometry costs again for each
+    // ids are whole numbers below 1e21 (fbxArrays and fbxText see to it), so an id and its link name the same object.
+    // Each channel of a BlendShape linked to a geometry rebuilds it: the geometry's indices and the channel's shape's
+    // Indexes are walked again, and the rebuilds themselves are counted, whatever they hold (review, 4.74.1: 9 million
+    // rebuilds of an empty geometry took 16 s). One pass over the links per step.
     end() {
-      const is = (id, type) => types.get(id)?.has(type), channels = new Map();
-      for (let i = 0; i < links.length; i += 2) if (is(links[i], 'BlendShapeChannel')) channels.set(links[i + 1], (channels.get(links[i + 1]) || 0) + 1);
-      let built = total;
-      for (let i = 0; i < links.length; i += 2)
-        if (is(links[i], 'BlendShape') && (built += (indices.get(links[i + 1]) || 0) * (channels.get(links[i]) || 0)) > MAX_INDICES) throw new Refusal(TOO_MANY);
+      const is = (id, type) => types.get(id)?.has(type), nch = new Map(), shaped = new Map();
+      for (let i = 0; i < links.length; i += 2) if (is(links[i + 1], 'BlendShapeChannel')) shaped.set(links[i + 1], (shaped.get(links[i + 1]) || 0) + (morphs.get(links[i]) || 0));
+      for (let i = 0; i < links.length; i += 2) if (is(links[i], 'BlendShapeChannel')) {
+        const b = links[i + 1]; nch.set(b, (nch.get(b) || 0) + 1); shapes.set(b, (shapes.get(b) || 0) + (shaped.get(links[i]) || 0));
+      }
+      let built = total, rebuilds = 0;
+      for (let i = 0; i < links.length; i += 2) {
+        if (!is(links[i], 'BlendShape')) continue;
+        const n = nch.get(links[i]) || 0;
+        if ((rebuilds += n) > MAX_REBUILDS) throw new Refusal(TOO_MANY);
+        if ((built += (indices.get(links[i + 1]) || 0) * n + (shapes.get(links[i]) || 0)) > MAX_INDICES) throw new Refusal(TOO_MANY);
+      }
     },
   };
 }
@@ -392,6 +411,7 @@ function fbxText(source) {
     const node = stack[indent - 1];
     if (node?.name === 'PolygonVertexIndex') shape.polygons(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
     else if (node?.name === 'Points') shape.points(values(line));
+    else if (node?.name === 'Indexes') shape.shape(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
   };
   const unquote = x => x.trim().replace(/^"/, '').replace(/"$/, ''), unquoted = x => x.replace(/^"/, '').replace(/"$/, '').trim();
   const lines = /[^\r\n]+/g;
@@ -403,7 +423,7 @@ function fbxText(source) {
     if ((x = line.match(begins))) {
       const name = unquote(x[1]), attrs = x[2].split(',').map(unquote), id = attrs[0] !== '' && !isNaN(parseInt(attrs[0])) ? parseInt(attrs[0]) : attrs[0];
       const parent = stack[indent - 1]?.name;
-      if (parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && typeof id !== 'number') throw new Refusal(SAY.broken);
+      if (parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !(Number.isInteger(id) && Math.abs(id) < 1e21)) throw new Refusal(SAY.broken);
       shape.object(name, parent, id, attrs.length > 1 ? attrs[2] : '');
       stack.push({name, id}); indent++;
     } else if ((x = line.match(property))) {
@@ -411,7 +431,7 @@ function fbxText(source) {
       if (name === 'a') array(value);
       else if (name === 'C' && stack[indent - 1]?.name === 'Connections') {
         const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]);
-        if (isNaN(child) || isNaN(parent)) throw new Refusal(SAY.broken);
+        if (!(Math.abs(child) < 1e21 && Math.abs(parent) < 1e21)) throw new Refusal(SAY.broken);
         shape.link(child, parent);
       }
       else if (name === 'Order') shape.order(value);
@@ -506,6 +526,7 @@ function fbxArrays(d) {
           vals.push(undefined);
           if (name === 'PolygonVertexIndex') shape.polygons(geometry, n);
           else if (name === 'Points') shape.points(n);
+          else if (name === 'Indexes') shape.shape(geometry, n);
           if (zipped) {
             total += want;
             if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
@@ -518,7 +539,7 @@ function fbxArrays(d) {
       // an id of an object FBXLoader links, and each end of a link, is a whole number in every file an exporter writes;
       // any other let ids that read alike stand for many objects (review, 4.74.1: 10.000001, 10.000002, ... all linked
       // as 10 made the work grow with their square), or hid a link from the count
-      const whole = x => typeof x === 'number' && Number.isInteger(x);
+      const whole = x => Number.isInteger(x) && Math.abs(x) < 1e21;      // from 1e21 String() writes 1e+21, which parseInt reads as 1
       if ((parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !whole(vals[0]))
         || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && whole(vals[2])))) throw broken();
       if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2]); }
