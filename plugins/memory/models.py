@@ -360,7 +360,7 @@ def card(info):
 def notes(info):
     """The diagnostic: what the model names but does not hold, what was refused, what the previewer cannot open."""
     out = []
-    if info['missing']: out.append('Names files it does not hold: ' + ', '.join(info['missing'][:20]) + '.')
+    if info['missing']: out.append('Missing from its file: ' + ', '.join(info['missing'][:20]) + '.')
     if info['refused']: out.append('Refused, never fetched (outside this file): ' + ', '.join(info['refused'][:20]) + '.')
     if info['unsupported']: out.append('The previewer cannot open ' + ', '.join(info['unsupported']) + '; download the file to open it elsewhere.')
     return _clean(' '.join(out), 1000)

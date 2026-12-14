@@ -7,6 +7,9 @@
 // something is not fine), with a mark beside it so the state never rests on colour; no status words (docs/memory.md).
 (() => {
   const MARK = {yes: '✓', no: '✕', unknown: '?', stale: '!', running: '↻'};
+  // 3D models (4.74.0, docs/mnemosyne-models.md): their formats, how a source of that kind is named, the previewer's cache
+  const MODEL_FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'], MODEL_CACHE = 'mnemosyne-models-v1';
+  const KIND_LABEL = {paper: 'Original paper', model: '3D model'};
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
   function facts(v, e) {
@@ -205,12 +208,17 @@
     const params = () => new URLSearchParams({kind: $('#lib-kind').value, collection: $('#lib-collection').value});
     const status = msg => { $('#lib-status').textContent = msg; };
     const chapterLabel = c => (c.label === `Chapter ${Number(c.number)}` ? c.label : `Chapter ${Number(c.number)}: ${c.label}`) + (c.linear === false ? ' (additional material)' : '');
-    const label = r => `${r.kind === 'paper' ? 'Original paper' : r.kind} · ${r.collection}`;
+    const label = r => `${KIND_LABEL[r.kind] || r.kind} · ${r.collection}`;
     // The book reader (4.69.0, plugins/memory/reader/): an original EPUB or PDF in pages. Its format is the original's suffix.
     const bookFormat = d => /\.(epub|pdf)$/i.exec(d.original || '')?.[1].toLowerCase() || '';
     // The library's title goes along (4.69.1): a PDF often has no title of its own, and the reader showed "Book".
     const bookLink = d => api.url('plugins/memory/reader/?' + new URLSearchParams({id: d.id, revision: d.revision, format: bookFormat(d),
       ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(einkActive() ? {eink: '1'} : {})}));
+    // The model previewer (4.74.0, plugins/memory/reader/model.html): a 3D model's original, by its recorded format
+    const modelFormat = d => d.original && MODEL_FORMATS.includes(d.file_format) ? d.file_format : '';
+    const modelLink = d => api.url('plugins/memory/reader/model.html?' + new URLSearchParams({id: d.id, revision: d.revision, format: modelFormat(d),
+      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(einkActive() ? {eink: '1'} : {})}));
+    const original = (d, file) => api.url(`api/memory/library/${file}?id=${encodeURIComponent(d.id)}&revision=${encodeURIComponent(d.revision)}`);
     function item(r, passage, recent = null) {
       const id = passage ? r.source_id : r.id;
       return `<article class="lib-result${recent ? ' lib-recent' : ''}"><h4>${e(r.title)}</h4><p class="lib-meta">${e(label(r))}${recent && !recent.changed ? (recent.book ? ` · ${Math.round(recent.fraction * 100)}% read` : ` · Section ${recent.offset + 1}`) : ''}${passage && r.pdf_page ? ` · PDF page ${Number(r.pdf_page)}` : ''}${r.chapter ? ` · ${e(chapterLabel(r.chapter))}` : ''}</p>
@@ -229,10 +237,12 @@
       details.dataset.loaded = '1'; const d = r.data;
       body.innerHTML = `
         ${bookFormat(d) ? `<a class="lib-read-book" href="${e(bookLink(d))}">Read book</a>` : ''}
+        ${modelFormat(d) ? `<a class="lib-read-book lib-preview-model" href="${e(modelLink(d))}">Preview model</a>` : ''}
         <details class="lib-reader"><summary>Read source text</summary><div class="lib-reader-body"><div class="lib-reader-tools"><button type="button" class="lib-save" disabled>Save place</button><button type="button" class="lib-resume" hidden>Resume reading</button></div><p class="lib-place-status lib-meta" role="status"></p><details class="lib-navigation"><summary>Jump to section</summary><form class="lib-jump"><label>Section number <input type="number" min="1" step="1" required inputmode="numeric" disabled></label><button type="submit" disabled>Read section</button></form></details><p class="lib-reader-status" role="status" tabindex="-1"></p><div class="lib-page" role="region" aria-label="Page of the source text"><p class="lib-reader-text lib-full"></p></div><p class="lib-page-status lib-meta" role="status" hidden></p><p class="lib-page-hint lib-meta" hidden>Tap the left or right edge, or press Page Up or Page Down, to turn the page.</p><div class="lib-reader-nav"><button type="button" class="lib-prev">Read previous section</button><button type="button" class="lib-next">Read next section</button></div></div></details>
         <details class="lib-file-details"><summary>View file details</summary><dl><dt>File format</dt><dd>${e(d.file_format || 'unknown')}</dd><dt>Authorship</dt><dd>${e(d.authorship)}</dd><dt>Source version</dt><dd>${e(d.source_version)}</dd><dt>Extraction</dt><dd>${e(d.health)} · ${e(d.extraction_version)}</dd><dt>Indexed</dt><dd>${e(d.indexed_at)}</dd><dt>Revision</dt><dd>${e(d.revision)}</dd></dl></details>
         ${d.url ? `<a href="${e(d.url)}" target="_blank" rel="noopener noreferrer">Open source website</a>` : ''}
-        ${d.original ? `<p class="lib-meta">Original: ${e(d.original.split('/').pop())}</p>${bookFormat(d) === 'epub' ? '' : `<a class="lib-original" href="${e(api.url('api/memory/library/original.pdf?id=' + encodeURIComponent(d.id) + '&revision=' + encodeURIComponent(d.revision)))}" target="_blank" rel="noopener">Open original PDF<span class="sr"> (opens in a new tab)</span></a>`}` : '<p class="lib-meta">No original file is connected to the viewer yet.</p>'}`;
+        ${d.original ? `<p class="lib-meta">Original: ${e(d.original.split('/').pop())}</p>${bookFormat(d) === 'pdf' ? `<a class="lib-original" href="${e(original(d, 'original.pdf'))}" target="_blank" rel="noopener">Open original PDF<span class="sr"> (opens in a new tab)</span></a>`
+          : modelFormat(d) ? `<a class="lib-original" href="${e(original(d, 'original.model'))}" download>Download the model file</a>` : ''}` : '<p class="lib-meta">No original file is connected to the viewer yet.</p>'}`;
       const reader = body.querySelector('.lib-reader'), readStatus = body.querySelector('.lib-reader-status');
       const text = body.querySelector('.lib-reader-text'), prev = body.querySelector('.lib-prev'), next = body.querySelector('.lib-next');
       const save = body.querySelector('.lib-save'), resume = body.querySelector('.lib-resume');
@@ -479,7 +489,7 @@
   const DONE_SAY = {approve: n => `Approved ${n}.`, reject: n => `Rejected ${n}.`, keep: n => `Kept ${n} for you.`};
   const VERB = {approve: 'Approve', keep: 'Move to Kept', reject: 'Reject'};   // one label for one verdict, named after its group (round 3)
   const WAS = {approve: 'approved', keep: 'kept', reject: 'rejected'};
-  const KIND_SAY = {paper: 'a paper', book: 'a book', summary: 'a summary', note: 'a note', guide: 'a guide', learning: 'one of our learnings', unknown: 'an unclassified source'};
+  const KIND_SAY = {paper: 'a paper', book: 'a book', summary: 'a summary', note: 'a note', guide: 'a guide', learning: 'one of our learnings', model: 'a 3D model', unknown: 'an unclassified source'};
   const STATE_SAY = {approved: 'Approved: Publish approved puts it in the library.', rejected: 'Rejected. Its file stays in the bin.'};
   // what the owner can do in each state, in this order; Reject sits apart, on the right, away from Approve
   const ACTS = {proposed: ['approve', 'keep', 'reject'], kept: ['approve', 'reject'], new: ['keep', 'reject'], approved: ['keep', 'reject'], rejected: ['keep']};
@@ -534,7 +544,7 @@
       const buttons = acts.map(v => `<button type="button" data-verdict="${v}" aria-describedby="${e(hid)}"${v === 'reject' ? ' class="bin-reject"' : ''}>${VERB[v]}</button>`).join('');
       return `<article class="lib-result bin-item" data-id="${e(i.id)}" data-name="${e(i.name)}" data-seen="${e(p?.ref || '')}">
         <h5 id="${e(hid)}" tabindex="-1">${e(i.name)}</h5>
-        <p class="lib-meta">${e(i.format === 'other' ? 'Other file' : String(i.format).toUpperCase())} · ${e(bytes(i.size))} · From ${e(from)} · ${e(when(i.received_at))}</p>
+        <p class="lib-meta">${e(i.format === 'other' ? 'Other file' : i.format === 'zip' ? 'ZIP with a 3D model' : String(i.format).toUpperCase())} · ${e(bytes(i.size))} · From ${e(from)} · ${e(when(i.received_at))}</p>
         ${o.note ? `<p class="lib-meta">${e(o.note)}</p>` : ''}${proposal(p)}${state}
         ${buttons ? `<div class="bin-acts">${buttons}</div>` : ''}</article>`;
     }
@@ -696,7 +706,7 @@
         + (d.remaining ? ` ${many(d.remaining, 'more approved file goes', 'more approved files go')} in the next round.` : '');
       $('#bin-plan').innerHTML = rows.map(i => `<li>${e(i.title || i.name)} into ${e(i.collection)}`
         + (i.previous_title ? `, ${i.action === 'restored' ? 'bringing back' : 'updating'} “${e(i.previous_title)}”` : '')
-        + (i.health !== 'ready' ? `: not searchable yet, ${e(heldSay(i.diagnostic, i.health))}` : '') + '</li>').join('');
+        + (i.health !== 'ready' ? `: not searchable yet, ${e(heldSay(i.diagnostic, i.health))}` : i.kind === 'model' && i.diagnostic ? ` (${e(lower(unstop(i.diagnostic)))})` : '') + '</li>').join('');
       const hold = $('#bin-hold'); hold.hidden = false; hold.focus();
     });
     api.holdConfirm($('#bin-hold'), async () => {
@@ -751,6 +761,17 @@
     fill(el, api, data); return data;
   }
 
+  // "Models kept on this device" (4.74.0): shown when the previewer keeps any on this browser (Cache Storage, same origin)
+  async function keptModels(el) {
+    try {
+      if (typeof caches === 'undefined' || !window.isSecureContext || !(await caches.has(MODEL_CACHE))) return;
+      const n = (await (await caches.open(MODEL_CACHE)).keys()).length;
+      if (!n) return;
+      el.querySelector('#lib-kept-say').textContent = n === 1 ? '1 model kept here' : `${n} models kept here`;
+      el.querySelector('.lib-kept').hidden = false;
+    } catch (_) { /* the line stays hidden: the library works without it */ }
+  }
+
   leafy.register('memory', {
     async show(el, api) {
       delete el.dataset.backupTouched;
@@ -759,7 +780,7 @@
           <h3 id="lib-heading">Recently checked out</h3>
           <form id="lib-search" role="search"><label for="lib-query" class="sr">Search your sources</label><input id="lib-query" type="search" maxlength="300" placeholder="Search a topic or phrase"><button type="submit" class="primary">Search</button></form>
           <details class="lib-filters"><summary>Filter sources <span id="lib-scope">All source types</span></summary>
-            <label>Source type<select id="lib-kind"><option value="paper">Original papers</option><option value="" selected>All source types</option><option value="book">Books</option><option value="learning">Our learnings</option><option value="note">Notes</option><option value="summary">Summaries</option><option value="guide">Guides</option><option value="unknown">Unclassified</option></select></label>
+            <label>Source type<select id="lib-kind"><option value="paper">Original papers</option><option value="" selected>All source types</option><option value="book">Books</option><option value="learning">Our learnings</option><option value="note">Notes</option><option value="summary">Summaries</option><option value="guide">Guides</option><option value="model">3D models</option><option value="unknown">Unclassified</option></select></label>
             <label>Collection<select id="lib-collection"><option value="">All collections</option></select></label>
             <label>Availability (browse only)<select id="lib-health"><option value="">Any status</option><option value="ready">Searchable</option><option value="pending">Pending extraction</option><option value="failed">Failed extraction</option><option value="suspect">Needs text review</option><option value="catalog-only">Catalog only</option><option value="unknown">Unknown</option></select></label>
           </details>
@@ -770,6 +791,7 @@
             <label class="lib-check"><input type="checkbox" id="lib-vibrate"> Vibrate when the side index moves</label>
           </details>
           <p class="lib-preview"><a id="lib-preview" href="${api.esc(api.url('plugins/memory/reading-room-preview.html'))}">Try the reading room preview</a><small>Sample books · Colorful shelves and a sliding index</small></p>
+          <p class="lib-preview lib-kept" hidden><a id="lib-kept" href="${api.esc(api.url('plugins/memory/reader/model.html'))}">Models kept on this device</a><small id="lib-kept-say"></small></p>
           <p id="lib-status" role="status" aria-live="polite"></p><div id="lib-results"></div><button id="lib-more" type="button" hidden>Show more sources</button>
         </section>
         <section class="panel mem-bin" id="bin" aria-labelledby="bin-heading" hidden>
@@ -812,6 +834,7 @@
       </div>`;
       el.querySelector('#mem-backups').addEventListener('click', e => { if (e.target.closest('summary')) el.dataset.backupTouched = '1'; });
       libraryUI(el, api, binUI(el, api));
+      keptModels(el);
       const btn = el.querySelector('#mem-backup'), why = el.querySelector('#mem-why');
       api.holdConfirm(btn, async () => {
         const r = await api.post('backup', {});

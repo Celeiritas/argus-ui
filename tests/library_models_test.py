@@ -316,7 +316,7 @@ class BinModelTest(ModelCase):
         self.approve(zip_of(files), 'cube.zip', title='Cube without its brick')
         r, _ = self.publish()
         self.assertEqual(r['items'][0]['health'], 'ready')
-        self.assertEqual(r['items'][0]['diagnostic'], 'Names files it does not hold: cube/brick.png.')
+        self.assertEqual(r['items'][0]['diagnostic'], 'Missing from its file: cube/brick.png.')
         d = lib.source(self.db, binmod.items(self.root)[0]['published']['id'])
         self.assertTrue(d['original'].endswith('.zip'))
 

@@ -1,0 +1,674 @@
+// Mnemosyne's model previewer (4.74.0, docs/mnemosyne-models.md): a 3D model from the library, drawn by three.js (MIT,
+// vendor/THIRD-PARTY.md) only when something changes. Turn it with a drag or the arrow keys, read what it holds, swap a
+// texture for this preview only, keep the model on this device. A model's own references (glTF uri, OBJ mtllib, MTL maps,
+// FBX file names) resolve only inside the one file the library stores; anything else is refused, listed and never requested.
+// URL: plugins/memory/reader/model.html?id=<64 hex>&revision=<64 hex>&format=glb|gltf|fbx|obj|stl|zip[&title=…][&eink=1]
+// Without an id it lists the models this device keeps.
+import * as THREE from './vendor/three/build/three.module.js';
+import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
+import { unzipSync } from './vendor/three/examples/jsm/libs/fflate.module.js';
+
+const HEX = /^[a-f0-9]{64}$/;
+const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
+const LABEL = {glb: 'GLB', gltf: 'glTF', fbx: 'FBX', obj: 'OBJ', stl: 'STL', zip: 'ZIP'};
+const MODEL_FILE = /\.(glb|gltf|fbx|obj|stl)$/i;
+const MB = 1048576, MAX_FILE = 40 * MB, MAX_UNPACKED = 160 * MB, MAX_FILES = 2000, MAX_IMAGE = 40 * MB;
+const CACHE = 'mnemosyne-models-v1';                     // Cache Storage: one answer per model revision (Keep on this device)
+const ZIPREF = 'mnemosyne-zip:/';                        // the loaders' path for references: never a real address
+const EMPTY = 'data:application/octet-stream;base64,';   // what a refused or missing reference gets: nothing, from nowhere
+const IMAGE = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp'};
+const IMAGE_TYPES = [...new Set(Object.values(IMAGE))];
+const DATA_TYPES = ['', 'application/octet-stream', 'application/gltf-buffer', ...IMAGE_TYPES];
+const UNSUPPORTED = {KHR_draco_mesh_compression: 'Draco-compressed meshes', EXT_meshopt_compression: 'meshopt-compressed meshes',
+  KHR_meshopt_compression: 'meshopt-compressed meshes', KHR_texture_basisu: 'KTX2 (Basis) textures'};
+
+const $ = s => document.querySelector(s);
+const query = new URLSearchParams(location.search);
+const id = query.get('id') || '', revision = query.get('revision') || '', asked = query.get('format') || '';
+const libraryTitle = (query.get('title') || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+const base = new URL('../../../', location.href);                  // <base>/ : this page is <base>/plugins/memory/reader/
+const api = path => new URL('api/memory/' + path, base);
+const modelURL = (i, r) => api('library/original.model?' + new URLSearchParams({id: i, revision: r})).href;
+const libraryLink = new URL('memory', base).href;
+const size = n => n < 1024 ? `${n} bytes` : n < MB ? `${Math.round(n / 1024)} KB` : `${(n / MB).toFixed(1)} MB`;
+const number = n => Number(n).toLocaleString('en');
+const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}); };
+class Refusal extends Error {}                                    // a plain sentence for the owner
+
+const SAY = {
+  link: 'This link to a model is not complete. Open the model from the library.',
+  offline: 'The library did not answer, so the model could not be downloaded. Try again when this device reaches the server.',
+  gone: 'This model changed or is no longer in the library. Open it again from the library.',
+  failed: 'The library could not send the model file. Try again in a moment.',
+  broken: 'This model could not be opened: it may be damaged, or use something the previewer does not read. Download the model file to open it in a 3D program.',
+  unsupported: 'The previewer cannot open how this model is compressed (see below). Download the model file to open it in a 3D program.',
+  webgl: 'This browser cannot draw 3D here (WebGL is off or missing), so the model is not shown. What it holds is listed below.',
+  lost: 'The 3D view stopped: the device took its graphics memory back. Choose Reset view to draw it again.',
+  noKeep: 'This browser cannot keep models: open the library at its secure (https://) address to keep them on this device.',
+  full: "This device's storage is full, so the model was not kept. Remove a kept model or free some space, then try again.",
+  refused: 'This browser refused to keep the model (private browsing or a storage setting can stop it). Nothing was kept.',
+  image: 'Choose a PNG, JPEG, WebP, GIF or BMP picture of up to 40 MB.',
+  badImage: 'That picture could not be read. Choose another one.',
+};
+function say(msg, link = '') {
+  const el = $('#say'); el.textContent = msg; el.hidden = !msg;
+  const a = document.createElement('a');
+  if (link === 'back') { a.href = libraryLink; a.textContent = 'Back to library'; el.append(' ', a); }
+  if (link === 'download' && HEX.test(id) && HEX.test(revision)) { a.href = modelURL(id, revision); a.setAttribute('download', ''); a.textContent = 'Download the model file'; el.append(' ', a); }
+}
+
+// ---- e-ink: ?eink=1, or the library's Reading settings (the same key and "Automatic" test as page.js and reader.js)
+const EINK_UA = ua => /\b(?:BOOX|Onyx)\b/i.test(ua) || /\b(?:NoteAir|NoteMax|Tab ?Ultra|Go ?10\.3|Palma|Poke ?\d|Nova ?(?:Air|Pro|\d)|Leaf ?\d)/.test(ua);
+function einkWanted() {
+  if (query.get('eink') === '1') return true;
+  let mode = 'auto';
+  try { mode = JSON.parse(localStorage.getItem('mnemosyne-reading-settings-v1') || '{}')?.eink || 'auto'; } catch (_) { /* default */ }
+  return mode === 'on' || (mode === 'auto' && (matchMedia('(update: slow)').matches || matchMedia('(monochrome)').matches || EINK_UA(navigator.userAgent)));
+}
+const eink = einkWanted();
+document.documentElement.classList.toggle('eink', eink);
+const still = eink || matchMedia('(prefers-reduced-motion: reduce)').matches;     // nothing here moves on its own either way
+$('#back').href = libraryLink;
+
+// ---- references: only inside the one stored file ---------------------------------------------------------------
+const dirOf = name => name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
+const extOf = name => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || '').toLowerCase();
+const normal = path => path.split('/').filter(p => p && p !== '.').join('/');
+const control = /[\u0000-\u001f\u007f]/;
+const unsafeName = n => !n || control.test(n) || n.startsWith('/') || /^[A-Za-z]:/.test(n)
+  || (n.endsWith('/') ? n.slice(0, -1) : n).split('/').some(p => p === '' || p === '.' || p === '..');
+const modelsIn = names => names.filter(n => !n.endsWith('/') && !n.split('/').some(p => p.startsWith('.') || p === '__MACOSX') && MODEL_FILE.test(n)).sort();
+
+// What a reference is (models.py classify, the same rules): data | found (a member) | missing | refused
+function classify(ref, dir, files) {
+  if (typeof ref !== 'string' || !ref) return {kind: 'refused', shown: '(not a file name)'};
+  if (/^data:/i.test(ref)) {
+    const type = ref.slice(5).split(',')[0].split(';')[0].trim().toLowerCase();
+    return DATA_TYPES.includes(type) ? {kind: 'data'} : {kind: 'refused', shown: 'data:' + type.slice(0, 60)};
+  }
+  const shown = ref.slice(0, 200);
+  if (control.test(ref)) return {kind: 'refused', shown: shown.replace(control, '?')};
+  let rel = ref;
+  try { rel = decodeURIComponent(ref); } catch (_) { /* a name with a bare % stays as it is */ }
+  rel = rel.replace(/\\/g, '/');
+  if (control.test(rel) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(rel) || rel.startsWith('/') || rel.split('/').includes('..')) return {kind: 'refused', shown};
+  const target = normal(dir ? dir + '/' + rel : rel);
+  return files.has(target) ? {kind: 'found', name: target} : {kind: 'missing', shown: target};
+}
+
+// The loaders' URL modifier: ZIPREF<n>/<reference> resolves against folder n; a member becomes a blob URL of a safe type;
+// data: of a safe type and this page's own blob: URLs pass; everything else gets EMPTY and is listed.
+function resolver(ctx) {
+  const blobFor = name => {
+    if (!ctx.blobs.has(name)) {
+      const url = URL.createObjectURL(new Blob([ctx.files.get(name)], {type: IMAGE[extOf(name)] || 'application/octet-stream'}));
+      ctx.blobs.set(name, url); ctx.names.set(url, name);
+    }
+    return ctx.blobs.get(name);
+  };
+  const answer = (r, url) => {
+    if (r.kind === 'data') return url;
+    if (r.kind === 'found') return blobFor(r.name);
+    ctx[r.kind].add(r.shown); return EMPTY;
+  };
+  return url => {
+    if (url.startsWith(ZIPREF)) {
+      const rest = url.slice(ZIPREF.length), cut = rest.indexOf('/'), dir = ctx.bases[Number(rest.slice(0, cut))];
+      if (cut < 1 || dir === undefined) { ctx.refused.add(rest.slice(0, 200)); return EMPTY; }
+      return answer(classify(rest.slice(cut + 1), dir, ctx.files), url);
+    }
+    if (url.startsWith('blob:' + location.origin + '/')) return url;           // made here (by a loader) from the file itself
+    return answer(classify(url, '', ctx.files), url);                          // data:, or a remote or absolute name: refused
+  };
+}
+const pathFor = (ctx, dir) => { let n = ctx.bases.indexOf(dir); if (n < 0) n = ctx.bases.push(dir) - 1; return `${ZIPREF}${n}/`; };
+
+// ---- reading the file --------------------------------------------------------------------------------------------
+function unzip(bytes) {
+  let declared = 0, count = 0; const seen = new Set();
+  let raw;
+  try {
+    raw = unzipSync(bytes, {filter(f) {
+      const name = f.name.replace(/\\/g, '/');
+      if (++count > MAX_FILES) throw new Refusal(`This ZIP holds more than ${MAX_FILES} files, too many for the previewer.`);
+      if (unsafeName(name)) throw new Refusal(`A file in this ZIP has a name that is not allowed: ${name.slice(0, 200).replace(control, '?')}.`);
+      if (f.compression !== 0 && f.compression !== 8) throw new Refusal('This ZIP uses a kind of compression the previewer cannot open.');
+      if (name.endsWith('/')) return false;
+      if (seen.has(name.toLowerCase())) throw new Refusal(`This ZIP holds two files named ${name.slice(0, 200)}.`);
+      seen.add(name.toLowerCase());
+      declared += f.originalSize;
+      if (declared > MAX_UNPACKED) throw new Refusal('This ZIP would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
+      return true;
+    }});
+  } catch (e) { if (e instanceof Refusal) throw e; throw new Refusal('This ZIP is damaged or incomplete, so it could not be opened.'); }
+  const files = new Map(Object.entries(raw).map(([n, b]) => [n.replace(/\\/g, '/'), b]));
+  const models = modelsIn([...files.keys()]);
+  if (!models.length) throw new Refusal('This ZIP holds no model file.');
+  if (models.length > 1) throw new Refusal('This ZIP holds more than one model, so the previewer cannot tell which to show.');
+  return {files, main: models[0], unpacked: [...files.values()].reduce((n, b) => n + b.byteLength, 0)};
+}
+
+function cleanGltf(doc, notes) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Refusal(SAY.broken);
+  for (const img of Array.isArray(doc.images) ? doc.images : []) {
+    if (img && typeof img === 'object' && 'mimeType' in img && !IMAGE_TYPES.includes(img.mimeType)) img.mimeType = 'application/octet-stream';
+  }
+  for (const ext of Array.isArray(doc.extensionsRequired) ? doc.extensionsRequired : []) if (UNSUPPORTED[ext]) notes.add(UNSUPPORTED[ext]);
+  return doc;
+}
+// The glTF the loader parses: its images' declared types limited to pictures (a blob it makes is never HTML or script)
+function gltfInput(data, inner, notes) {
+  const json = bytes => { try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^﻿/, '')); } catch (_) { throw new Refusal(SAY.broken); } };
+  if (inner === 'gltf') return JSON.stringify(cleanGltf(json(data), notes));
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data.byteLength < 20 || view.getUint32(0, true) !== 0x46546C67 || view.getUint32(16, true) !== 0x4E4F534A) throw new Refusal(SAY.broken);
+  const total = Math.min(view.getUint32(8, true), data.byteLength), length = view.getUint32(12, true);
+  if (20 + length > total) throw new Refusal(SAY.broken);
+  const js = new TextEncoder().encode(JSON.stringify(cleanGltf(json(data.subarray(20, 20 + length)), notes)));
+  const padded = js.length + (-js.length & 3), rest = data.subarray(20 + length, total);
+  const out = new Uint8Array(20 + padded + rest.length), w = new DataView(out.buffer);
+  w.setUint32(0, 0x46546C67, true); w.setUint32(4, 2, true); w.setUint32(8, out.length, true);
+  w.setUint32(12, padded, true); w.setUint32(16, 0x4E4F534A, true);
+  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + padded); out.set(rest, 20 + padded);
+  return out.buffer;
+}
+const own = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+const text = bytes => new TextDecoder().decode(bytes);
+
+// OBJLoader keeps a whole mtllib line as one name; the OBJ format allows several, separated by spaces (models.py _mtllibs)
+function mtllibs(rest, dir, files) {
+  rest = rest.trim();
+  if (!rest) return [];
+  return classify(rest, dir, files).kind === 'found' || !rest.includes(' ') ? [rest] : rest.split(/\s+/);
+}
+
+async function parse(bytes, fmt) {
+  let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
+  if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
+  const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set()};
+  model.refs = ctx;
+  const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(resolver(ctx));
+  let root, animations = [];
+  if (inner === 'glb' || inner === 'gltf') {
+    const input = gltfInput(data, inner, ctx.unsupported);
+    if (ctx.unsupported.size) return {inner, main, unpacked, files: files.size || 1, root: null, animations};
+    const {GLTFLoader} = await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
+    const gltf = await new Promise((ok, fail) => new GLTFLoader(manager).parse(input, pathFor(ctx, dir), ok, fail));
+    root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || [];
+  } else if (inner === 'fbx') {
+    const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
+    manager.addHandler(/\.tga$/i, new TGALoader(manager));
+    root = new FBXLoader(manager).parse(own(data), pathFor(ctx, dir)); animations = root.animations || [];
+  } else if (inner === 'obj') {
+    const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
+      import('./vendor/three/examples/jsm/loaders/MTLLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
+    manager.addHandler(/\.tga$/i, new TGALoader(manager));
+    const source = text(data), creators = [];
+    for (const line of source.split(/\r?\n/)) {
+      const l = line.trim();
+      if (!l.startsWith('mtllib ')) continue;
+      for (const lib of mtllibs(l.slice(7), dir, files)) {
+        const r = classify(lib, dir, files);
+        if (r.kind !== 'found') { if (r.kind !== 'data') ctx[r.kind].add(r.shown); continue; }
+        const c = new MTLLoader(manager).parse(text(files.get(r.name)), pathFor(ctx, dirOf(r.name)));
+        c.preload(); creators.push(c);
+      }
+    }
+    const loader = new OBJLoader(manager);
+    if (creators.length) loader.setMaterials({create: name => (creators.find(c => c.materialsInfo[name]) || creators[0]).create(name)});
+    root = loader.parse(source);
+  } else if (inner === 'stl') {
+    const {STLLoader} = await import('./vendor/three/examples/jsm/loaders/STLLoader.js');
+    const geometry = new STLLoader().parse(own(data));
+    if (!geometry.attributes.normal) geometry.computeVertexNormals();
+    root = new THREE.Group();
+    root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({name: 'STL surface', color: 0xb9b2a6, roughness: 0.8, metalness: 0,
+      vertexColors: Boolean(geometry.hasColors)})));
+  } else throw new Refusal(SAY.broken);
+  return {inner, main, unpacked, files: files.size || 1, root, animations};
+}
+
+// ---- what it holds -------------------------------------------------------------------------------------------------
+const materialsOf = o => (Array.isArray(o.material) ? o.material : [o.material]).filter(Boolean);
+function count(root, animations) {
+  let meshes = 0, triangles = 0, vertices = 0; const materials = new Set(), sources = new Map(), bones = new Set();
+  root.traverse(o => {
+    if (o.isBone) bones.add(o);
+    if (o.isSkinnedMesh && o.skeleton) o.skeleton.bones.forEach(b => bones.add(b));
+    if (!o.isMesh) return;
+    meshes++;
+    const g = o.geometry, pos = g?.attributes?.position, n = o.isInstancedMesh ? o.count : 1;
+    if (pos) {
+      let c = g.index ? g.index.count : pos.count;
+      if (Number.isFinite(g.drawRange?.count)) c = Math.min(c, g.drawRange.count);
+      triangles += Math.floor(c / 3) * n; vertices += pos.count * n;
+    }
+    for (const m of materialsOf(o)) {
+      materials.add(m);
+      for (const key of Object.keys(m)) {
+        const t = m[key];
+        if (!t || !t.isTexture || !t.source) continue;
+        const e = sources.get(t.source) || {source: t.source, textures: new Set(), usedBy: new Set(), name: ''};
+        e.textures.add(t); e.usedBy.add(m.name || 'an unnamed material'); e.name = e.name || t.name;
+        sources.set(t.source, e);
+      }
+    }
+  });
+  return {counts: {triangles, vertices, meshes, materials: materials.size, textures: sources.size, bones: bones.size, animations: animations.length},
+    materials: [...materials], textures: [...sources.values()]};
+}
+
+// ---- the view ------------------------------------------------------------------------------------------------------
+const model = {bytes: null, fmt: '', info: null, refs: null, counts: null, materials: [], textures: [], fromDevice: false, kept: false};
+const canvas = $('#view');
+let renderer = null, scene = null, camera = null, controls = null, root = null, studio = null, plain = null;
+let frames = 0, pending = false, dirty = false, wireframe = false, plainLight = false, disposed = false, lastGpu = null, ro = null;
+
+function draw() { renderer.render(scene, camera); }
+function render() {
+  if (!renderer || disposed) return;
+  if (document.hidden) { dirty = true; return; }                     // nothing is drawn while the tab is hidden
+  dirty = false; draw(); frames++;
+}
+function requestRender() {
+  if (pending || !renderer) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; render(); });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && dirty) requestRender(); });
+
+function makeRenderer() {
+  try { renderer = new THREE.WebGLRenderer({canvas, antialias: !eink, powerPreference: 'low-power'}); }
+  catch (_) { renderer = null; }
+  if (!renderer) return false;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  canvas.addEventListener('webglcontextlost', ev => { ev.preventDefault(); say(SAY.lost); });
+  canvas.addEventListener('webglcontextrestored', () => { say(''); requestRender(); });
+  return true;
+}
+
+function lights() {
+  studio = new THREE.Group(); plain = new THREE.Group();
+  studio.add(new THREE.HemisphereLight(0xffffff, 0x8a8174, 1.6));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-1, 1.5, 1);          // over the viewer's left shoulder
+  const aim = new THREE.Object3D(); aim.position.set(0, 0, -1); key.target = aim;
+  camera.add(key, aim);
+  studio.add(camera);
+  plain.add(new THREE.AmbientLight(0xffffff, Math.PI));                                          // flat: each colour as it is
+  plain.visible = false;
+  scene.add(studio, plain);
+}
+
+function fit() {
+  const box = new THREE.Box3().setFromObject(root), sphere = box.getBoundingSphere(new THREE.Sphere());
+  const radius = sphere.radius > 0 && Number.isFinite(sphere.radius) ? sphere.radius : 1, center = sphere.center;
+  const distance = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.15;
+  camera.near = distance / 100; camera.far = distance * 100; camera.updateProjectionMatrix();
+  camera.position.copy(center).add(new THREE.Vector3(1, 0.75, 1.3).normalize().multiplyScalar(distance));
+  controls.target.copy(center); controls.minDistance = radius * 0.05; controls.maxDistance = distance * 20;
+  controls.update(); controls.saveState();
+}
+
+function resize() {
+  if (!renderer) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); requestRender();
+}
+
+function show(parsed) {
+  scene = new THREE.Scene();
+  const dark = !eink && matchMedia('(prefers-color-scheme: dark)').matches;
+  scene.background = new THREE.Color(eink ? 0xffffff : dark ? 0x262421 : 0xe9e4da);
+  camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
+  root = parsed.root; scene.add(root); lights();
+  controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = false; controls.autoRotate = false; controls.screenSpacePanning = true;
+  // e-ink: one still picture at the end of a drag; elsewhere every change is drawn (once per frame at most)
+  controls.addEventListener('change', () => { if (!eink) requestRender(); });
+  controls.addEventListener('end', () => { if (eink) requestRender(); });
+  fit();
+  ro = new ResizeObserver(resize); ro.observe(canvas); resize();
+}
+
+// The keys (on the focused view): arrows turn it 15°, Shift + arrows move it, + and − zoom, Home puts it back
+const STEP = Math.PI / 12;
+function orbit(dTheta, dPhi) {
+  const offset = camera.position.clone().sub(controls.target), s = new THREE.Spherical().setFromVector3(offset);
+  s.theta += dTheta; s.phi = Math.min(Math.PI - 0.01, Math.max(0.01, s.phi + dPhi));
+  camera.position.copy(controls.target).add(offset.setFromSpherical(s)); camera.lookAt(controls.target);
+}
+function pan(dx, dy) {
+  camera.updateMatrix();
+  const d = camera.position.distanceTo(controls.target) * 0.1;
+  const move = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0).multiplyScalar(dx * d)
+    .add(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1).multiplyScalar(dy * d));
+  camera.position.add(move); controls.target.add(move);
+}
+function zoom(f) {
+  const offset = camera.position.clone().sub(controls.target);
+  const length = Math.min(controls.maxDistance, Math.max(controls.minDistance, offset.length() * f));
+  camera.position.copy(controls.target).add(offset.setLength(length));
+}
+function resetView() { if (!controls) return; controls.reset(); requestRender(); }
+canvas.addEventListener('keydown', ev => {
+  if (!controls || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  const k = ev.key;
+  if (k === 'ArrowLeft') ev.shiftKey ? pan(-1, 0) : orbit(-STEP, 0);
+  else if (k === 'ArrowRight') ev.shiftKey ? pan(1, 0) : orbit(STEP, 0);
+  else if (k === 'ArrowUp') ev.shiftKey ? pan(0, 1) : orbit(0, -STEP);
+  else if (k === 'ArrowDown') ev.shiftKey ? pan(0, -1) : orbit(0, STEP);
+  else if (k === '+' || k === '=') zoom(0.8);
+  else if (k === '-' || k === '_' || k === '−') zoom(1.25);
+  else if (k === 'Home') { ev.preventDefault(); resetView(); return; }
+  else return;
+  ev.preventDefault(); controls.update(); requestRender();
+});
+$('#reset').addEventListener('click', resetView);
+$('#wire').addEventListener('click', () => {
+  wireframe = !wireframe;
+  for (const m of model.materials) if ('wireframe' in m) m.wireframe = wireframe;
+  $('#wire').textContent = wireframe ? 'Hide wireframe' : 'Show wireframe'; requestRender();
+});
+$('#light').addEventListener('click', () => {
+  plainLight = !plainLight;
+  if (studio) { studio.children.forEach(c => { if (!c.isCamera) c.visible = !plainLight; }); camera.children.forEach(c => { c.visible = !plainLight; }); plain.visible = plainLight; }
+  $('#light').textContent = plainLight ? 'Use studio light' : 'Use plain light'; requestRender();
+});
+
+// ---- the side panel ------------------------------------------------------------------------------------------------
+function factsList(parsed) {
+  const c = model.counts, rows = [['Triangles', number(c.triangles)], ['Vertices', number(c.vertices)], ['Meshes', number(c.meshes)],
+    ['Materials', number(c.materials)], ['Textures', number(c.textures)], ['Bones', number(c.bones)], ['Animations', number(c.animations)],
+    ['Format', parsed.inner === model.fmt ? LABEL[model.fmt] : `${LABEL[parsed.inner]} in a ZIP`], ['File size', size(model.bytes.byteLength)]];
+  if (model.fmt === 'zip') rows.push(['Unpacked', `${size(parsed.unpacked)} in ${number(parsed.files)} files`]);
+  const dl = $('#counts'); dl.replaceChildren();
+  for (const [k, v] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dd.dataset.count = k.toLowerCase(); dl.append(dt, dd); }
+}
+function notesList() {
+  const r = model.refs, items = [];
+  if (r?.missing.size) items.push('Missing from its file, so not shown: ' + [...r.missing].join(', ') + '.');
+  if (r?.refused.size) items.push('Refused, never fetched (outside this file): ' + [...r.refused].join(', ') + '.');
+  if (r?.unsupported.size) items.push(`The previewer cannot open ${[...r.unsupported].join(', ')}. Download the model file to open it in a 3D program.`);
+  const ul = $('#note-list'); ul.replaceChildren(...items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  $('#notes').hidden = !items.length;
+}
+
+const textureName = (e, n) => {
+  if (e.name) return e.name;
+  const src = e.source.data?.src || '', member = model.refs?.names.get(src);
+  return member ? member.split('/').pop() : `Texture ${n + 1}`;
+};
+function texturesList() {
+  const ul = $('#texture-list'); ul.replaceChildren();
+  model.textures.forEach((e, n) => { e.label = textureName(e, n); });
+  model.textures.forEach((e, n) => {
+    const li = document.createElement('li'); li.className = 'tex'; li.dataset.texture = String(n);
+    const name = document.createElement('span'); name.className = 'tex-name'; name.textContent = e.label;
+    const img = e.source.data, meta = document.createElement('span'); meta.className = 'tex-meta';
+    meta.textContent = `${img?.width ? `${img.width} × ${img.height} px · ` : ''}used by ${[...e.usedBy].join(', ')}`;
+    const label = document.createElement('label'); label.textContent = 'Swap with';
+    const select = document.createElement('select'); select.id = `swap-${n}`;
+    model.textures.forEach((o, m) => { if (m !== n) select.add(new Option(`${o.label} (from this model)`, String(m))); });
+    select.add(new Option('An image file on this device…', 'file'));
+    label.append(select);
+    const tools = document.createElement('div'); tools.className = 'tools';
+    const swapButton = document.createElement('button'); swapButton.type = 'button'; swapButton.textContent = 'Swap texture'; swapButton.className = 'swap';
+    const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Put back'; back.className = 'put-back'; back.disabled = true;
+    swapButton.setAttribute('aria-describedby', `tex-${n}`); back.setAttribute('aria-describedby', `tex-${n}`); name.id = `tex-${n}`;
+    swapButton.addEventListener('click', () => {
+      if (select.value === 'file') { pick = n; $('#texture-file').value = ''; $('#texture-file').click(); return; }
+      const other = model.textures[Number(select.value)];
+      if (other) swap(n, other.original || other.source.data, null);
+    });
+    back.addEventListener('click', () => putBack(n));
+    tools.append(swapButton, back); li.append(name, meta, label, tools); ul.append(li);
+  });
+  $('#textures').hidden = !model.textures.length;
+}
+function refreshTexture(e) {
+  for (const t of e.textures) { t.dispose(); t.needsUpdate = true; }          // a picture of another size needs new GPU storage
+  e.source.needsUpdate = true; requestRender();
+}
+function release(e) {
+  if (e.owned?.close) e.owned.close();
+  if (e.ownedURL) URL.revokeObjectURL(e.ownedURL);
+  e.owned = null; e.ownedURL = '';
+}
+function swap(n, image, owned, ownedURL = '') {
+  const e = model.textures[n];
+  if (!e || !image) return;
+  if (!e.original) e.original = e.source.data;
+  release(e); e.owned = owned; e.ownedURL = ownedURL;
+  e.source.data = image; e.swapped = true; refreshTexture(e);
+  const li = $(`#texture-list [data-texture="${n}"]`); li.querySelector('.put-back').disabled = false;
+}
+function putBack(n) {
+  const e = model.textures[n];
+  if (!e?.original) return;
+  e.source.data = e.original; e.original = null; e.swapped = false; release(e); refreshTexture(e);
+  const li = $(`#texture-list [data-texture="${n}"]`); li.querySelector('.put-back').disabled = true; li.querySelector('.swap').focus();
+}
+let pick = -1;
+$('#texture-file').addEventListener('change', async () => {
+  const file = $('#texture-file').files[0], n = pick; pick = -1;
+  if (!file || n < 0) return;
+  if (!IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE) { say(SAY.image); return; }
+  const like = model.textures[n]?.original || model.textures[n]?.source.data;
+  try {
+    if (typeof ImageBitmap !== 'undefined' && like instanceof ImageBitmap) {   // the same kind of picture the loader made
+      const bitmap = await createImageBitmap(file, {premultiplyAlpha: 'none'}); swap(n, bitmap, bitmap);
+    } else {
+      const url = URL.createObjectURL(file), img = new Image(); img.src = url;
+      try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); throw e; }
+      swap(n, img, null, url);
+    }
+    say('');
+  } catch (_) { say(SAY.badImage); }
+});
+
+// ---- keeping it on this device ------------------------------------------------------------------------------------
+const canKeep = () => typeof caches !== 'undefined' && window.isSecureContext;
+const keepSay = msg => { $('#keep-say').textContent = msg; };
+async function keptCopy(url) {
+  if (!canKeep()) return null;
+  try { const res = await (await caches.open(CACHE)).match(url); return res ? new Uint8Array(await res.arrayBuffer()) : null; }
+  catch (_) { return null; }
+}
+async function keptRows() {
+  if (!canKeep() || !(await caches.has(CACHE))) return [];
+  const cache = await caches.open(CACHE), rows = [];
+  for (const req of await cache.keys()) {
+    const res = await cache.match(req), u = new URL(req.url), h = res?.headers;
+    if (!h) continue;
+    let title = '';
+    try { title = decodeURIComponent(h.get('X-Kept-Title') || ''); } catch (_) { /* shown without a title */ }
+    rows.push({url: req.url, id: u.searchParams.get('id') || '', revision: u.searchParams.get('revision') || '', title: title || 'Model',
+      format: h.get('X-Kept-Format') || '', bytes: Number(h.get('X-Kept-Bytes')) || 0, at: h.get('X-Kept-At') || ''});
+  }
+  return rows.filter(r => HEX.test(r.id) && HEX.test(r.revision) && FORMATS.includes(r.format)).sort((a, b) => b.at.localeCompare(a.at));
+}
+async function keptList() {
+  const sec = $('#kept'), ul = $('#kept-list'); sec.hidden = false;
+  if (!canKeep()) { $('#kept-say').textContent = SAY.noKeep; ul.replaceChildren(); return; }
+  let rows = [];
+  try { rows = await keptRows(); } catch (_) { $('#kept-say').textContent = SAY.refused; return; }
+  const total = rows.reduce((n, r) => n + r.bytes, 0);
+  $('#kept-say').textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'model' : 'models'} kept, ${size(total)} in all.`
+    : 'No models are kept on this device yet. Open a model from the library and choose Keep on this device.';
+  ul.replaceChildren(...rows.map(r => {
+    const li = document.createElement('li'); li.className = 'kept-row';
+    const what = document.createElement('span'); what.className = 'kept-what';
+    const t = document.createElement('span'); t.className = 'kept-title'; t.textContent = r.title;
+    const m = document.createElement('span'); m.className = 'kept-meta'; m.textContent = [LABEL[r.format], size(r.bytes), r.at && `kept ${when(r.at)}`].filter(Boolean).join(' · ');
+    what.append(t, m);
+    const open = document.createElement('a'); open.className = 'button'; open.textContent = 'Open';
+    open.href = 'model.html?' + new URLSearchParams({id: r.id, revision: r.revision, format: r.format, title: r.title, ...(eink ? {eink: '1'} : {})});
+    open.setAttribute('aria-label', `Open ${r.title}`);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', `Remove ${r.title} from this device`);
+    remove.addEventListener('click', async () => { await forget(r.url); $('#kept-h').focus?.(); });
+    li.append(what, open, remove); return li;
+  }));
+}
+async function forget(url) {
+  try { await (await caches.open(CACHE)).delete(url); } catch (_) { /* the list says what is still kept */ }
+  if (url === modelURL(id, revision)) { model.kept = false; keepButton(); keepSay('Removed from this device.'); }
+  await keptList();
+}
+function keepButton() { const b = $('#keep'); b.hidden = false; b.textContent = model.kept ? 'Remove from this device' : 'Keep on this device'; }
+async function keep() {
+  if (model.kept) return forget(modelURL(id, revision));
+  if (!canKeep()) { keepSay(SAY.noKeep); return; }
+  const n = model.bytes.byteLength;
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (est && Number.isFinite(est.quota) && est.quota - (est.usage || 0) < n + MB) { keepSay(SAY.full); return; }
+  } catch (_) { /* no estimate: try, and read the answer */ }
+  try { await navigator.storage?.persist?.(); } catch (_) { /* best effort: the browser may still clear it under pressure */ }
+  const headers = {'Content-Type': 'application/octet-stream', 'X-Kept-Bytes': String(n), 'X-Kept-Format': model.fmt,
+    'X-Kept-Title': encodeURIComponent(($('#title').textContent || 'Model').slice(0, 200)), 'X-Kept-At': new Date().toISOString()};
+  try { await (await caches.open(CACHE)).put(modelURL(id, revision), new Response(model.bytes, {headers})); }
+  catch (e) { keepSay(e?.name === 'QuotaExceededError' ? SAY.full : SAY.refused); return; }
+  model.kept = true; keepButton(); keepSay(`Kept on this device (${size(n)}). It opens from here next time, without downloading.`);
+  await keptList();
+}
+$('#keep').addEventListener('click', keep);
+
+// ---- opening -------------------------------------------------------------------------------------------------------
+function loading(msg, got = 0, total = 0) {
+  const box = $('#loading'), bar = $('#loading-bar');
+  box.hidden = !msg; if (!msg) return;
+  $('#loading-say').textContent = msg; bar.value = total ? Math.min(100, Math.round(got / total * 100)) : 100;
+}
+async function download(url) {
+  const ctl = new AbortController();
+  let res;
+  try { res = await fetch(url, {signal: ctl.signal, credentials: 'same-origin', cache: 'no-store'}); } catch (_) { throw new Refusal(SAY.offline); }
+  if (!res.ok) throw new Refusal(res.status === 400 || res.status === 404 ? SAY.gone : SAY.failed);
+  const total = Number(res.headers.get('Content-Length')) || 0;
+  const tooBig = n => new Refusal(`This model file is ${size(n)}; the previewer opens files up to 40 MB so a phone stays usable. Download the model file to open it in a 3D program.`);
+  if (total > MAX_FILE) { ctl.abort(); throw tooBig(total); }
+  const reader = res.body.getReader(), chunks = [];
+  let got = 0, shown = -1;
+  for (;;) {
+    let part;
+    try { part = await reader.read(); } catch (_) { throw new Refusal(SAY.offline); }
+    if (part.done) break;
+    got += part.value.byteLength;
+    if (got > MAX_FILE) { ctl.abort(); throw tooBig(got); }
+    chunks.push(part.value);
+    const step = total ? Math.floor(got / total * (eink ? 10 : 100)) : 0;            // e-ink: a new line every tenth, not every chunk
+    if (step !== shown) { shown = step; loading(`Downloading ${size(got)} of ${total ? size(total) : 'the model'}`, got, total); }
+  }
+  const out = new Uint8Array(got); let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+  return out;
+}
+async function sha256(bytes) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return [...d].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function sourceInfo() {
+  try {
+    const res = await fetch(api('library/source?' + new URLSearchParams({id, revision})), {credentials: 'same-origin', cache: 'no-store'});
+    return res.ok ? await res.json() : null;
+  } catch (_) { return null; }
+}
+
+let ready;
+window.mnemosyneModel = {                     // for tests and the curious: what the previewer shows, read-only
+  get ready() { return ready; },
+  state: () => ({camera: camera ? camera.position.toArray() : null, target: controls ? controls.target.toArray() : null, frames,
+    counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
+    swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
+    missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
+    gpu: renderer ? {...renderer.info.memory} : lastGpu}),
+  sample(x = 0.5, y = 0.5, r = 12) {           // the average colour of a square of the view, drawn now
+    if (!renderer || disposed) return null;
+    draw();
+    const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const side = r * 2, px = Math.max(0, Math.round(x * w) - r), py = Math.max(0, Math.round((1 - y) * h) - r), buf = new Uint8Array(side * side * 4);
+    gl.readPixels(px, py, side, side, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const sum = [0, 0, 0];
+    for (let i = 0; i < buf.length; i += 4) { sum[0] += buf[i]; sum[1] += buf[i + 1]; sum[2] += buf[i + 2]; }
+    return sum.map(s => Math.round(s / (side * side)));
+  },
+  dispose: () => dispose(),
+};
+
+async function open() {
+  $('#title').textContent = libraryTitle || 'Model'; document.title = `${libraryTitle || 'Model'} · Mnemosyne`;
+  $('#viewer').hidden = false; $('#side').hidden = false;
+  const url = modelURL(id, revision), link = $('#download'); link.href = url; link.hidden = false;
+  loading('Opening the model');
+  const info = await sourceInfo();
+  if (info?.title && !libraryTitle) { $('#title').textContent = info.title; document.title = `${info.title} · Mnemosyne`; }
+  model.fmt = FORMATS.includes(info?.file_format) ? info.file_format : asked;
+  let bytes = await keptCopy(url);
+  if (bytes && info?.original_sha256 && await sha256(bytes) !== info.original_sha256) {        // a damaged copy: away, and download
+    await forget(url); bytes = null;
+  }
+  model.fromDevice = Boolean(bytes); model.kept = Boolean(bytes);
+  if (bytes) loading('Opening the copy kept on this device');
+  else bytes = await download(url);
+  model.bytes = bytes; loading('Opening the model', 1, 1);
+  const parsed = await parse(bytes, model.fmt);
+  $('#facts').hidden = false; keepButton();
+  if (!parsed.root) {                                       // a compression the previewer does not decode: said, with the download
+    loading(''); notesList(); $('#no-view').hidden = false; $('#no-view').textContent = SAY.unsupported; canvas.hidden = true;
+    for (const b of ['#reset', '#wire', '#light']) $(b).disabled = true;
+    $('#counts').replaceChildren(); return 'unsupported';
+  }
+  const c = count(parsed.root, parsed.animations);
+  model.counts = c.counts; model.materials = c.materials; model.textures = c.textures;
+  factsList(parsed); notesList(); texturesList();
+  if (model.fromDevice) keepSay('Opened the copy kept on this device.');
+  loading('');
+  if (!makeRenderer()) {
+    canvas.hidden = true; $('#no-view').hidden = false; $('#no-view').textContent = SAY.webgl;
+    for (const b of ['#reset', '#wire', '#light']) $(b).disabled = true;
+    return 'counts-only';
+  }
+  show(parsed);
+  return 'shown';
+}
+
+function dispose() {
+  if (disposed) return;
+  disposed = true; ro?.disconnect();
+  root?.traverse(o => {
+    o.geometry?.dispose?.();
+    for (const m of materialsOf(o)) { for (const key of Object.keys(m)) if (m[key]?.isTexture) m[key].dispose(); m.dispose(); }
+  });
+  for (const e of model.textures) {
+    if (e.original) { e.source.data = e.original; e.original = null; }
+    release(e);
+    if (typeof ImageBitmap !== 'undefined' && e.source.data instanceof ImageBitmap) e.source.data.close();
+  }
+  for (const url of model.refs?.blobs.values() || []) URL.revokeObjectURL(url);
+  model.refs?.blobs.clear();
+  controls?.dispose();
+  // what is left after the model's own geometries and textures: three.js's shared 2 KB lighting table, which goes with the context
+  if (renderer) { const gl = renderer.getContext(); lastGpu = {...renderer.info.memory}; renderer.dispose(); renderer.forceContextLoss(); lastGpu.contextLost = gl.isContextLost(); renderer = null; }
+  model.bytes = null;
+}
+addEventListener('pagehide', dispose);
+addEventListener('pageshow', ev => { if (ev.persisted && disposed) location.reload(); });     // back from the history cache: draw anew
+$('#back').addEventListener('click', dispose);
+
+if (!id && !revision) {
+  $('#title').textContent = 'Models kept on this device'; document.title = 'Models kept on this device · Mnemosyne';
+  ready = keptList().then(() => 'kept-list');
+} else if (!HEX.test(id) || !HEX.test(revision) || !FORMATS.includes(asked)) {
+  $('#title').textContent = 'Model'; say(SAY.link, 'back'); ready = Promise.resolve('refused');
+} else {
+  ready = open().then(async r => { await keptList(); return r; }, async e => {
+    loading('');
+    say(e instanceof Refusal ? e.message : SAY.broken, e instanceof Refusal && (e.message === SAY.offline || e.message === SAY.gone) ? 'back' : 'download');
+    if (!(e instanceof Refusal)) console.warn('model previewer:', e);
+    $('#viewer').hidden = true; $('#side').hidden = true;
+    await keptList(); return 'refused';
+  });
+}

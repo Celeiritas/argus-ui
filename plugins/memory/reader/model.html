@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model · Mnemosyne</title>
+<link rel="stylesheet" href="model.css">
+<!-- Mnemosyne's model previewer (4.74.0, docs/mnemosyne-models.md): served with STRICT_FOLDER_HEADERS like the book reader,
+     so the only scripts that run are this folder's own files; nothing inline, and a model's own references resolve only
+     inside the one file the library stores (model.js). -->
+<script type="module" src="model.js"></script>
+</head>
+<body>
+<header id="bar">
+  <a id="back" href="../../../memory">Back to library</a>
+  <h1 id="title">Opening the model</h1>
+</header>
+<p id="say" role="status" aria-live="polite" hidden></p>
+<main id="main">
+  <section id="viewer" aria-labelledby="title" hidden>
+    <div id="stage">
+      <canvas id="view" tabindex="0" role="application" aria-roledescription="3D view" aria-label="Model view" aria-describedby="keys"></canvas>
+      <div id="loading" role="status" aria-live="polite" hidden>
+        <progress id="loading-bar" max="100" aria-labelledby="loading-say"></progress>
+        <p id="loading-say">Opening the model</p>
+      </div>
+      <p id="no-view" hidden></p>
+    </div>
+    <p id="keys" class="hint">Drag or use the arrow keys to turn it. Shift and the arrow keys move it, + and − zoom, Home puts it back.</p>
+    <div class="tools" role="group" aria-label="View">
+      <button id="reset" type="button">Reset view</button>
+      <button id="wire" type="button">Show wireframe</button>
+      <button id="light" type="button">Use plain light</button>
+    </div>
+  </section>
+  <aside id="side" hidden>
+    <section id="facts" aria-labelledby="facts-h" hidden>
+      <h2 id="facts-h">What it holds</h2>
+      <dl id="counts"></dl>
+      <div class="tools">
+        <button id="keep" type="button" hidden>Keep on this device</button>
+        <a id="download" class="button" href="#" download hidden>Download the model file</a>
+      </div>
+      <p id="keep-say" class="small" role="status" aria-live="polite"></p>
+    </section>
+    <section id="notes" aria-labelledby="notes-h" hidden>
+      <h2 id="notes-h">Files it names</h2>
+      <ul id="note-list"></ul>
+    </section>
+    <section id="textures" aria-labelledby="textures-h" hidden>
+      <h2 id="textures-h">Textures</h2>
+      <p class="small">Swapping is for this preview only: nothing is sent or saved, and the model file is not changed.</p>
+      <ul id="texture-list"></ul>
+      <input id="texture-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
+    </section>
+  </aside>
+  <section id="kept" aria-labelledby="kept-h" hidden>
+    <h2 id="kept-h" tabindex="-1">Models kept on this device</h2>
+    <p id="kept-say" class="small" role="status" aria-live="polite"></p>
+    <ul id="kept-list"></ul>
+  </section>
+</main>
+</body>
+</html>
