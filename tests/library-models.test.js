@@ -4,7 +4,7 @@
 // previewer, whose counts equal expected.json for GLB, OBJ in a ZIP, STL and FBX; the keyboard and a drag move the camera,
 // Reset view and Home put it back; wireframe and plain light; a texture swapped with another and with a picture from this
 // device changes the pixels and Put back restores them, with no request sent; Keep on this device, opened again with the
-// network refused for the file, the Library's "Models kept on this device", Remove; storage full said plainly; a refused
+// network refused for the file, the Library's "See models kept on this device", Remove; storage full said plainly; a refused
 // reference never requested; a 41 MB answer and a ZIP declaring 1 GB refused; no WebGL: a sentence and the counts; reduced
 // motion; e-ink draws once at the end of a drag; a hidden tab draws nothing; dispose frees the GPU; 1440 px and 375 px,
 // 44 px targets, no sideways scroll, no page errors. When this browser has no WebGL even with SwiftShader, it says so and
@@ -229,7 +229,7 @@ run(async browser => {
   const previewer = p.url();                                   // the Library, in the same browser profile (its Cache Storage)
   await p.goto(BASE + 'memory');
   await p.locator('.lib-kept').waitFor({timeout: 5000});
-  check(/1 model kept here/.test(await p.locator('.lib-kept').innerText()), 'the Library says "Models kept on this device" when it keeps one');
+  check(/^See models kept on this device/.test(await p.locator('.lib-kept').innerText()) && /1 model kept here/.test(await p.locator('.lib-kept').innerText()), 'the Library says "See models kept on this device" when it keeps one');
   await p.goto(previewer); await ready(p);
   await p.locator('#keep').click();
   await p.locator('#keep-say', {hasText: 'Removed from this device.'}).waitFor({timeout: 5000});

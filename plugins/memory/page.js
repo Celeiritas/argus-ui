@@ -761,7 +761,7 @@
     fill(el, api, data); return data;
   }
 
-  // "Models kept on this device" (4.74.0): shown when the previewer keeps any on this browser (Cache Storage, same origin)
+  // "See models kept on this device" (4.74.0): shown when the previewer keeps any on this browser (Cache Storage, same origin)
   async function keptModels(el) {
     try {
       if (typeof caches === 'undefined' || !window.isSecureContext || !(await caches.has(MODEL_CACHE))) return;
@@ -791,7 +791,7 @@
             <label class="lib-check"><input type="checkbox" id="lib-vibrate"> Vibrate when the side index moves</label>
           </details>
           <p class="lib-preview"><a id="lib-preview" href="${api.esc(api.url('plugins/memory/reading-room-preview.html'))}">Try the reading room preview</a><small>Sample books · Colorful shelves and a sliding index</small></p>
-          <p class="lib-preview lib-kept" hidden><a id="lib-kept" href="${api.esc(api.url('plugins/memory/reader/model.html'))}">Models kept on this device</a><small id="lib-kept-say"></small></p>
+          <p class="lib-preview lib-kept" hidden><a id="lib-kept" href="${api.esc(api.url('plugins/memory/reader/model.html'))}">See models kept on this device</a><small id="lib-kept-say"></small></p>
           <p id="lib-status" role="status" aria-live="polite"></p><div id="lib-results"></div><button id="lib-more" type="button" hidden>Show more sources</button>
         </section>
         <section class="panel mem-bin" id="bin" aria-labelledby="bin-heading" hidden>
