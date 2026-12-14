@@ -47,6 +47,8 @@ const SAY = {
   noKeep: 'This browser cannot keep models: open the library at its secure (https://) address to keep them on this device.',
   full: "This device's storage is full, so the model was not kept. Remove a kept model or free some space, then try again.",
   refused: 'This browser refused to keep the model (private browsing or a storage setting can stop it). Nothing was kept.',
+  unchecked: 'The copy kept on this device cannot be checked while the library does not answer, so it was not opened. Try again when this device reaches the server.',
+  changed: 'The copy kept on this device had changed since it was kept, so it was removed. The library did not answer, so the model could not be downloaded again: try again when this device reaches the server.',
   image: 'Choose a PNG, JPEG, WebP, GIF or BMP picture of up to 40 MB.',
   badImage: 'That picture could not be read. Choose another one.',
 };
@@ -535,10 +537,15 @@ $('#texture-file').addEventListener('change', async () => {
 // ---- keeping it on this device ------------------------------------------------------------------------------------
 const canKeep = () => typeof caches !== 'undefined' && window.isSecureContext;
 const keepSay = msg => { $('#keep-say').textContent = msg; };
+// A kept copy and the SHA-256 it was kept with (its own record of what it should be; review, 4.74.0)
 async function keptCopy(url) {
   if (!canKeep()) return null;
-  try { const res = await (await caches.open(CACHE)).match(url); return res ? new Uint8Array(await res.arrayBuffer()) : null; }
-  catch (_) { return null; }
+  try {
+    const res = await (await caches.open(CACHE)).match(url);
+    if (!res) return null;
+    const sha = (res.headers.get('X-Kept-Sha256') || '').toLowerCase();
+    return {bytes: new Uint8Array(await res.arrayBuffer()), sha: HEX.test(sha) ? sha : ''};
+  } catch (_) { return null; }
 }
 async function keptRows() {
   if (!canKeep() || !(await caches.has(CACHE))) return [];
@@ -590,7 +597,9 @@ async function keep() {
     if (est && Number.isFinite(est.quota) && est.quota - (est.usage || 0) < n + MB) { keepSay(SAY.full); return; }
   } catch (_) { /* no estimate: try, and read the answer */ }
   try { await navigator.storage?.persist?.(); } catch (_) { /* best effort: the browser may still clear it under pressure */ }
-  const headers = {'Content-Type': 'application/octet-stream', 'X-Kept-Bytes': String(n), 'X-Kept-Format': model.fmt,
+  let sha;
+  try { sha = await sha256(model.bytes); } catch (_) { keepSay(SAY.refused); return; }
+  const headers = {'Content-Type': 'application/octet-stream', 'X-Kept-Bytes': String(n), 'X-Kept-Format': model.fmt, 'X-Kept-Sha256': sha,
     'X-Kept-Title': encodeURIComponent(($('#title').textContent || 'Model').slice(0, 200)), 'X-Kept-At': new Date().toISOString()};
   try { await (await caches.open(CACHE)).put(modelURL(id, revision), new Response(model.bytes, {headers})); }
   catch (e) { keepSay(e?.name === 'QuotaExceededError' ? SAY.full : SAY.refused); return; }
@@ -669,9 +678,17 @@ async function open() {
   const info = await sourceInfo();
   if (info?.title && !libraryTitle) { $('#title').textContent = info.title; document.title = `${info.title} · Mnemosyne`; }
   model.fmt = FORMATS.includes(info?.file_format) ? info.file_format : asked;
-  let bytes = await keptCopy(url);
-  if (bytes && info?.original_sha256 && await sha256(bytes) !== info.original_sha256) {        // a damaged copy: away, and download
-    await forget(url); bytes = null;
+  // A kept copy opens only when it is what it was kept as, and what the library says, when the library answers;
+  // with neither to check it against, it is not opened (review, 4.74.0: a changed copy opened while the library was away)
+  let bytes = null;
+  const copy = await keptCopy(url);
+  if (copy) {
+    const got = await sha256(copy.bytes), library = HEX.test(info?.original_sha256 || '') ? info.original_sha256 : '';
+    if ((copy.sha && got !== copy.sha) || (library && got !== library)) {
+      await forget(url);
+      if (!info) throw new Refusal(SAY.changed, 'back');                     // a damaged copy: away, and download if the library is there
+    } else if (!copy.sha && !library) throw new Refusal(SAY.unchecked, 'back');
+    else bytes = copy.bytes;
   }
   model.fromDevice = Boolean(bytes); model.kept = Boolean(bytes);
   if (bytes) loading('Opening the copy kept on this device');

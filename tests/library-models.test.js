@@ -221,6 +221,10 @@ run(async browser => {
   await p.reload(); r = await ready(p);
   s = await state(p);
   check(s.fromDevice && r !== 'refused' && s.counts?.triangles === 14, 'with the file refused by the network, it opens from this device');
+  await p.route(/library\/source/, q => q.fulfill({status: 503, body: ''}));
+  await p.reload(); r = await ready(p); s = await state(p);
+  check(s.fromDevice && r !== 'refused' && s.counts?.triangles === 14, 'with the library not answering too, the copy opens: it matches the SHA-256 it was kept with');
+  await p.unroute(/library\/source/);
   await p.unroute(/original\.model/);
   const previewer = p.url();                                   // the Library, in the same browser profile (its Cache Storage)
   await p.goto(BASE + 'memory');
@@ -237,6 +241,44 @@ run(async browser => {
   check(await p.evaluate(async () => (await (await caches.open('mnemosyne-models-v1')).keys()).length) === 0 && (await p.locator('#keep').textContent()) === 'Keep on this device',
     'storage full is said plainly and nothing is kept');
   check(!p.errors.length, 'no page errors in the previewer' + (p.errors.length ? ': ' + p.errors.join(' | ') : ''));
+
+  // ---- a kept copy that changed, or cannot be checked, never opens unchecked (review, 4.74.0)
+  {
+    const q = await page(b, 1440, 900), cache = 'mnemosyne-models-v1';
+    await q.goto(link('cube.glb')); await ready(q);
+    await q.locator('#keep').click(); await q.locator('#keep-say', {hasText: 'Kept on this device'}).waitFor({timeout: 5000});
+    const kept = await q.evaluate(async c => { const r = await (await caches.open(c)).match((await (await caches.open(c)).keys())[0]); return r.headers.get('X-Kept-Sha256'); }, cache);
+    check(/^[a-f0-9]{64}$/.test(kept || ''), 'a kept copy carries the SHA-256 it was kept with');
+    // flip: one byte changed, its record kept; drop: its record removed; resign: changed and recorded as changed
+    const alter = how => q.evaluate(async ([c, how]) => {
+      const box = await caches.open(c), [req] = await box.keys(), res = await box.match(req), bytes = new Uint8Array(await res.arrayBuffer());
+      const headers = new Headers(res.headers);
+      if (how === 'drop') headers.delete('X-Kept-Sha256'); else bytes[bytes.length - 1] ^= 0xff;
+      if (how === 'resign') headers.set('X-Kept-Sha256', [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join(''));
+      await box.put(req, new Response(bytes, {headers}));
+    }, [cache, how]);
+    const keptCount = () => q.evaluate(async c => (await (await caches.open(c)).keys()).length, cache);
+    const down = async () => { await q.route(/library\/source/, x => x.fulfill({status: 503, body: ''})); await q.route(/original\.model/, x => x.abort()); };
+    const up = async () => { await q.unroute(/library\/source/); await q.unroute(/original\.model/); };
+    await alter('flip'); await down();
+    await q.reload(); let got = await ready(q);
+    check(got === 'refused' && /had changed since it was kept, so it was removed/.test(await q.locator('#say').textContent()) && await keptCount() === 0,
+      'a changed copy with the library away is not opened, is removed, and says so');
+    check(await q.locator('#say a', {hasText: 'Back to library'}).count() === 1, 'and offers Back to library');
+    await up(); await q.reload(); await ready(q);
+    await q.locator('#keep').click(); await q.locator('#keep-say', {hasText: 'Kept on this device'}).waitFor({timeout: 5000});
+    await alter('drop'); await down();
+    await q.reload(); got = await ready(q);
+    check(got === 'refused' && /cannot be checked while the library does not answer/.test(await q.locator('#say').textContent()) && await keptCount() === 1,
+      'a copy without its SHA-256 and the library away is not opened, and is kept for later');
+    await up(); await q.reload(); got = await ready(q);
+    check(got !== 'refused' && (await state(q)).fromDevice, 'with the library back, that copy is checked against the library and opens');
+    await alter('resign');
+    await q.reload(); got = await ready(q); const st = await state(q);
+    check(got !== 'refused' && !st.fromDevice && !st.kept && await keptCount() === 0, 'a copy the library disagrees with is removed and the model downloaded again');
+    check(!q.errors.length, 'no page errors with changed copies' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
 
   // ---- the other formats' counts
   for (const name of ['cube-obj.zip', 'cube.stl', 'cube.fbx']) {
