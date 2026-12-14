@@ -212,11 +212,13 @@ cognitive annoyance of the alert is taking up space, same with Mentor. I don't n
   known**, a plain button on its card on Argus's page and on its row on Today (the owner's; no hold: it changes what reminds
   him, not what runs), sends `POST api/known` `{"job": "<task>", "on": true}`; a toast says *<task> is marked as known, low
   priority. It comes back if it fails another way.* with **Undo** (focused). While the answer comes the button is busy
-  (`aria-disabled`, dimmed), never `disabled`, so keyboard focus stays on it: a refused or lost request leaves focus there,
-  and a reader who moved on while it waited keeps their place (focus goes to Undo only if it was still on the button). Undo
-  stays in the toast, busy, until its own answer; then focus goes once, straight to the button that came back. Marked, the task leaves "N things need you" and
+  (`aria-disabled`, a dashed edge; not faded, so its focus ring keeps its contrast), never `disabled`, so keyboard focus
+  stays on it: a refused or lost request (no answer in 15 s counts as lost) leaves focus there, and a reader who moved on
+  while it waited keeps their place and their view (focus goes to Undo, before the page redraws, only if it was still on
+  the button). Undo stays in the toast, busy, until its own answer; then focus goes once, straight to the button that came
+  back. A refused or lost Undo keeps an Undo in the toast, focused, to try again. Marked, the task leaves "N things need you" and
   every count, never buzzes, is not a need in the summary, and Argus's line (in More) says so quietly: *All 12 tasks well · 1 known*. On
-  Argus's page it stays (sorted below the others; the view follows it when he marks it there), all in grey (`.card.known`: its pill in `--frost`, its name and values in `--powder`), with *Known, low priority · marked today, 5:40 PM*
+  Argus's page it stays (sorted below the others; the view follows it when he marks it there and waits for the answer), all in grey (`.card.known`: its pill in `--frost`, its name and values in `--powder`), with *Known, low priority · marked today, 5:40 PM*
   and **Unmark** (`"on": false`).
 - **It comes back by itself.** The mark keeps the failure's **fingerprint**: systemd's `Result` and `ExecMainStatus` and the
   codes of the task's failing checks (`exit-code/1/`, `fingerprint()`). The server checks every mark on each state and every

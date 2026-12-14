@@ -111,6 +111,7 @@ const home = (() => {
       li.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(12px)'}], {duration: 200, easing: 'ease-in', fill: 'forwards'}).finished.then(() => li.remove(), () => li.remove()); });
     wireFixes();                           // the fix buttons are press-and-hold (holdConfirm), as on Watch
     back();                                // after the leaving rows went in (inert: never a twin) and the fix buttons took their labels
+    knownBusy.forEach(j => knownLook(j, true));   // a Mark as known still waiting for its answer keeps its busy look (round-5 N2)
     if (had > 0 && !list.length) look.react('content');       // Needs you just emptied: Argus gives a slow, contented blink
     had = list.length; seen = keys;
   }

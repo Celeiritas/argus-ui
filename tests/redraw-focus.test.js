@@ -2,7 +2,8 @@
 // Visible). SHOULD 1: "Mark as known" is busy (aria-disabled), never disabled, while its answer comes, so a failed or slow
 // answer leaves focus on it, and a slow success leaves focus where the reader went in the meantime. SHOULD 2: Watch's 15 s
 // redraw (refresh() -> render() replaces #main) puts focus back on the same control, or the one in its place, never the page
-// body (core.js keepFocus()). The happy path (focus to the toast's Undo) stays in tests/quiet.test.js.
+// body (core.js keepFocus()), and a refresh that changes nothing writes nothing (round-5 review of 4.73.1, S2). The happy
+// path (focus to the toast's Undo) stays in tests/quiet.test.js.
 const {BASE, check, page, units, run} = require('./lib');
 const JOB = 'hermes-rename';
 const settle = fn => async r => { try { await fn(r); } catch (e) { if (!/closed|disposed/i.test(String(e && e.message))) throw e; } };
@@ -46,13 +47,23 @@ run(async b => {
     await p.waitForFunction(() => /Couldn't reach the server/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
     f = await focus(p);
     check(f.known === JOB && !f.busy, `${w} px: no answer at all ("Couldn't reach the server") leaves focus on Mark as known (${JSON.stringify(f)})`);
+    if (w === 1440) {   // NICE 5: a request that hangs gives up (after 15 s, 400 ms here) and the button is free again, focused
+      await p.unroute('**/api/known'); await p.route('**/api/known', () => {});                  // never answered
+      await p.evaluate(() => { window.__timeout = AbortSignal.timeout; AbortSignal.timeout = () => window.__timeout.call(AbortSignal, 400); });
+      await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+      const waiting = (await focus(p)).busy;
+      await p.waitForTimeout(900); f = await focus(p);
+      check(waiting === 'true' && f.known === JOB && !f.busy, `${w} px: a request that never answers gives up; the button is free again and keeps focus (${JSON.stringify({waiting, ...f})})`);
+      await p.evaluate(() => { AbortSignal.timeout = window.__timeout; });
+    }
     // a slow answer (1.5 s): busy and dimmed while it waits, a second press sends nothing, focus stays on it
     await p.unroute('**/api/known');
     let sent = 0; await p.route('**/api/known', async r => { sent++; await new Promise(z => setTimeout(z, 1500)); await r.continue(); });
     await p.keyboard.press('Enter'); await p.waitForTimeout(200);
     f = await focus(p);
-    const look = await btn().evaluate(e => ({opacity: getComputedStyle(e).opacity, disabled: e.disabled}));
-    check(f.known === JOB && f.busy === 'true' && !look.disabled && +look.opacity < .6, `${w} px: while it waits the button keeps focus, reads busy (aria-disabled) and is dimmed (${JSON.stringify({...f, ...look})})`);
+    const look = await btn().evaluate(e => { const c = getComputedStyle(e); return {opacity: c.opacity, border: c.borderTopStyle, disabled: e.disabled}; });
+    // it looks busy (a dashed edge) at full strength: an opacity would dim its focus ring too (round-5 review S5)
+    check(f.known === JOB && f.busy === 'true' && !look.disabled && look.border === 'dashed' && look.opacity === '1', `${w} px: while it waits the button keeps focus, reads busy (aria-disabled) and looks busy, not faded (${JSON.stringify({...f, ...look})})`);
     await p.keyboard.press('Enter'); await p.waitForTimeout(100);
     check(sent === 1, `${w} px: a second press while it waits sends nothing (${sent} sent)`);
     // the reader moves on while it waits: focus stays where they went when the answer comes
@@ -73,7 +84,9 @@ run(async b => {
   await p.goto(BASE + 'argus'); await p.locator('.card').first().waitFor({timeout: 6000}).catch(() => {});
   await p.waitForTimeout(500);
   // redraw(): refresh() as the 15 s timer calls it; the element that had focus must be gone (a real redraw), focus on its twin
+  // (a refresh that changes nothing writes nothing: forget what was written, so this one is drawn again)
   const redraw = async how => p.evaluate(async how => { window.__was = document.activeElement; const y = scrollY;
+    delete written.main; delete written.nav;
     if (how === 'refresh') await refresh(); else render();
     return {gone: !window.__was.isConnected, moved: Math.abs(scrollY - y)}; }, how);
   const pause = p.locator('.card button[data-act="freeze"]').first(), pjob = await pause.evaluate(e => e.closest('.card').dataset.job);
@@ -81,9 +94,20 @@ run(async b => {
   let r = await redraw('refresh'), f = await focus(p);
   check(r.gone && f.act === 'freeze' && f.job === pjob, `a Pause button keeps focus through the 15 s redraw (${JSON.stringify({...f, ...r})})`);
   check(r.moved === 0, `and the page does not scroll to it (${r.moved} px)`);
+  // S2: a refresh that changes nothing leaves the focused control as it is: no new element, no focus move to read out again
+  const same = await p.evaluate(async () => { const a = document.activeElement, moves = []; const on = e => moves.push(e.target.tagName);
+    document.addEventListener('focusin', on); await refresh(); await refresh(); document.removeEventListener('focusin', on);
+    return {kept: document.activeElement === a && a.isConnected, moves}; });
+  check(same.kept && same.moves.length === 0, `S2: two refreshes with nothing new keep the very same Pause button, no focus moves (${JSON.stringify(same)})`);
   const sum = p.locator(`.card[data-job="${pjob}"] summary`);
   await sum.focus(); r = await redraw('refresh'); f = await focus(p);
   check(r.gone && f.tag === 'SUMMARY' && f.job === pjob, `"Show log" keeps focus (${JSON.stringify(f)})`);
+  // an open log: drawn again once (opening it touched the page), then left alone; it stays open, its text fetched anew
+  await sum.focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
+  const lg = await p.evaluate(async () => { await refresh(); const a = document.activeElement; await refresh(); await refresh();
+    return {kept: document.activeElement === a && a.isConnected, open: !!a.closest('details')?.open, tag: a.tagName}; });
+  check(lg.kept && lg.open, `an open log stays open, and refreshes with nothing new leave its "Show log" as it is (${JSON.stringify(lg)})`);
+  await sum.focus(); await p.keyboard.press('Enter');                  // closed again
   const chip = p.locator('#nav a').nth(1), ch = await chip.getAttribute('href');
   await chip.focus(); r = await redraw('refresh'); f = await focus(p);
   check(r.gone && f.href === ch, `an agent chip (${ch}) keeps focus; the chips are drawn again too (${JSON.stringify(f)})`);
@@ -95,10 +119,13 @@ run(async b => {
   r = await p.evaluate(j => { window.__was = document.activeElement; S.jobs.find(x => x.job === j).state = 'frozen'; render(); return {gone: !window.__was.isConnected}; }, pjob);
   f = await focus(p);
   check(r.gone && f.act === 'thaw' && f.job === pjob, `Pause turned into Resume: focus is on Resume, in the same place (${JSON.stringify(f)})`);
-  // its card has gone altogether: the page's heading, never the body
-  r = await p.evaluate(j => { window.__was = document.activeElement; S.jobs = S.jobs.filter(x => x.job !== j); render(); return {gone: !window.__was.isConnected}; }, pjob);
+  // its card has gone altogether: its group's link if the group is still there (round-5 review S3), else the page's heading
+  r = await p.evaluate(j => { window.__was = document.activeElement; const g = S.jobs.find(x => x.job === j).persona;
+    S.jobs = S.jobs.filter(x => x.job !== j); render(); const h = document.getElementById('h-' + g);
+    return {gone: !window.__was.isConnected, group: h ? h.closest('a.ph')?.getAttribute('href') : null}; }, pjob);
   f = await focus(p);
-  check(r.gone && !f.body && /^H[12]$/.test(f.tag), `its card gone: focus goes to the page's heading, not the body (${JSON.stringify(f)})`);
+  check(r.gone && !f.body && (r.group ? f.tag === 'A' && f.href === r.group : /^H[12]$/.test(f.tag)),
+    `its card gone: focus goes to its group's link (${r.group}), or the page's heading if the group went; never the body (${JSON.stringify(f)})`);
   // focus outside the redrawn parts (the More button, the sections bar) is left alone
   await p.evaluate(() => refresh());
   const out = p.locator('#tabs a, #tabbar a, [data-more]').filter({visible: true}).first();
@@ -121,12 +148,22 @@ run(async b => {
     r = await redraw('refresh'); f = await focus(p);
     check(r.gone && f.id === 'devices-h', `phone, All view: the Devices heading keeps focus (${JSON.stringify(f)})`);
   } else check(false, 'phone, All view: the Devices heading is there');
+  // M1: redraws with a control focused do not scroll the phone (scroll anchoring moved it 41 px a redraw)
+  const m1 = await p.evaluate(async () => {
+    const btn = $('.card button[data-act="freeze"]'); if (!btn) return null;
+    btn.scrollIntoView({block: 'center'}); await new Promise(z => setTimeout(z, 100)); btn.focus({preventScroll: true});
+    const y0 = scrollY;
+    for (let i = 0; i < 3; i++) { delete written.main; render(); await new Promise(z => requestAnimationFrame(() => requestAnimationFrame(z))); }
+    return {dy: scrollY - y0, y0, act: document.activeElement.dataset?.act || document.activeElement.tagName};
+  });
+  check(!!m1 && m1.y0 > 0 && m1.dy === 0 && m1.act === 'freeze', `phone: three redraws with Pause focused do not scroll the page (${JSON.stringify(m1)})`);
   // NICE 3: a Known on the phone's All view folds its group away (its card is gone): Escape on the toast's Undo goes to the
   // group's link, never a heading inside that link; and landing() never picks such a heading
   await p.locator(`.card[data-job="${JOB}"]`).waitFor({timeout: 6000}).catch(() => {});
   if (await p.locator(`.card[data-job="${JOB}"] button.knownbtn[data-on="1"]`).count()) {
     await p.locator(`.card[data-job="${JOB}"] button.knownbtn[data-on="1"]`).focus(); await p.keyboard.press('Enter');
     await p.waitForFunction(() => document.activeElement?.id === 'toastAct', null, {timeout: 6000}).catch(() => {});
+    await p.waitForFunction(j => !document.querySelector(`button.knownbtn[data-known="${j}"]`), JOB, {timeout: 6000}).catch(() => {});   // Undo comes first now (S1), then the redraw folds it
     await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     f = await focus(p);
     const inLink = await p.evaluate(() => !!document.activeElement?.closest('a.ph') && document.activeElement.matches('a.ph'));
@@ -136,6 +173,20 @@ run(async b => {
   const land = await p.evaluate(() => { const h = landing(); return {tag: h.tagName, id: h.id, inLink: !!h.parentElement?.closest('a,button')}; });
   check(!land.inLink, `phone, All view: landing() never picks a heading inside a link (${JSON.stringify(land)})`);
 
+  // S4: a slow Mark as known on Hermes' page, and the reader moves on meanwhile: the view stays where they are; it does not
+  // follow the card down (round-5 review S4)
+  await p.setViewportSize({width: 412, height: 600}); await p.goto(BASE + 'hermes');
+  await p.locator(`.card[data-job="${JOB}"] button.knownbtn[data-on="1"]`).waitFor({timeout: 6000}).catch(() => {});
+  await p.route('**/api/known', async r => { await new Promise(z => setTimeout(z, 1200)); await r.continue(); });
+  await p.locator(`.card[data-job="${JOB}"] button.knownbtn`).focus(); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+  const went = await p.evaluate(() => { const a = [...document.querySelectorAll('#nav a, #main a.ph')].find(e => e.getClientRects().length);
+    scrollTo(0, 0); a.focus({preventScroll: true}); return {href: a.getAttribute('href'), tall: document.documentElement.scrollHeight > innerHeight + 40}; });
+  await p.waitForFunction(() => /marked as known/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 6000}).catch(() => {});
+  await p.waitForTimeout(900);
+  const s4 = await p.evaluate(() => ({y: scrollY, href: document.activeElement?.getAttribute?.('href')}));
+  check(went.tall && s4.y === 0 && s4.href === went.href, `phone, Hermes' page: a slow mark does not scroll to its card once the reader moved on (${JSON.stringify({...went, ...s4})})`);
+  await p.unroute('**/api/known'); await known(p, false);
+
   // NICE 1: on a plugin page, landing() is a heading you can see, not the page title kept for screen readers (h2.sr, 1 px)
   await p.setViewportSize({width: 1440, height: 900}); await p.goto(BASE + 'memory'); await p.waitForTimeout(1200);
   const pl = await p.evaluate(() => { const h = landing(), r = h.getBoundingClientRect(); return {tag: h.tagName, id: h.id, sr: h.classList.contains('sr'), w: Math.round(r.width), h: Math.round(r.height)}; });
@@ -144,14 +195,34 @@ run(async b => {
   // NICE 4: Undo by keyboard on Today moves focus once, from the toast's Undo straight to the "Mark as known" that came back
   await p.goto(BASE); await settled(p); await p.waitForTimeout(400);
   const tb = p.locator(`#main .need:not(.leaving) button.knownbtn[data-known="${JOB}"]`);
-  await tb.focus(); await p.keyboard.press('Enter');
-  await p.waitForFunction(() => document.activeElement?.id === 'toastAct', null, {timeout: 6000}).catch(() => {});
+  await tb.focus();
   await p.evaluate(() => { window.__moves = []; document.addEventListener('focusin', e => window.__moves.push(e.target.id || e.target.dataset?.known || e.target.tagName)); });
+  // S1: Mark as known by keyboard moves focus once, to the toast's Undo (before 4.73.1's review: to Today's heading first,
+  // when the redraw took the row away, then to Undo)
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.activeElement?.id === 'toastAct', null, {timeout: 6000}).catch(() => {});
+  await p.waitForTimeout(800);                                         // the redraw that takes the row away
+  let moves = await p.evaluate(() => window.__moves.splice(0));
+  check(moves.length === 1 && moves[0] === 'toastAct' && !!(await jobNow(p)).known, `S1: Mark as known by keyboard moves focus once, to Undo (${JSON.stringify(moves)})`);
   await p.keyboard.press('Enter');
   await p.waitForFunction(j => document.activeElement?.dataset?.known === j, JOB, {timeout: 6000}).catch(() => {});
   await p.waitForTimeout(400);
-  const moves = await p.evaluate(() => window.__moves);
+  moves = await p.evaluate(() => window.__moves.splice(0));
   check(moves.length === 1 && moves[0] === JOB && !(await jobNow(p)).known, `Undo by keyboard: focus moves once, to the button that came back (${JSON.stringify(moves)})`);
+  // S6: Undo refused on Today (no Unmark there): the toast keeps an Undo, focused and free, which works when tried again
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.activeElement?.id === 'toastAct', null, {timeout: 6000}).catch(() => {});
+  await p.route('**/api/known', r => r.fulfill({status: 500, json: {ok: false, msg: 'Could not save that (test).'}}));   // pressed at once: the redraw may still be going
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => /still marked as known/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
+  await p.waitForTimeout(300);
+  let f6 = await focus(p);
+  check(/still marked as known/.test(await p.locator('#toastText').textContent()) && f6.id === 'toastAct' && !f6.busy && await p.locator('#toastAct').isVisible() && !!(await jobNow(p)).known,
+    `S6: a refused Undo keeps an Undo in the toast, focused and free (${JSON.stringify(f6)}, "${await p.locator('#toastText').textContent()}")`);
+  await p.unroute('**/api/known'); await p.keyboard.press('Enter');
+  await p.waitForFunction(j => document.activeElement?.dataset?.known === j, JOB, {timeout: 6000}).catch(() => {});
+  f6 = await focus(p);
+  check(f6.known === JOB && !(await jobNow(p)).known, `S6: tried again, Undo works and focus goes to the button that came back (${JSON.stringify(f6)})`);
 
   check(opened.every(x => x.errors.length === 0), 'no page errors ' + opened.flatMap(x => x.errors).join(' | '));
   } finally {
