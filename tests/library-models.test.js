@@ -480,6 +480,11 @@ run(async browser => {
     r = await serve('fbx', polygon([...Array.from({length: 19999}, (_, i) => [i / 20000, 0, 0]), [0.5, 1, 0]]));
     const straight = await state(q);
     check(r.got !== 'refused' && straight.counts?.triangles === 19998 && r.t < 10000, `an FBX polygon of 20,000 corners, most in a straight line, opens as a fan in ${r.t} ms (${JSON.stringify(straight.counts)}): ${r.said}`);
+    const side = (a, b, n) => Array.from({length: n}, (_, i) => [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, 0]);
+    const quad = [[0, 0], [3.7, 1.3], [2.9, 4.1], [-0.6, 3.3]];
+    r = await serve('fbx', polygon(quad.flatMap((p, i) => side(p, quad[(i + 1) % 4], 1000))));
+    const slanted = await state(q);
+    check(r.got !== 'refused' && slanted.counts?.triangles === 3998 && r.t < 10000, `a slanted quad of 4,000 corners along its edges opens as a fan (${JSON.stringify(slanted.counts)}): ${r.said}`);
     const N = 2048, star = Array.from({length: N}, (_, i) => (i * (N / 2 - 1)) % N); star[N - 1] = -(star[N - 1] + 1);
     r = await serve('fbx', mesh(Array.from({length: N}, (_, i) => [Math.cos(2 * Math.PI * i / N), Math.sin(2 * Math.PI * i / N), 0]).flat(), star));
     check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `an FBX star polygon of 2,048 corners is refused in ${r.t} ms (review 3: earcut took 10 s): ${r.said}`);
@@ -509,7 +514,7 @@ run(async browser => {
     r = await serve('fbx', morphed(300000, 9));
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an FBX of 900,000 indices rebuilt by 9 morph targets is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', morphed(300000, 9, n => ['D', n + 0.5]));
-    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `the same with BlendShape ids written 10.5 (linked as 10) is refused in ${r.t} ms: ${r.said}`);
+    check(r.got === 'refused' && /could not be opened/.test(r.said) && r.t < 4000, `the same with BlendShape ids written 10.5 (FBXLoader links them as 10) is refused as damaged in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', morphed(1000, 5));
     const morphs = await state(q);
     check(r.got !== 'refused' && morphs.counts?.triangles === 1000, `an FBX with 5 morph targets opens (${r.got}, ${JSON.stringify(morphs.counts)}): ${r.said}`);
