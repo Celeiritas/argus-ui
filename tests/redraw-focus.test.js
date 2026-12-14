@@ -346,6 +346,15 @@ run(async b => {
     const y1 = await lh.evaluate(e => e.getBoundingClientRect().top), grew = await p.locator('#devbody li, #devbody .dev, #devbody [data-device]').count();
     check(order && Math.abs(y1 - y0) <= 2, `S3: phone, All view: the Devices list growing above leaves "What happened lately" where it was (moved ${Math.round(y1 - y0)} px; devices drawn: ${grew})`);
   } else check(false, 'S3: phone, All view shows "What happened lately"');
+  // round-5 review 5: the Devices list shrinking (6 to 1) while the reader is at the end of the page moves the view once, not
+  // twice (the page coming back by itself near its end, then the panel's own step on top)
+  await p.unroute('**/api/devices*'); await p.route('**/api/devices*', devs(6));
+  await p.evaluate(() => devices.ask(true)); await p.waitForTimeout(300);
+  const sh0 = await lh.evaluate(e => { scrollTo(0, document.documentElement.scrollHeight); return new Promise(z => setTimeout(() => z({top: e.getBoundingClientRect().top, panel: $('#devbody').getBoundingClientRect().top}), 200)); });
+  await p.unroute('**/api/devices*'); await p.route('**/api/devices*', devs(1));
+  await p.evaluate(() => devices.ask(true)); await p.waitForTimeout(400);
+  const sh1 = await lh.evaluate(e => e.getBoundingClientRect().top);
+  check(sh0.panel < 0 && Math.abs(sh1 - sh0.top) <= 2, `phone, All view: the Devices list shrinking above, at the end of the page, leaves "What happened lately" where it was (moved ${Math.round(sh1 - sh0.top)} px; panel top ${Math.round(sh0.panel)})`);
   await p.unroute('**/api/devices*'); await p.emulateMedia({reducedMotion: null});
   // round-5 review 4 M1: with reduced motion (every property gets a 1 ms transition, scene.css) the trouble block's eye, added
   // after the write, settles a frame or more later; redraws with a control focused must still not scroll the phone

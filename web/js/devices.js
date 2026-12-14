@@ -53,12 +53,13 @@ const devices = (() => {
     const box = $('#devbody'); if (!box) return;
     tpl.innerHTML = body();
     if (tpl.innerHTML !== box.innerHTML) {
-      // where scroll anchoring is off (#main on a phone, argus.css), the panel keeps the view still itself: when it starts above
-      // the top of the screen, the page moves by what it grew or shrank, so what the reader looks at below stays put (round-5
-      // review 3 S3: a list of 6 devices moved it 247 px)
-      const off = getComputedStyle($('#main')).overflowAnchor === 'none', top = box.getBoundingClientRect().top, h0 = box.offsetHeight;
+      // where scroll anchoring is off (#main on Watch at every width, on Today; argus.css), the panel keeps the view still
+      // itself: when it starts above the top of the screen, the page goes to where it was plus what the panel grew or shrank,
+      // so what the reader looks at below stays put (round-5 review 3 S3: a list of 6 devices moved it 247 px). A place, not a
+      // step: near the end of the page a shrink has already pulled the page back by itself (round-5 review 5)
+      const off = getComputedStyle($('#main')).overflowAnchor === 'none', top = box.getBoundingClientRect().top, h0 = box.offsetHeight, y0 = scrollY;
       const back = keepFocus(box); box.innerHTML = tpl.innerHTML; back();
-      if (off && top < 0) scrollBy(0, box.offsetHeight - h0);
+      if (off && top < 0) scrollTo(scrollX, y0 + box.offsetHeight - h0);
     }
     if (location.hash === '#devices' && !scrolled && data) { scrolled = true; $('#devices')?.scrollIntoView({block: 'start'}); }
   }
