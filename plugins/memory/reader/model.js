@@ -236,7 +236,7 @@ function cleanGltf(doc, notes) {
   return doc;
 }
 const GLTF_ITEMS = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16}, GLTF_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4};
-const MAX_NODES = 20000, TOO_MANY_PARTS = 'This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.';
+const MAX_NODES = 20000, MAX_NAMES = 100000, TOO_MANY_PARTS = 'This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.';
 // The glTF the loader parses: its images' declared types limited to pictures (a blob it makes is never HTML or script)
 function gltfInput(data, inner, notes) {
   const json = bytes => { try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^﻿/, '')); } catch (_) { throw new Refusal(SAY.broken); } };
@@ -281,54 +281,66 @@ function mtllibs(rest, dir, files) {
 // The arrays are zlib streams, as FBXLoader's unzlibSync reads them. Each check costs a 32 KB window, so their number
 // is capped too (review, 4.74.0: 1.4 million tiny ones in 40 MB ran for minutes).
 const FBX_ITEM = {f: 4, i: 4, d: 8, l: 8, b: 1, c: 1}, FBX_PLAIN = {Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8}, FBX_PACKED = 25000;
-function inflatesTo(src, size, each = null) {
+function inflatesTo(src, size) {
   let got = 0, over = false;
-  const inflate = new Unzlib(chunk => { got += chunk.length; if (got > size) over = true; else if (each) each(chunk); });
+  const inflate = new Unzlib(chunk => { got += chunk.length; if (got > size) over = true; });
   try {
     for (let p = 0; p < src.length && !over; p += INFLATE_STEP) inflate.push(src.subarray(p, Math.min(src.length, p + INFLATE_STEP)), p + INFLATE_STEP >= src.length);
-  } catch (e) { if (e instanceof Refusal) throw e; return false; }
+  } catch (_) { return false; }
   return !over && got === size;
 }
 // What a model draws, counted before a loader builds it: one polygon or face of millions of corners is millions of
 // triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
 const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
 const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
-// FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows faster than the
-// square of a degenerate polygon's corners (review, 4.74.0: one of 20,000 took 14 s from an 874-byte file). Each polygon
-// of more than four corners costs its corners squared, and all of them at most NGON_COST: about 1.5 s at worst.
-const NGON_COST = 40000000;
+// FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
+// a polygon's corners when they repeat (review, 4.74.0: one of 20,000 took 14 s from an 874-byte file). Its calls are
+// watched while the FBX is read (cutting()): a convex polygon of up to 200,000 corners or another of up to 4,096 is cut
+// (about 0.3 s and 0.5 s at worst), a larger one is refused, and so are polygons that take more than 3 s in all.
+const CONVEX_CORNERS = 200000, ODD_CORNERS = 4096, CUTTING_MS = 3000;
 const TOO_ODD = 'This FBX has polygons with too many corners for the previewer to cut into triangles. Download the model file to open it in a 3D program.';
-function polygons() {                                     // fed every index of a PolygonVertexIndex in order
-  let corners = 0, cost = 0;
-  const end = () => { if (corners > 4 && (cost += corners * corners) > NGON_COST) throw new Refusal(TOO_ODD); corners = 0; };
-  return {add(i) { corners++; if (i < 0) end(); }, end};
+function convex(c) {                                       // turns one way, once round: x and y each change direction at most twice
+  let turn = 0, sx = 0, sy = 0, fx = 0, fy = 0;
+  for (let i = 0, k = c.length; i < k; i++) {
+    const a = c[i], b = c[(i + 1) % k], d = c[(i + 2) % k], ex = b.x - a.x, ey = b.y - a.y, z = ex * (d.y - b.y) - ey * (d.x - b.x);
+    if (!Number.isFinite(z) || !Number.isFinite(ex) || !Number.isFinite(ey)) return false;
+    if (z) { const t = Math.sign(z); if (turn && t !== turn) return false; turn = t; }
+    if (ex) { const t = Math.sign(ex); if (sx && t !== sx) fx++; sx = t; }
+    if (ey) { const t = Math.sign(ey); if (sy && t !== sy) fy++; sy = t; }
+  }
+  return fx <= 2 && fy <= 2;
 }
-// A packed array's indices as they unpack: 4 bytes each, across the unpacker's chunks
-function indicesTo(scan) {
-  const carry = new Uint8Array(4), cv = new DataView(carry.buffer); let held = 0;
-  return chunk => {
-    let i = 0;
-    while (held && i < chunk.length) { carry[held++] = chunk[i++]; if (held === 4) { scan.add(cv.getInt32(0, true)); held = 0; } }
-    const dv = new DataView(chunk.buffer, chunk.byteOffset + i, chunk.length - i), n = (chunk.length - i) >> 2;
-    for (let k = 0; k < n; k++) scan.add(dv.getInt32(4 * k, true));
-    for (let k = i + 4 * n; k < chunk.length; k++) carry[held++] = chunk[k];
+function cutting(read) {
+  const shapes = THREE.ShapeUtils, cut = shapes.triangulateShape;
+  let spent = 0;
+  shapes.triangulateShape = function (contour, holes) {
+    const k = contour.length;
+    if (k <= 16) return cut.call(this, contour, holes);
+    if (k > ODD_CORNERS && (k > CONVEX_CORNERS || !convex(contour))) throw new Refusal(TOO_ODD);
+    const t = performance.now();
+    try { return cut.call(this, contour, holes); } finally { if ((spent += performance.now() - t) > CUTTING_MS) throw new Refusal(TOO_ODD); }
   };
+  try { return read(); } finally { shapes.triangulateShape = cut; }
 }
-// A text FBX's polygons, read as FBXLoader reads them: the values after "a:" up to the closing brace
-function fbxTextPolygons(source) {
-  const start = /PolygonVertexIndex:[^{\n]{0,40}\{\s*a:/g;
-  let indices = 0, m;
-  while ((m = start.exec(source))) {
-    const scan = polygons(); let i = start.lastIndex, neg = false, digits = false;
-    for (; i < source.length; i++) {
-      const c = source.charCodeAt(i);
-      if (c === 125) break;                                                  // }
-      if (c === 45) neg = true; else if (c >= 48 && c <= 57) digits = true;
-      else if (c === 44 && digits) { scan.add(neg ? -1 : 0); neg = digits = false; if (++indices > MAX_INDICES) throw new Refusal(TOO_MANY); }
-    }
-    if (digits) { scan.add(neg ? -1 : 0); if (++indices > MAX_INDICES) throw new Refusal(TOO_MANY); }
-    scan.end();
-    start.lastIndex = i;                                                     // each array is read once
+// A text FBX's polygon indices, counted as FBXLoader's TextParser reads them: lines split on CR and LF, a node opened or
+// closed by its tabs, an "a:" value of a PolygonVertexIndex node and the lines that continue it split on commas
+function fbxTextIndices(source) {
+  const stack = [], said = new Map(); let indent = 0, indices = 0;
+  const rules = n => said.get(n) || said.set(n, [new RegExp('^\\t{' + n + '}(\\w+):(.*){'), new RegExp('^\\t{' + n + '}(\\w+):[\\s\\t\\r\\n](.*)'),
+    new RegExp('^\\t{' + (n - 1) + '}}')]).get(n);
+  const count = line => { let n = 1; for (let i = 0; i < line.length; i++) if (line.charCodeAt(i) === 44) n++;
+    if ((indices += n) > MAX_INDICES) throw new Refusal(TOO_MANY); };
+  const polygonal = () => stack[indent - 1]?.name === 'PolygonVertexIndex';
+  const lines = /[^\r\n]+/g;
+  for (let m; (m = lines.exec(source));) {
+    const line = m[0];
+    if (/^[\s\t]*;/.test(line) || /^[\s\t]*$/.test(line)) continue;
+    const [begins, property, ends] = rules(indent);
+    let x;
+    if ((x = line.match(begins))) { stack.push({name: x[1].trim()}); indent++; }
+    else if ((x = line.match(property))) { if (x[1] === 'a' && polygonal()) count(x[2]); }
+    else if (ends.test(line)) { stack.pop(); indent--; }
+    else if (/^[^\s\t}]/.test(line) && polygonal()) count(line);
   }
 }
 // An OBJ's faces and objects, counted on its lines as OBJLoader reads them: CRLF made LF, a line ending in \ joined to
@@ -337,18 +349,28 @@ function fbxTextPolygons(source) {
 function objShape(source) {
   let src = source.includes('\r\n') ? source.replace(/\r\n/g, '\n') : source;
   if (src.includes('\\\n')) src = src.replace(/\\\n/g, '');
-  let corners = 0, parts = 0;
-  const values = rest => { const d = rest.trim(); return d ? (d.match(/\s+/g)?.length ?? 0) + 1 : 1; };
+  let corners = 0, parts = 0, names = 0, named = false;
+  // values as OBJLoader splits them (/\s+/ after trim): space runs counted in a loop, stopping once past the limit
+  const values = rest => {
+    let n = 0, word = false;
+    for (let i = 0; i < rest.length; i++) {
+      const c = rest.charCodeAt(i), space = c === 32 || (c >= 9 && c <= 13) || c === 160 || c === 0xfeff || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+      if (!space && !word && ++n > MAX_CORNERS) break;
+      word = !space;
+    }
+    return Math.max(n, 1);
+  };
   for (let p = 0; p < src.length;) {
     let e = src.indexOf('\n', p); if (e < 0) e = src.length;
     const line = src.slice(p, e).trimStart(), c = line.charAt(0); p = e + 1;
+    if (c === 'o' || c === 'g') { named = true; if (++names > MAX_NAMES) throw new Refusal(TOO_MANY_PARTS); continue; }
     if (c === 'f') corners += 3 * Math.max(0, values(line.slice(1)) - 2);
     else if (c === 'l') corners += 2 * Math.max(0, values(line.slice(1)) - 1);
     else if (c === 'p') corners += values(line.slice(1));
-    else if (c === 'o' || c === 'g') parts++;
     else continue;
     if (corners > MAX_CORNERS) throw new Refusal(TOO_MANY);
-    if (parts > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
+    if (named && ++parts > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
+    named = false;
   }
 }
 function fbxArrays(d) {
@@ -372,19 +394,16 @@ function fbxArrays(d) {
         else if (t === 'S' || t === 'R') { if (q + 4 > close) throw broken(); q += 4 + v.getUint32(q, true); }
         else if (FBX_ITEM[t]) {
           if (q + 12 > close) throw broken();
-          const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) === 1, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
+          const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) !== 0, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
           q += 12;
           if (q + len > close) throw broken();
           if (polygonal && (indices += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
-          const scan = polygonal && t === 'i' ? polygons() : null;
-          if (scan && !zipped) { for (let k = 0; k < n && 4 * k + 4 <= len; k++) scan.add(v.getInt32(q + 4 * k, true)); scan.end(); }
           if (zipped) {
             total += want;
             if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
             if (total > MAX_UNPACKED) throw new Refusal('This FBX would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
-            if (!inflatesTo(d.subarray(q, q + len), want, scan && indicesTo(scan))) throw new Refusal('Part of this FBX unpacks to more than it says, or is damaged: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.', 'back');
+            if (!inflatesTo(d.subarray(q, q + len), want)) throw new Refusal('Part of this FBX unpacks to more than it says, or is damaged: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.', 'back');
           }
-          if (scan && zipped) scan.end();
           q += len;
         } else throw broken();
       }
@@ -418,9 +437,9 @@ async function parse(bytes, fmt) {
   } else if (inner === 'fbx') {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
-    if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxTextPolygons(plainText(data, 'FBX'));
+    if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxTextIndices(plainText(data, 'FBX'));
     fbxArrays(data);
-    root = new FBXLoader(manager).parse(own(data), pathFor(ctx, dir)); animations = root.animations || [];
+    root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
       import('./vendor/three/examples/jsm/loaders/MTLLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
@@ -661,7 +680,7 @@ function notesList() {
 
 const textureName = (e, n) => {
   if (e.name) {                    // GLTFLoader names a texture by its uri when it has no name: shown as the server shows it
-    if (!/[\/%]/.test(e.name)) return e.name;
+    if (!/[\/%]/.test(e.name) || !/\.(png|jpe?g|webp|gif|bmp|tga|ktx2)$/i.test(e.name)) return e.name;   // a name of its own stays
     const last = e.name.split('/').pop();
     try { return decodeURIComponent(last); } catch (_) { return last; }
   }

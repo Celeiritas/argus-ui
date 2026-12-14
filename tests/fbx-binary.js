@@ -1,5 +1,5 @@
 // A binary FBX 7400 writer for the previewer checks (library-models.test.js): nodes of [name, props, children]; props are
-// ['I', n] | ['L', n] | ['S', 'text'] | ['D', x] | ['d'|'i', [..], packed]
+// ['I', n] | ['L', n] | ['S', 'text'] | ['D', x] | ['d'|'i', [..], packed] (packed: true, or the encoding flag to write)
 const zlib = require('zlib');
 function prop([t, v, packed]) {
   if (t === 'I') { const b = Buffer.alloc(5); b.write('I'); b.writeInt32LE(v, 1); return b; }
@@ -7,7 +7,7 @@ function prop([t, v, packed]) {
   if (t === 'D') { const b = Buffer.alloc(9); b.write('D'); b.writeDoubleLE(v, 1); return b; }
   if (t === 'S') { const s = Buffer.from(v, 'latin1'), b = Buffer.alloc(5); b.write('S'); b.writeUInt32LE(s.length, 1); return Buffer.concat([b, s]); }
   const raw = t === 'd' ? Buffer.from(new Float64Array(v).buffer) : Buffer.from(new Int32Array(v).buffer), data = packed ? zlib.deflateSync(raw) : raw;
-  const b = Buffer.alloc(13); b.write(t); b.writeUInt32LE(v.length, 1); b.writeUInt32LE(packed ? 1 : 0, 5); b.writeUInt32LE(data.length, 9);
+  const b = Buffer.alloc(13); b.write(t); b.writeUInt32LE(v.length, 1); b.writeUInt32LE(packed === true ? 1 : packed || 0, 5); b.writeUInt32LE(data.length, 9);
   return Buffer.concat([b, data]);
 }
 function node([name, props, kids], at) {

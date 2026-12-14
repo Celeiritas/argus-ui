@@ -437,17 +437,42 @@ run(async browser => {
       r = await serve('obj', body);
       check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 8000, `an OBJ face of 7 million corners ${what} is refused in ${r.t} ms: ${r.said}`);
     }
-    r = await serve('obj', 'o part\n'.repeat(20001) + tri4 + 'f 1 2 3\n');
+    r = await serve('obj', tri4 + 'o part\nf 1 2 3\n'.repeat(20001));
     check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `an OBJ of 20,001 objects is refused in ${r.t} ms: ${r.said}`);
     const ring = n => Array.from({length: n}, (_, i) => i === n - 1 ? -(i % 3) - 1 : i % 3);
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 0, 1, 0], ring(20000)));
     check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `a binary FBX polygon of 20,000 corners is refused in ${r.t} ms: ${r.said}`);
-    const textFbx = idx => '; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n\tFBXVersion: 7400\n}\nObjects:  {\n\tGeometry: 1, "Geometry::G", "Mesh" {\n' +
-      '\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}\n\t\tPolygonVertexIndex: *' + idx.length + ' {\n\t\t\ta: ' + idx.join(',') + '\n\t\t}\n\t}\n}\n';
+    const textFbx = (idx, v = [0, 0, 0, 1, 0, 0, 0, 1, 0]) => '; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n' +
+      'GlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n\t}\n}\nObjects:  {\n\tGeometry: 1, "Geometry::G", "Mesh" {\n' +
+      '\t\tVertices: *' + v.length + ' {\n\t\t\ta: ' + v.join(',') + '\n\t\t}\n\t\tPolygonVertexIndex: *' + idx.length + ' {\n\t\t\ta: ' + idx.join(',') + '\n\t\t}\n\t}\n' +
+      '\tModel: 2, "Model::G", "Mesh" {\n\t\tVersion: 232\n\t}\n}\nConnections:  {\n\tC: "OO",1,2\n\tC: "OO",2,0\n}\n';
+    r = await serve('fbx', textFbx([0, 1, 2, 3, -5], [0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0]));
+    const text5 = await state(q);
+    check(r.got !== 'refused' && text5.counts?.triangles === 3, `an honest pentagon in a text FBX opens as 3 triangles (${r.got}, ${JSON.stringify(text5.counts)}): ${r.said}`);
     r = await serve('fbx', textFbx(ring(20000)));
     check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `a text FBX polygon of 20,000 corners is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', textFbx(Array.from({length: 3000000}, () => [0, 1, -3]).flat()));
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 6000, `a text FBX of 9 million indices is refused in ${r.t} ms: ${r.said}`);
+    // review (4.74.1): Blender's "Material Groups" OBJ (an o and a g per object) opens; 100,001 empty o/g lines are
+    // refused; an honest convex FBX polygon of 20,000 corners opens; a degenerate one is refused when its array has
+    // encoding flag 2 (unpacked as compressed) or a comment before its "a:", and so are 9 million indices written that way
+    const blender = Array.from({length: 10001}, (_, i) => `o Part${i}\ng Part${i}_Mat\nf 1 2 3\n`).join('');
+    r = await serve('obj', tri4 + blender);
+    const groups = await state(q);
+    check(r.got !== 'refused' && groups.counts?.triangles === 10001, `an OBJ of 10,001 objects written with material groups opens (${r.got}, ${JSON.stringify(groups.counts)}): ${r.said}`);
+    r = await serve('obj', 'g part\n'.repeat(100001) + tri4 + 'f 1 2 3\n');
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `an OBJ of 100,001 group lines is refused in ${r.t} ms: ${r.said}`);
+    const circle = Array.from({length: 20000}, (_, i) => [Math.cos(2 * Math.PI * i / 20000), Math.sin(2 * Math.PI * i / 20000), 0]).flat();
+    r = await serve('fbx', mesh(circle, Array.from({length: 20000}, (_, i) => i === 19999 ? -20000 : i)));
+    const round = await state(q);
+    check(r.got !== 'refused' && round.counts?.triangles === 19998, `an honest convex FBX polygon of 20,000 corners opens (${r.got}, ${JSON.stringify(round.counts)}, ${r.t} ms): ${r.said}`);
+    r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 0, 1, 0], ring(20000), 2));
+    check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `a degenerate FBX polygon packed with encoding flag 2 is refused in ${r.t} ms: ${r.said}`);
+    const noted = idx => textFbx(idx).replace('PolygonVertexIndex: *' + idx.length + ' {\n', '$&\t\t\t; written by hand\n');
+    r = await serve('fbx', noted(ring(20000)));
+    check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `a text FBX polygon of 20,000 corners after a comment is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', noted(Array.from({length: 3000000}, () => [0, 1, -3]).flat()));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 6000, `a text FBX of 9 million indices after a comment is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
     const five = await state(q);
     check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);

@@ -68,8 +68,9 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, and a glTF whose accessors would
   make more than 160 MB of geometry: each would freeze or crash a phone's tab. An OBJ whose faces, or an FBX
   whose polygons, would draw more than 6 million triangles (counted from the file before it is built, as the loader
-  reads it), an FBX whose polygons have too many corners to cut into triangles quickly, an OBJ of more than 20,000
-  objects, a glTF of more than 20,000 nodes or primitives, and MTL files of more than 40 MB or 10,000 materials
+  reads it), an FBX with a polygon of more than 4,096 corners that is not convex (or more than 200,000) or whose large
+  polygons take more than 3 s to cut into triangles, an OBJ of more than 20,000 parts (an `o` or `g` line followed by
+  faces) or 100,000 `o` and `g` lines, a glTF of more than 20,000 nodes or primitives, and MTL files of more than 40 MB or 10,000 materials
   together are refused too. An STL is binary when its size is what its triangle count says, and otherwise ASCII when
   it starts with "solid" (after a byte order mark and spaces, in any case), on the server and in the previewer alike.
 
