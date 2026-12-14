@@ -294,6 +294,60 @@ run(async b => {
   await p.waitForFunction(() => /counts again/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 6000}).catch(() => {});
   check(!(await jobNow(p)).known, `S2: tried again by a click without focus, Undo unmarks it ("${await p.locator('#toastText').textContent()}")`);
 
+  // round-5 review 3 S1: a focused Today row that leaves on a redraw (its task marked known elsewhere) gives focus to Today's
+  // heading, not the section's first control (the mode switch when the list empties), at 1440 and 412 px
+  for (const [w, h] of [[1440, 900], [412, 915]]) {
+    await p.setViewportSize({width: w, height: h}); await known(p, false); await p.goto(BASE); await settled(p); await p.waitForTimeout(400);
+    const row = p.locator(`#main .need[data-key*="${JOB}"] a, #main .need[data-key*="${JOB}"] button`).first();
+    if (!(await row.count())) { check(false, `S1 (${w} px): Today shows a row for ${JOB}`); continue; }
+    await row.focus(); await known(p, true);
+    await p.evaluate(async () => { await refresh(); }); await p.waitForTimeout(600);
+    const f1 = await p.evaluate(() => { const a = document.activeElement;
+      return {tag: a?.tagName, id: a?.id || '', label: a?.getAttribute?.('aria-label') || a?.textContent?.trim().slice(0, 40) || '', inLink: !!a?.parentElement?.closest('a,button')}; });
+    check(f1.id === 'needs-h' && !f1.inLink, `S1 (${w} px): a Today row that leaves gives focus to Today's heading, not the first control (${JSON.stringify(f1)})`);
+    await known(p, false);
+  }
+  // round-5 review 3 N2: a control that goes from a trouble block (a fix button that became "Restarting it now") gives focus
+  // to that block's heading, not a control in another section
+  const n2 = await p.evaluate(() => {
+    const art = document.createElement('article'); art.className = 'tblock'; art.dataset.trouble = 'zz-test'; art.setAttribute('aria-labelledby', 't-zz-test');
+    art.innerHTML = '<h3 id="t-zz-test">Test service is down</h3><button type="button">Restart Test service</button>';
+    $('#main').prepend(art); art.querySelector('button').focus();
+    const back = keepFocus(); art.innerHTML = '<h3 id="t-zz-test">Test service is down</h3><p>Restarting it now</p>'; back();
+    const a = document.activeElement, r = {id: a?.id || '', tag: a?.tagName}; art.remove(); return r; });
+  check(n2.id === 't-zz-test', `N2: a trouble block's fix button that goes gives focus to the block's heading (${JSON.stringify(n2)})`);
+  // round-5 review 3 N1: trouble that ends while the server's first round is unfinished (watch_ready false) is said to be
+  // over once that round ends, although nothing else changed and Watch draws nothing then
+  await p.setViewportSize({width: 1440, height: 900}); await known(p, false);
+  let ready = false;
+  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); if (!ready) j.watch_ready = false; await r.fulfill({json: j}); }));
+  await p.goto(BASE + 'argus'); await p.waitForTimeout(1000);
+  const out0 = await p.evaluate(() => !!$('#main .tblock') && $('#argus').classList.contains('sat-out'));
+  await known(p, true); await p.evaluate(async () => { await refresh(); }); await p.waitForTimeout(400);
+  const mid = await p.evaluate(() => ({block: !!$('#main .tblock'), out: $('#argus').classList.contains('sat-out')}));
+  ready = true; await p.evaluate(async () => { await refresh(); }); await p.waitForTimeout(1200);
+  const n1 = await p.evaluate(() => ({out: $('#argus').classList.contains('sat-out'), said: $('#satSay').textContent}));
+  await p.unroute('**/api/state*'); await known(p, false);
+  check(out0 && !mid.block && mid.out && !n1.out && /All is well again/.test(n1.said),
+    `N1: the trouble ended during the first round; when the round ends the eye comes home and it is said (${JSON.stringify({out0, mid, n1})})`);
+
+  // round-5 review 3 S3: on the phone's All view, the Devices panel (above the groups) growing keeps what the reader looks at
+  // still: scroll anchoring is off only while #main is written, not all the time
+  await p.emulateMedia({reducedMotion: 'reduce'}); await p.setViewportSize({width: 412, height: 915});
+  const devs = n => r => r.fulfill({json: {devices: Array.from({length: n}, (_, i) => ({name: `Test device ${i + 1}`, kind: 'laptop', status: 'online'})), checked: new Date().toISOString()}});
+  await p.route('**/api/devices*', devs(1)); await p.goto(BASE + 'argus'); await p.waitForTimeout(800);
+  await p.evaluate(() => devices.ask(true)); await p.waitForTimeout(300);
+  const lh = p.locator('#lately-h');
+  if (await lh.count()) {
+    const y0 = await lh.evaluate(e => { e.scrollIntoView({block: 'center'}); return new Promise(z => setTimeout(() => z(e.getBoundingClientRect().top), 200)); });
+    const order = await p.evaluate(() => !!($('#devices') && $('#lately-h') && ($('#devices').compareDocumentPosition($('#lately-h')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    await p.unroute('**/api/devices*'); await p.route('**/api/devices*', devs(6));
+    await p.evaluate(() => devices.ask(true)); await p.waitForTimeout(400);
+    const y1 = await lh.evaluate(e => e.getBoundingClientRect().top), grew = await p.locator('#devbody li, #devbody .dev, #devbody [data-device]').count();
+    check(order && Math.abs(y1 - y0) <= 2, `S3: phone, All view: the Devices list growing above leaves "What happened lately" where it was (moved ${Math.round(y1 - y0)} px; devices drawn: ${grew})`);
+  } else check(false, 'S3: phone, All view shows "What happened lately"');
+  await p.unroute('**/api/devices*'); await p.emulateMedia({reducedMotion: null});
+
   check(opened.every(x => x.errors.length === 0), 'no page errors ' + opened.flatMap(x => x.errors).join(' | '));
   } finally {
     await known(opened[0], false).catch(() => {});

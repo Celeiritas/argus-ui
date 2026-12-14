@@ -133,18 +133,28 @@ function landing() {
    Nothing moves if focus was not in it, or if something else has taken focus in the meantime (Today's mode control puts its
    own back). */
 const FOCUSABLE = 'a[href],button:not([disabled]),summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-const SCOPE = '[data-job],[data-alert],[data-check],[data-key],[id]';
+const SCOPE = '[data-job],[data-alert],[data-check],[data-key],[data-trouble],[id]';
+/* writing #main while a control keeps focus must not scroll the page: the browser's scroll anchoring moved it 41 px a redraw
+   on a phone (round-5 M1). So anchoring is off only while #main is written (until the next two frames have laid it out), on
+   the phone and on Today as before; between writes it stays on, and keeps the view still when the Devices panel or "What
+   happened lately" grow above what the reader is looking at (round-5 review 3 S3: a list of 6 devices moved it 247 px) */
+function unanchored(write) {
+  // on the page's scroller, not #main: a change to #main itself would count as something touching it (fresh())
+  const m = document.scrollingElement || document.documentElement, off = !document.body.classList.contains('side') || document.body.classList.contains('today');
+  if (off) m.style.overflowAnchor = 'none';
+  try { write(); } finally { if (off) requestAnimationFrame(() => requestAnimationFrame(() => { m.style.overflowAnchor = ''; })); }
+}
 function keepFocus(root = $('#main')) {
   const a = document.activeElement;
   if (!a || a === root || !root?.contains(a)) return () => {};
   const sig = e => [e.tagName, e.getAttribute('href'), e.getAttribute('aria-label'), ...[...e.attributes].filter(x => x.name.startsWith('data-')).map(x => `${x.name}=${x.value}`)].join('\n');
-  const scopeSel = e => e.id ? '#' + CSS.escape(e.id) : ['job', 'alert', 'check', 'key'].map(k => e.hasAttribute('data-' + k) ? `${e.tagName}[data-${k}="${CSS.escape(e.getAttribute('data-' + k))}"]` : '').find(Boolean);
+  const scopeSel = e => e.id ? '#' + CSS.escape(e.id) : ['job', 'alert', 'check', 'key', 'trouble'].map(k => e.hasAttribute('data-' + k) ? `${e.tagName}[data-${k}="${CSS.escape(e.getAttribute('data-' + k))}"]` : '').find(Boolean);
   const usable = e => e && e.getClientRects().length && !e.closest('[hidden],[inert]');
   const s = a.parentElement?.closest(SCOPE), scope = s && root.contains(s) && s !== root ? scopeSel(s) : null;
   const tab = a.getAttribute('tabindex'), mine = sig(a), at = (s && root.contains(s) && s !== root ? s : root);
   const nth = [...at.querySelectorAll(a.tagName)].filter(e => sig(e) === mine).indexOf(a);
   const place = [...at.querySelectorAll(FOCUSABLE)].filter(usable).indexOf(a);
-  const part = a.closest('section[aria-labelledby]')?.getAttribute('aria-labelledby');   // its section, by its heading's id
+  const part = a.closest('section[aria-labelledby],article[aria-labelledby]')?.getAttribute('aria-labelledby');   // its section (or trouble block), by its heading's id
   return () => {
     const now = document.activeElement;
     if (now && now !== document.body && now !== a) return;            // something else took focus: leave it
@@ -162,10 +172,13 @@ function keepFocus(root = $('#main')) {
       const all = [...there.querySelectorAll(FOCUSABLE)].filter(usable);
       if (place >= 0 && all.length && put(all[Math.min(place, all.length - 1)])) return;
     }
-    // its card went: its section's first control, or with none, the section's heading (the Devices panel's link went)
-    const h = part && document.getElementById(part), s2 = h?.closest('section');
-    if (s2 && put([...s2.querySelectorAll(FOCUSABLE)].find(usable), false)) return;
+    // its card went: its section's heading, which says where the reader is (a Today row that left; a fix button that became
+    // "Restarting it now"; the Devices panel's link went), not the section's first control, which could be the mode switch
+    // or another row's hold button (round-5 review 3 S1, N2). A heading inside a link (a Watch group's) is not one: then
+    // the section's first control, that group's link
+    const h = part && document.getElementById(part), s2 = h?.closest('section,article');
     if (h && !h.parentElement?.closest('a,button')) { if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1'); if (put(h, false)) return; }
+    if (s2 && put([...s2.querySelectorAll(FOCUSABLE)].find(usable), false)) return;
     put(landing(), false);
   };
 }
@@ -662,14 +675,17 @@ function render() {
   const html = top + (first ? dev + groups : groups + dev) + end, drew = fresh($('#main'), html, top + (first ? devKey + groups : groups + devKey) + endOf(''));
   if (drew) {
     const back = keepFocus();
-    $('#main').innerHTML = html;
+    unanchored(() => { $('#main').innerHTML = html; });
     wireFixes(); back();                  // after wireFixes: a hold button's label is its own until then
     $$('.card.frozen').forEach(addStone);
     if (armed) arm(armed, true);
   }
   if (!only) askLately();
   look.retarget();
-  if (drew) satellite.place(items);       // its eye goes into the trouble block just drawn
+  // its eye goes into the trouble block just drawn. With no block, place() only checks whether all is well again, so it
+  // runs on every refresh: the server's first round can end (watch_ready) with nothing else new, and nothing is drawn then
+  // (round-5 review 3 N1: the eye stayed out, and "All is well again" was never said)
+  if (drew || !$('#main .tblock')) satellite.place(items);
   settled('main');
 }
 /* ---------- alert files (docs/alerts.md): an agent's message on its task's card, or a card of its own ---------- */
