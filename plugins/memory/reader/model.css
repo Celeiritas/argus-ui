@@ -20,9 +20,10 @@ button:disabled { color: var(--soft); cursor: default; opacity: .7; }
 #view:focus-visible { outline-offset: -3px; }
 h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
 .small, .hint { font-size: 14px; color: var(--soft); }
-#say { margin: 12px var(--side) 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+#say { margin: 12px var(--side) 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; overflow-wrap: anywhere; }
 #say[hidden] { display: none; }
-#say a { color: var(--accent); font-weight: 600; }
+/* the only way to the file or back when the view is refused: a full 44 px target (review, 4.74.0) */
+#say a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--accent); font-weight: 600; }
 
 #main { display: grid; gap: 16px; padding: 12px var(--side) 32px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 900px) {

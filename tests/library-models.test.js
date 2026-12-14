@@ -331,6 +331,20 @@ run(async browser => {
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }
+  // ---- a refusal at phone width: its long name wraps, and its link is a 44 px target (review, 4.74.0)
+  {
+    const q = await page(b, 375, 812), fake = '2'.repeat(64), long = 'x'.repeat(300) + '/../escape.png';
+    await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/zip'},
+      body: zipOf([{name: 'cube.glb', data: fs.readFileSync(path.join(FIX, 'cube.glb'))}, {name: long, data: Buffer.from('png')}])}));
+    await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'zip'}));
+    check(await ready(q) === 'refused' && /name that is not allowed: x{20}/.test(await q.locator('#say').textContent()), 'a long refused name is said');
+    check(await noOverflow(q), 'and wraps: no sideways scroll at 375 px');
+    const box = await q.locator('#say a', {hasText: 'Download the model file'}).boundingBox();
+    check(box && box.height >= 44 && box.width >= 44, `the refusal's Download the model file is a 44 px target (${box && Math.round(box.width)}×${box && Math.round(box.height)})`);
+    check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+
   // ---- no WebGL: one sentence, and the counts
   {
     const q = await page(b, 1440, 900);
