@@ -11,7 +11,7 @@
 // runs every check that needs no pixels.
 const {BASE, check, page, noOverflow, shot, run} = require('./lib');
 const {chromium} = require('playwright');
-const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync} = require('child_process');
+const fs = require('fs'), path = require('path'), os = require('os'), zlib = require('zlib'), {execFileSync} = require('child_process');
 const T = path.dirname(process.env.FIXTURES);
 const DATA = path.join(T, 'home', '.local', 'share', 'argus-ui', 'plugins', 'memory');
 const BIN = path.join(DATA, 'bin'), DB = path.join(DATA, 'library.sqlite');
@@ -46,6 +46,26 @@ function zipDeclaring(size) {
   const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
   end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(cdOffset, 16);
   return Buffer.concat([local, name, data, cd, end]);
+}
+
+// A ZIP of the given members, each {name, data, deflate, said}: `said` is the size its headers state (default: the real
+// size), so a member can state 1000 bytes while its deflate stream unpacks to far more (review, 4.74.0)
+function zipOf(members) {
+  const locals = [], centrals = []; let at = 0;
+  for (const m of members) {
+    const name = Buffer.from(m.name), stored = m.deflate ? zlib.deflateRawSync(m.data) : m.data, said = m.said ?? m.data.length;
+    const crc = zlib.crc32 ? zlib.crc32(m.data.subarray(0, said)) : 0, method = m.deflate ? 8 : 0;
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc, 14); local.writeUInt32LE(stored.length, 18); local.writeUInt32LE(said, 22); local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(method, 10); central.writeUInt32LE(crc, 16); central.writeUInt32LE(stored.length, 20); central.writeUInt32LE(said, 24);
+    central.writeUInt16LE(name.length, 28); central.writeUInt32LE(at, 42);
+    locals.push(local, name, stored); centrals.push(central, name); at += 30 + name.length + stored.length;
+  }
+  const cd = Buffer.concat(centrals), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(members.length, 8); end.writeUInt16LE(members.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...locals, cd, end]);
 }
 
 // What a sorter does (docs/mnemosyne-bin.md): drop the files, let them settle, take them in, propose each as a 3D model
@@ -255,10 +275,20 @@ run(async browser => {
     await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/zip'}, body: zipDeclaring(1024 * MB)}));
     await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'zip'}));
     check(await ready(q) === 'refused' && /more than 160 MB/.test(await q.locator('#say').textContent()), 'a ZIP declaring 1 GB is refused before it is unpacked');
+    // a ZIP bomb with an honest-looking size: a.png states 1000 bytes and unpacks to 256 MB; unpacking stops past 1000
+    const glb = fs.readFileSync(path.join(FIX, 'cube.glb'));
+    const bomb = zipOf([{name: 'cube.glb', data: glb, deflate: true}, {name: 'a.png', data: Buffer.alloc(256 * MB), deflate: true, said: 1000}]);
+    await q.unroute(/original\.model/);
+    await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/zip'}, body: bomb}));
+    const t0 = Date.now();
+    await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'zip'}));
+    const bombed = await ready(q), took = Date.now() - t0;
+    check(bombed === 'refused' && /unpacks to more than it says \(a\.png\)/.test(await q.locator('#say').textContent()),
+      `a member unpacking past its stated size is refused (${bomb.length} bytes, 256 MB inside, ${took} ms)`);
+    check(took < 4000, `and the page stays responsive: refused in ${took} ms`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }
-
   // ---- no WebGL: one sentence, and the counts
   {
     const q = await page(b, 1440, 900);

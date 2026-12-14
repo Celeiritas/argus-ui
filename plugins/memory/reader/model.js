@@ -6,7 +6,7 @@
 // Without an id it lists the models this device keeps.
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
-import { unzipSync } from './vendor/three/examples/jsm/libs/fflate.module.js';
+import { Inflate, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
@@ -33,7 +33,7 @@ const libraryLink = new URL('memory', base).href;
 const size = n => n < 1024 ? `${n} bytes` : n < MB ? `${Math.round(n / 1024)} KB` : `${(n / MB).toFixed(1)} MB`;
 const number = n => Number(n).toLocaleString('en');
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}); };
-class Refusal extends Error {}                                    // a plain sentence for the owner
+class Refusal extends Error { constructor(msg, link) { super(msg); this.link = link; } }     // a plain sentence for the owner
 
 const SAY = {
   link: 'This link to a model is not complete. Open the model from the library.',
@@ -124,28 +124,91 @@ function resolver(ctx) {
 const pathFor = (ctx, dir) => { let n = ctx.bases.indexOf(dir); if (n < 0) n = ctx.bases.push(dir) - 1; return `${ZIPREF}${n}/`; };
 
 // ---- reading the file --------------------------------------------------------------------------------------------
-function unzip(bytes) {
-  let declared = 0, count = 0; const seen = new Set();
-  let raw;
+// A ZIP is read here, not by fflate's unzipSync: unzipSync believes each file's stated size and inflates its whole stream
+// anyway, so a 1 MB ZIP stating small files that unpack to 1 GB froze the page for 7 s (review, 4.74.0). The central
+// directory is counted and checked before anything is unpacked, and each file is unpacked a step at a time and stopped
+// as soon as it passes its stated size. The same rules as models.py.
+const ZIP_DAMAGED = 'This ZIP is damaged or incomplete, so it could not be opened.';
+const INFLATE_STEP = 16384;    // compressed bytes per step: deflate unpacks at most about 1032 to 1, so a step overshoots by 17 MB at most
+const u16 = (d, i) => d[i] | d[i + 1] << 8;
+const u32 = (d, i) => (d[i] | d[i + 1] << 8 | d[i + 2] << 16) + d[i + 3] * 16777216;
+const u64 = (d, i) => u32(d, i) + u32(d, i + 4) * 4294967296;
+function zipEntries(d) {
+  let e = d.length - 22;
+  for (; e >= 0 && u32(d, e) !== 0x06054b50; e--) if (d.length - e > 65557) e = 0;
+  if (e < 0) throw new Refusal(ZIP_DAMAGED);
+  let count = u16(d, e + 10), at = u32(d, e + 16);
+  if (e >= 20 && u32(d, e - 20) === 0x07064b50) {                           // ZIP64: the count and place are in its own record
+    const z = u64(d, e - 12);
+    if (z + 56 <= d.length && u32(d, z) === 0x06064b50) { count = u64(d, z + 32); at = u64(d, z + 48); }
+  }
+  if (count > MAX_FILES) throw new Refusal(`This ZIP holds more than ${MAX_FILES} files, too many for the previewer.`);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > d.length || u32(d, at) !== 0x02014b50) throw new Refusal(ZIP_DAMAGED);
+    const flags = u16(d, at + 8), method = u16(d, at + 10), nl = u16(d, at + 28), xl = u16(d, at + 30), cl = u16(d, at + 32);
+    if (at + 46 + nl + xl + cl > d.length) throw new Refusal(ZIP_DAMAGED);
+    let packed = u32(d, at + 20), size = u32(d, at + 24), local = u32(d, at + 42);
+    if (packed === 0xffffffff || size === 0xffffffff || local === 0xffffffff) {     // ZIP64 sizes, in the extra field, in this order
+      let x = at + 46 + nl, found = false;
+      for (const end = x + xl; x + 4 <= end; x += 4 + u16(d, x + 2)) {
+        if (u16(d, x) !== 1) continue;
+        let p = x + 4; found = true;
+        if (size === 0xffffffff) { size = u64(d, p); p += 8; }
+        if (packed === 0xffffffff) { packed = u64(d, p); p += 8; }
+        if (local === 0xffffffff) local = u64(d, p);
+        break;
+      }
+      if (!found) throw new Refusal(ZIP_DAMAGED);
+    }
+    out.push({name: strFromU8(d.subarray(at + 46, at + 46 + nl), !(flags & 2048)).replace(/\\/g, '/'), flags, method, packed, size, local});
+    at += 46 + nl + xl + cl;
+  }
+  return out;
+}
+function zipMember(d, f) {
+  if (f.local + 30 > d.length || u32(d, f.local) !== 0x04034b50) throw new Refusal(ZIP_DAMAGED);
+  const start = f.local + 30 + u16(d, f.local + 26) + u16(d, f.local + 28);
+  if (start + f.packed > d.length) throw new Refusal(ZIP_DAMAGED);
+  if (f.method === 0) {
+    if (f.packed !== f.size) throw new Refusal(ZIP_DAMAGED);
+    return d.slice(start, start + f.size);
+  }
+  const out = new Uint8Array(f.size);
+  let got = 0, over = false;
+  const inflate = new Inflate(chunk => {
+    if (over || got + chunk.length > f.size) { over = true; return; }
+    out.set(chunk, got); got += chunk.length;
+  });
   try {
-    raw = unzipSync(bytes, {filter(f) {
-      const name = f.name.replace(/\\/g, '/');
-      if (++count > MAX_FILES) throw new Refusal(`This ZIP holds more than ${MAX_FILES} files, too many for the previewer.`);
-      if (unsafeName(name)) throw new Refusal(`A file in this ZIP has a name that is not allowed: ${name.slice(0, 200).replace(control, '?')}.`);
-      if (f.compression !== 0 && f.compression !== 8) throw new Refusal('This ZIP uses a kind of compression the previewer cannot open.');
-      if (name.endsWith('/')) return false;
-      if (seen.has(name.toLowerCase())) throw new Refusal(`This ZIP holds two files named ${name.slice(0, 200)}.`);
-      seen.add(name.toLowerCase());
-      declared += f.originalSize;
-      if (declared > MAX_UNPACKED) throw new Refusal('This ZIP would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
-      return true;
-    }});
-  } catch (e) { if (e instanceof Refusal) throw e; throw new Refusal('This ZIP is damaged or incomplete, so it could not be opened.'); }
-  const files = new Map(Object.entries(raw).map(([n, b]) => [n.replace(/\\/g, '/'), b]));
-  const models = modelsIn([...files.keys()]);
+    for (let p = 0; p < f.packed && !over; p += INFLATE_STEP) {
+      const end = Math.min(f.packed, p + INFLATE_STEP);
+      inflate.push(d.subarray(start + p, start + end), end === f.packed);
+    }
+  } catch (_) { if (!over) throw new Refusal(ZIP_DAMAGED); }
+  if (over) throw new Refusal(`A file in this ZIP unpacks to more than it says (${f.name.slice(0, 200).replace(control, '?')}): a ZIP made that way can freeze a phone, so the previewer stopped. Ask for the model again in an ordinary ZIP.`, 'back');
+  if (got !== f.size) throw new Refusal(ZIP_DAMAGED);
+  return out;
+}
+function unzip(bytes) {
+  const list = zipEntries(bytes), seen = new Set(), keep = [];
+  let declared = 0;
+  for (const f of list) {                                                   // everything checked before anything is unpacked
+    if (unsafeName(f.name)) throw new Refusal(`A file in this ZIP has a name that is not allowed: ${f.name.slice(0, 200).replace(control, '?')}.`);
+    if (f.flags & 1) throw new Refusal('This ZIP is locked with a password, so the previewer cannot open it.');
+    if (f.method !== 0 && f.method !== 8) throw new Refusal('This ZIP uses a kind of compression the previewer cannot open.');
+    if (f.name.endsWith('/')) continue;
+    if (seen.has(f.name.toLowerCase())) throw new Refusal(`This ZIP holds two files named ${f.name.slice(0, 200)}.`);
+    seen.add(f.name.toLowerCase());
+    declared += f.size;
+    if (declared > MAX_UNPACKED) throw new Refusal('This ZIP would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
+    keep.push(f);
+  }
+  const models = modelsIn(keep.map(f => f.name));
   if (!models.length) throw new Refusal('This ZIP holds no model file.');
   if (models.length > 1) throw new Refusal('This ZIP holds more than one model, so the previewer cannot tell which to show.');
-  return {files, main: models[0], unpacked: [...files.values()].reduce((n, b) => n + b.byteLength, 0)};
+  const files = new Map(keep.map(f => [f.name, zipMember(bytes, f)]));
+  return {files, main: models[0], unpacked: declared};
 }
 
 function cleanGltf(doc, notes) {
@@ -666,7 +729,7 @@ if (!id && !revision) {
 } else {
   ready = open().then(async r => { await keptList(); return r; }, async e => {
     loading('');
-    say(e instanceof Refusal ? e.message : SAY.broken, e instanceof Refusal && (e.message === SAY.offline || e.message === SAY.gone) ? 'back' : 'download');
+    say(e instanceof Refusal ? e.message : SAY.broken, e instanceof Refusal && (e.link || ((e.message === SAY.offline || e.message === SAY.gone) && 'back')) || 'download');
     if (!(e instanceof Refusal)) console.warn('model previewer:', e);
     $('#viewer').hidden = true; $('#side').hidden = true;
     await keptList(); return 'refused';
