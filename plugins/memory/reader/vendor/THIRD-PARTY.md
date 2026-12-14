@@ -1,6 +1,6 @@
-# Third-party code in the book reader
+# Third-party code in the book reader and the model previewer
 
-Copied by `scripts/vendor-foliate.sh` (checksum-pinned); never edited by hand. To update, change the commit and checksums in that script and rerun it.
+Copied by `scripts/vendor-foliate.sh` and `scripts/vendor-three.sh` (checksum-pinned); never edited by hand. To update, change the version and checksums in the script and rerun it.
 
 | Code | Version | Licence | Notice |
 |---|---|---|---|
@@ -10,5 +10,7 @@ Copied by `scripts/vendor-foliate.sh` (checksum-pinned); never edited by hand. T
 | pdf.js standard fonts (Foxit, Liberation) | as shipped with pdf.js 5.5.207 | BSD-style (Foxit), SIL OFL 1.1 (Liberation) | `standard_fonts/LICENSE_FOXIT`, `LICENSE_LIBERATION` |
 | zip.js (gildas-lormeau), `vendor/zip.js` | as bundled by foliate-js | BSD-3-Clause | upstream repository |
 | fflate (101arrowz), `vendor/fflate.js` | as bundled by foliate-js | MIT | upstream repository |
+| three.js (mrdoob and contributors), `three/`: `build/three.core.js`, `build/three.module.js` and from `examples/jsm/` OrbitControls, the GLTF, FBX, OBJ, MTL, STL and TGA loaders and the helpers they import (BufferGeometryUtils, SkeletonUtils, NURBSCurve, NURBSUtils). npm `three@0.187.0`, sha256- and sha512-pinned. The one change: each example file's bare `from 'three'` reads `from '../../../build/three.module.js'` (the strict folder policy allows no import map) | r187 (0.187.0) | MIT | `three/LICENSE` |
+| fflate (101arrowz), `three/examples/jsm/libs/fflate.module.js` | 0.8.3, as bundled by three.js | MIT | the file's header |
 
-No GPL or AGPL code. Only the reader's own files (`../index.html`, `../reader.js`, `../reader.css`) are Argus UI code (MIT).
+No GPL or AGPL code. Only the reader's and the previewer's own files (`../index.html`, `../reader.js`, `../reader.css`, `../model.html`, `../model.js`, `../model.css`) are Argus UI code (MIT).
