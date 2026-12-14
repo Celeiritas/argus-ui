@@ -23,6 +23,8 @@ CARD_MAX = 4000
 # of a glTF list, references listed, MTL files read
 HITS = 20000
 ITEMS = 10000
+JSON_PARTS = 500000          # objects and arrays a glTF's description may hold before it is parsed (review: 64 MB of {} is gigabytes)
+JSON_VALUES = 2000000        # and its values, counted by their commas
 LISTED = 100
 MTL_FILES = 16
 DATA_TYPES = ('', 'application/octet-stream', 'application/gltf-buffer', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp')
@@ -210,6 +212,9 @@ def _names(info, key, values):
 
 # --- Each format ----------------------------------------------------------------------------------------------------
 def _gltf_doc(raw):
+    # counted before json.loads builds them all: braces and brackets in strings count too, which only errs on the safe side
+    if raw.count(b'{') + raw.count(b'[') > JSON_PARTS or raw.count(b',') > JSON_VALUES:
+        raise ValueError('This glTF\'s description is too large to look into: it holds more than 500,000 parts.')
     try: doc = json.loads(raw.decode('utf-8-sig'))
     except (UnicodeError, ValueError, RecursionError): raise ValueError('This glTF\'s description could not be read; it may be damaged.')
     if not isinstance(doc, dict): raise ValueError('This glTF\'s description could not be read; it may be damaged.')
@@ -290,9 +295,11 @@ def _look_obj(info, raw, base, members, read):
     for m in _matches(OBJ_LIBS, raw):
         for lib in _mtllibs(_text(m.group(1)), base, members): libs.setdefault(lib)
         if len(libs) >= ITEMS: break
-    read_mtl = 0
+    read_mtl, read_targets = 0, set()
     for lib in itertools.islice(libs, ITEMS):
         kind, shown, target = _classify(lib, base, members)
+        if kind == 'found' and target in read_targets: continue      # a.mtl, ./a.mtl, %61.mtl: one file, read once (review)
+        if kind == 'found': read_targets.add(target)
         if kind in ('missing', 'refused'):
             _listed(info[kind], shown)
             continue
@@ -351,10 +358,10 @@ def _look_fbx(info, raw):
         m = re.search(r'FBXVersion:\s*(\d+)', text)
         version = int(m.group(1)) if m else 0
         if 'Objects:' not in text: raise ValueError(UNREADABLE.format('FBX'))
-        _names(info, 'meshes', re.findall(r'Model:\s*-?\d+,\s*"Model::([^"\r\n]{1,200})",\s*"Mesh"', text))
-        _names(info, 'materials', re.findall(r'Material:\s*-?\d+,\s*"Material::([^"\r\n]{0,200})"', text))
-        _names(info, 'textures', re.findall(r'Texture:\s*-?\d+,\s*"Texture::([^"\r\n]{0,200})"', text))
-        _names(info, 'animations', re.findall(r'AnimationStack:\s*-?\d+,\s*"AnimStack::([^"\r\n]{0,200})"', text))
+        _names(info, 'meshes', (m.group(1) for m in re.finditer(r'Model:\s*-?\d+,\s*"Model::([^"\r\n]{1,200})",\s*"Mesh"', text)))
+        _names(info, 'materials', (m.group(1) for m in re.finditer(r'Material:\s*-?\d+,\s*"Material::([^"\r\n]{0,200})"', text)))
+        _names(info, 'textures', (m.group(1) for m in re.finditer(r'Texture:\s*-?\d+,\s*"Texture::([^"\r\n]{0,200})"', text)))
+        _names(info, 'animations', (m.group(1) for m in re.finditer(r'AnimationStack:\s*-?\d+,\s*"AnimStack::([^"\r\n]{0,200})"', text)))
     info['version'] = str(version)
     if version < 7000: info['unsupported'].append(f'FBX version {version} (only FBX 7.0, from 2011, and newer open here)')
 

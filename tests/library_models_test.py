@@ -362,6 +362,29 @@ class BoundedWorkTest(ModelCase):
         self.assertEqual(info['names']['meshes'], ['x']); self.assertIn('Wood', info['names']['materials'])
         self.assertEqual(info['names']['textures'], ['wood.png'])
 
+    def test_a_text_fbx_full_of_names_is_read_lazily(self):
+        # review (4.74.0): re.findall built every match; names are taken as they are found, at most ITEMS looked at
+        raw = b'; FBX 7.4.0 project file\nFBXVersion: 7400\nObjects:  {\n' + b'Material: 1, "Material::a", "" {\n}\n' * 400000
+        t = time.monotonic()
+        with mock.patch.object(models.re, 'findall', side_effect=AssertionError('every match built')): info = self.inspect(raw, 'names.fbx')
+        took = time.monotonic() - t
+        self.assertEqual(info['names']['materials'], ['a'])
+        self.assertLess(took, 2.0, f'{took:.2f} s')
+
+    def test_one_mtl_under_different_spellings_is_read_once(self):
+        obj = b'mtllib a.mtl\nmtllib ./a.mtl\nmtllib .//a.mtl\nmtllib %61.mtl\no Box\nusemtl Wood\n'
+        p = self.write(zip_of({'m/box.obj': obj, 'm/a.mtl': b'newmtl Wood\n'}), 'box.zip')
+        reads, real = [], models._look_obj
+        def spy(info, raw, base, members, read): return real(info, raw, base, members, lambda n: reads.append(n) or read(n))
+        with mock.patch.object(models, '_look_obj', spy): models.inspect(p, 'zip')
+        self.assertEqual(reads, ['m/a.mtl'])
+
+    def test_a_gltf_description_of_very_many_parts_is_refused_before_it_is_parsed(self):
+        raw = b'{"asset":{"version":"2.0"},"extras":[' + b'{},' * (models.JSON_PARTS + 10) + b'{}]}'
+        with mock.patch.object(models.json, 'loads', side_effect=AssertionError('parsed')):
+            with self.assertRaisesRegex(ValueError, 'too large'): self.inspect(raw, 'parts.gltf')
+            with self.assertRaisesRegex(ValueError, 'too large'): self.inspect(glb_of({'asset': {'version': '2.0'}, 'extras': [0] * (models.JSON_VALUES + 10)}), 'values.glb')
+
     def test_a_gltf_with_very_many_images_is_read_in_bounded_time(self):
         doc = gltf(buffers=[dict(byteLength=4, uri='data:application/octet-stream;base64,AAAAAA==')],
                    images=[dict(uri=f'https://example.invalid/{n}.png') for n in range(300000)])
