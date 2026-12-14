@@ -7,6 +7,7 @@ No network requests or model calls are made here.
 import base64
 from contextlib import closing
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -15,14 +16,24 @@ import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-KINDS = ('paper', 'book', 'summary', 'note', 'guide', 'learning', 'unknown')
+
+def _load(name, file):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), file))
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+
+
+models = _load('memory_models_for_library', 'models.py')      # 3D models (4.74.0, docs/mnemosyne-models.md)
+
+KINDS = ('paper', 'book', 'summary', 'note', 'guide', 'learning', 'model', 'unknown')
 HEALTH = ('ready', 'pending', 'failed', 'suspect', 'catalog-only', 'unknown')
 MAX_BYTES = 12 * 1024 * 1024
 # What an original may be, by kind: its suffix, its first bytes and its largest size (EPUB = epub.MAX_ARCHIVE, 4.69.0)
 ORIGINAL_KINDS = {'pdf': ('.pdf', b'%PDF-'), 'epub': ('.epub', b'PK\x03\x04')}
 ORIGINAL_LIMITS = {'.pdf': MAX_BYTES, '.epub': 64 * 1024 * 1024}
+ORIGINAL_LIMITS.update({'.' + f: 64 * 1024 * 1024 for f in models.FORMATS})     # a model file: the bin's limit (4.74.0)
 SCHEMA = 2
-FORMATS = ('pdf', 'txt', 'md', 'epub', 'docx', 'html', 'other', 'unknown')
+FORMATS = ('pdf', 'txt', 'md', 'epub', 'docx', 'html') + models.FORMATS + ('other', 'unknown')
 READER_BLOCK = 12000
 
 
@@ -543,6 +554,21 @@ def original_file(path, root, sid, revision='', kind='pdf'):
     return f.name, raw
 
 
+def model_file(path, root, sid, revision=''):
+    """The checked model file: (download name, bytes, format). A source whose format is a model's, the same revision,
+    the same checksum and the format's first bytes, or ValueError (4.74.0)."""
+    d = source(path, sid, revision)
+    if not d or not d.get('original') or d.get('file_format') not in models.FORMATS: raise ValueError('No model file is available for this source')
+    fmt = d['file_format']; f = relative_file(root, d['original'])
+    if f.suffix.lower() != '.' + fmt or f.stat().st_size > ORIGINAL_LIMITS[f.suffix.lower()]: raise ValueError('Original is unavailable or too large')
+    raw = f.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != d['original_sha256'] or not models.check(fmt, raw):
+        raise ValueError('The original changed; publish its new revision before opening it')
+    name = ' '.join(re.sub(r'[^A-Za-z0-9._ -]+', ' ', d.get('title') or '').split()).strip(' .-')[:80]
+    if name.lower().endswith('.' + fmt): name = name[:-len(fmt) - 1]
+    return (name or f.stem) + '.' + fmt, raw, fmt
+
+
 def original(path, root, sid, revision=''):
     name, raw = original_file(path, root, sid, revision)
     return dict(filename=name, mime='application/pdf', base64=base64.b64encode(raw).decode('ascii'))
@@ -571,6 +597,9 @@ def api(path, query, ctx):
         if path == 'library/original.epub':       # the EPUB itself, for the book reader (4.69.0)
             name, raw = original_file(db, roots(ctx), q('id'), q('revision'), kind='epub')
             return 200, raw, {'type': 'application/epub+zip', 'name': name}
+        if path == 'library/original.model':     # a 3D model, for the previewer and its download (4.74.0)
+            name, raw, fmt = model_file(db, roots(ctx), q('id'), q('revision'))
+            return 200, raw, {'type': models.TYPES[fmt], 'name': name}
         if path == 'library/ask': return 410, {'msg': 'Generated answers are retired. Search the sources instead.'}
         return 404, {'msg': 'Not found'}
     except (ValueError, UnicodeError): return 400, {'msg': 'Check the search, filters, or source revision.'}

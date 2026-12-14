@@ -8,6 +8,10 @@ This is an opt-in catalog, not an automatic migration. The legacy embedding data
 
 Since 4.73 every new source enters through Mnemosyne's bin (`docs/mnemosyne-bin.md`): uploads from the page and drops from agents or feeders wait there, any AI sorter proposes where each belongs, and the owner approves and publishes. The bin publishes with `library.publish_additions`, an add-only manifest (`"complete": false, "mode": "add"`) that adds and updates sources under the same lock, plan token, originals check and backup as reviewed publication, and **never retires a source**; with no catalog yet, its first publication creates one. Complete-collection publication below stays for bootstrap and recovery: it retires what a declared collection omits, so do not point it at a collection the bin has added to unless the inventory includes those sources.
 
+## 3D models (4.74)
+
+Since 4.74 the library keeps 3D models (GLB, glTF, FBX, OBJ + MTL, STL, or a ZIP holding one with its textures) as sources of kind `model`, through the bin like every other file. Their searchable text is a short model card (format and the names of meshes, materials, textures and animations); their original is kept and served hash-bound by `library/original.model`. A model's source details show **Preview model** (the three.js previewer in `plugins/memory/reader/model.html`: orbit, zoom, pan, counts, wireframe, plain light, texture swaps for preview only) and **Download the model file**; Browse shelves has a **3D models** kind; **See models kept on this device** appears when this browser keeps any. Formats, limits, keeping on a device and safety: `docs/mnemosyne-models.md`.
+
 ## Publish a collection
 
 Use a **new** SQLite file, distinct from the legacy index. The server defaults to `library.sqlite` in the Memory plugin's private data directory, or `ARGUS_LIBRARY_DB`. PDF originals live under its `originals` folder or `ARGUS_LIBRARY_ORIGINALS`. All library routes inherit the plugin's owner-only access rules. Do not put private manifests, extracted text, databases or PDFs in git.

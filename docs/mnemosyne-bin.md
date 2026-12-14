@@ -54,6 +54,8 @@ ssh <host> 'python3 ~/.local/share/argus-ui/bundled/memory/bin_cli.py list --sta
    - **add**: `--collection` (an existing name, or a new short one), `--title` (the work's real title, not the
      file name), `--kind` (`paper`, `book`, `summary`, `note`, `guide`, `learning`, `unknown`), and when known
      `--authorship` and `--url` (https only). Say in the reason anything doubtful ("scan: text will be held").
+     A 3D model (format `glb`, `gltf`, `fbx`, `obj`, `stl`, or a `zip` holding one) is always `--kind model`, and
+     only a model can be; `text <id>` shows its model card (see "3D models" below).
    - **reject**: not library material (build logs, duplicates, screenshots of nothing). Name the source it
      duplicates with `--duplicate-of <source id>` when there is one.
    - **keep**: you cannot tell; the owner will look.
@@ -105,8 +107,8 @@ library would refuse is held instead (`suspect`, with the reason). The page show
 and how many held, with each item's title, collection and the source it updates; holding the button publishes
 them with `library.publish_additions`, if nothing changed since the review (the same items, proposals, decisions
 and catalog; otherwise "Review again" and nothing is copied): the catalog is backed up
-first, sources are added or updated, and **no source is ever retired** by the bin. PDF and EPUB originals are
-kept under `originals/bin/<sha256>.<ext>` so the reader can open them.
+first, sources are added or updated, and **no source is ever retired** by the bin. PDF, EPUB and 3D model
+originals are kept under `originals/bin/<sha256>.<ext>` so the reader and the model previewer can open them.
 
 If the catalog took them but the bin could not mark them published (a full disk, say), the page says so and asks
 for **Publish approved** again: the next review finds them unchanged in the library and brings the bin up to date.
@@ -119,3 +121,15 @@ The Bin view shows every open item (new, proposed, approved, kept) and the newes
 published); older closed ones are counted, not shown.
 
 Limits: one file up to 64 MB; the bin up to 5000 items and 10 GB; 25 items per publication.
+
+## 3D models (4.74)
+
+GLB, glTF, FBX, OBJ and STL files are recognised by their suffix and first bytes; a model whose textures or MTL are
+separate files comes as one ZIP with them (exactly one model file in it). The page labels them "3D model" or
+"ZIP with a 3D model", and a sorter proposes them with `--kind model`. The review reads each model on the server and
+makes a **model card** as its searchable text (format, the file inside a ZIP, the names of its meshes, materials,
+textures and animations); references missing from the ZIP, references outside it (refused, never fetched) and
+compression the previewer cannot open are shown beside the item in parentheses. A file that does not read as its
+format, or an unsafe ZIP (`..` or absolute names, two files with one name, a password, unusual compression, more
+than 2000 files or 160 MB unpacked), is held as "could not be read" with the reason and its original is not kept.
+Once published, a model opens in the library's previewer: `docs/mnemosyne-models.md`.

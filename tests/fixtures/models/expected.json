@@ -1,0 +1,77 @@
+{
+ "cube.glb": {
+  "format": "glb",
+  "meshes": 2,
+  "triangles": 14,
+  "vertices": 28,
+  "materials": 2,
+  "textures": 2,
+  "bones": 0,
+  "animations": 1,
+  "names": {
+   "meshes": [
+    "Cube",
+    "Floor"
+   ],
+   "materials": [
+    "Brick",
+    "Grass"
+   ],
+   "textures": [
+    "brick.png",
+    "grass.png"
+   ],
+   "animations": [
+    "Spin"
+   ]
+  },
+  "bytes": 3796
+ },
+ "cube-obj.zip": {
+  "format": "zip",
+  "inner": "obj",
+  "main": "cube/cube.obj",
+  "meshes": 1,
+  "triangles": 12,
+  "vertices": 36,
+  "materials": 1,
+  "textures": 1,
+  "bones": 0,
+  "animations": 0,
+  "names": {
+   "meshes": [
+    "Cube"
+   ],
+   "materials": [
+    "Brick"
+   ],
+   "textures": [
+    "brick.png"
+   ],
+   "animations": []
+  },
+  "bytes": 684
+ },
+ "cube.stl": {
+  "format": "stl",
+  "meshes": 1,
+  "triangles": 12,
+  "vertices": 36,
+  "materials": 1,
+  "textures": 0,
+  "bones": 0,
+  "animations": 0,
+  "bytes": 684
+ },
+ "cube.fbx": {
+  "format": "fbx",
+  "meshes": 1,
+  "triangles": 12,
+  "vertices": 36,
+  "materials": 1,
+  "textures": 0,
+  "bones": 0,
+  "animations": 0,
+  "bytes": 1978
+ }
+}

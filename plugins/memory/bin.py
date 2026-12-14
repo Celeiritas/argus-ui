@@ -22,6 +22,7 @@ def _load(name, file):
 
 
 library = _load('memory_library_for_bin', 'library.py')
+models = library.models                                  # 3D models (4.74.0, docs/mnemosyne-models.md)
 
 MAX_FILE = 64 * 1024 * 1024          # one file: the EPUB/DOCX archive limit
 MAX_ITEMS = 5000
@@ -29,8 +30,8 @@ MAX_TOTAL = 10 * 1024 ** 3           # bytes of originals the bin may hold
 DROP_SETTLE = 60                     # a dropped file is taken once it has not changed for this many seconds
 NAME_MAX = 200
 STATES = ('new', 'proposed', 'approved', 'rejected', 'kept', 'published')
-FORMATS = ('pdf', 'epub', 'docx', 'md', 'txt', 'other')
-SUFFIX = {'pdf': '.pdf', 'epub': '.epub', 'docx': '.docx', 'md': '.md', 'txt': '.txt', 'other': ''}
+FORMATS = ('pdf', 'epub', 'docx', 'md', 'txt') + models.FORMATS + ('other',)
+SUFFIX = {'pdf': '.pdf', 'epub': '.epub', 'docx': '.docx', 'md': '.md', 'txt': '.txt', 'other': '', **{f: '.' + f for f in models.FORMATS}}
 TOO_BIG = 'That file is larger than 64 MB.'
 FULL = 'The bin is full: approve, reject or keep what is in it first.'
 ITEM_ID = re.compile(r'^\d{8}-\d{6}-[0-9a-f]{12}$')
@@ -87,9 +88,11 @@ def clean_name(name):
     return _printable(str(name or '').replace('\\', '/').split('/')[-1])[:NAME_MAX] or 'untitled'
 
 
-def sniff(name, head):
-    """The format from the name's suffix, believed only when the first bytes agree."""
+def sniff(name, head, path=None):
+    """The format from the name's suffix, believed only when the first bytes agree (a model's: models.sniff, which
+    looks into a ZIP at path for a model file)."""
     suffix = Path(str(name)).suffix.lower()
+    if suffix[1:] in models.FORMATS: return models.sniff(name, head, path) or 'other'
     if suffix == '.pdf': return 'pdf' if head.startswith(b'%PDF-') else 'other'
     if suffix in ('.epub', '.docx'): return suffix[1:] if head.startswith(b'PK\x03\x04') else 'other'
     if suffix in ('.md', '.markdown'): return 'md'
@@ -178,8 +181,8 @@ def receive(root, name, src, origin, known):
         if sha in known: return {'duplicate': {'source': dict(known[sha])}}
         u = usage(root)
         if u['items'] >= MAX_ITEMS or u['bytes'] + size > MAX_TOTAL: raise ValueError(FULL)
-        with src.open('rb') as f: head = f.read(8)
-        fmt = sniff(clean_name(name), head); now = time.time()
+        with src.open('rb') as f: head = f.read(models.HEAD)
+        fmt = sniff(clean_name(name), head, src); now = time.time()
         item_id = datetime.fromtimestamp(now, timezone.utc).strftime('%Y%m%d-%H%M%S') + '-' + sha[:12]
         d = root / 'items' / item_id; original = d / ('original' + SUFFIX[fmt])
         d.mkdir(mode=0o700)
@@ -232,6 +235,8 @@ def _propose(root, item_id, p):
         if item['format'] == 'other': raise ValueError('This kind of file cannot be published yet.')
         kind = p.get('kind')
         if kind not in library.KINDS: raise ValueError('Choose a kind: ' + ', '.join(library.KINDS) + '.')
+        if (item['format'] in models.FORMATS) != (kind == 'model'):
+            raise ValueError('A 3D model is added as kind model.' if kind != 'model' else 'Only a 3D model file can be kind model.')
         out.update(collection=library.word(p.get('collection'), 'collection', 100),
                    key=library.word(p.get('key') or 'bin/' + item['sha256'][:16], 'source key', 200),
                    title=library.word(p.get('title'), 'title', 500), kind=kind,
@@ -434,13 +439,23 @@ def _docx(src, out, base):
                 diagnostic='DOCX body paragraphs and table cells in document order. Tables are linearized; styling and pagination are not reproduced.')
 
 
+def _model(src, out, base, fmt):
+    """A 3D model (4.74.0): its card as the searchable text, what it lacks as the diagnostic; held when unsafe or unreadable."""
+    try: info = models.inspect(src, fmt)
+    except ValueError as e: return dict(health='suspect', diagnostic=str(e)[:200])
+    return dict(health='ready', text=_write_text(out, f'{base}/text.txt', models.card(info)), diagnostic=models.notes(info),
+                extraction_version=models.EXTRACTION)
+
+
 def extract(item_dir, item, out):
     """The manifest fields of one item, all but collection, key, title, kind: its health and, when ready, its
-    text (written under out/<id>/). PDFs and EPUBs keep their original whatever the health, when small enough."""
+    text (written under out/<id>/). PDFs and EPUBs keep their original whatever the health, when small enough;
+    a model keeps it when it could be inspected (so a held model is never served)."""
     fmt = item['format']; src = Path(item_dir) / ('original' + SUFFIX[fmt]); base = item['id']
     rec = dict(file_format=fmt, page_scheme='none', health='ready', diagnostic='', original='', original_sha256='',
                extraction_version=EXTRACTION, source_version=item['sha256'])
     reader = {'md': _plain, 'txt': _plain, 'pdf': _pdf, 'epub': _epub, 'docx': _docx}.get(fmt)
+    if fmt in models.FORMATS: reader = lambda src, out, base: _model(src, out, base, fmt)
     if not reader: rec.update(health='catalog-only', diagnostic='This kind of file cannot be published yet.')
     else:
         try: rec.update(reader(src, out, base))
@@ -451,7 +466,7 @@ def extract(item_dir, item, out):
             rec.update(health='suspect', diagnostic=UNREADABLE)
         if rec['health'] != 'ready':             # a held item publishes no half-written text
             for k in ('text', 'chapters'): rec.pop(k, None)
-    if fmt in ('pdf', 'epub') and item['size'] <= library.ORIGINAL_LIMITS['.' + fmt]:
+    if (fmt in ('pdf', 'epub') or fmt in models.FORMATS and rec['health'] == 'ready') and item['size'] <= library.ORIGINAL_LIMITS['.' + fmt]:
         rec.update(original=f'bin/{item["sha256"]}.{fmt}', original_sha256=item['sha256'])
     return rec
 
