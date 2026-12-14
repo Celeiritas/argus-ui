@@ -356,6 +356,23 @@ run(async b => {
   const sh1 = await lh.evaluate(e => e.getBoundingClientRect().top);
   check(sh0.panel < 0 && Math.abs(sh1 - sh0.top) <= 2, `phone, All view: the Devices list shrinking above, at the end of the page, leaves "What happened lately" where it was (moved ${Math.round(sh1 - sh0.top)} px; panel top ${Math.round(sh0.panel)})`);
   await p.unroute('**/api/devices*'); await p.emulateMedia({reducedMotion: null});
+  // round-5 review 6 MUST: at the end of the page on a desktop, the Devices list or "What happened lately" growing leaves a
+  // focused control near the top of the screen where it is (the browser had anchored on the screen-reader regions after #main)
+  await p.setViewportSize({width: 1440, height: 900});
+  const evs = n => r => r.fulfill({json: {since: new Date(Date.now() - 864e5).toISOString(), events: Array.from({length: n}, (_, i) => ({at: new Date(Date.now() - (i + 1) * 6e5).toISOString(), level: 'good', title: `Test event ${i + 1}`}))}});
+  for (const what of ['devices', 'lately']) {
+    await p.route('**/api/devices*', devs(1)); await p.route('**/api/events*', evs(2));
+    await p.goto(BASE + 'argus'); await p.waitForTimeout(800);
+    await p.evaluate(async () => { await devices.ask(true); lately.at = 0; await askLately(); });
+    const e0 = await p.evaluate(async () => { scrollTo(0, document.documentElement.scrollHeight); await new Promise(z => setTimeout(z, 200));
+      const c = [...document.querySelectorAll('#main summary, #main a, #main button')].find(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.top < 200 && r.height; });
+      if (!c) return null; c.focus({preventScroll: true}); return {top: c.getBoundingClientRect().top, y: scrollY, max: document.documentElement.scrollHeight - innerHeight}; });
+    await p.unroute('**/api/devices*'); await p.unroute('**/api/events*'); await p.route('**/api/devices*', devs(6)); await p.route('**/api/events*', evs(10));
+    await p.evaluate(async w => { if (w === 'devices') await devices.ask(true); else { lately.at = 0; await askLately(); } }, what); await p.waitForTimeout(400);
+    const e1 = await p.evaluate(() => document.activeElement.getBoundingClientRect().top);
+    check(!!e0 && Math.abs(e1 - e0.top) <= 2, `1440, end of the page: ${what === 'devices' ? 'the Devices list' : '"What happened lately"'} growing leaves the focused control where it was (moved ${e0 ? Math.round(e1 - e0.top) : '?'} px; ${JSON.stringify(e0)})`);
+    await p.unroute('**/api/devices*'); await p.unroute('**/api/events*');
+  }
   // round-5 review 4 M1: with reduced motion (every property gets a 1 ms transition, scene.css) the trouble block's eye, added
   // after the write, settles a frame or more later; redraws with a control focused must still not scroll the phone
   await p.emulateMedia({reducedMotion: 'reduce'}); await p.setViewportSize({width: 412, height: 915}); await known(p, false);

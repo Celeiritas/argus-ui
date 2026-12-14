@@ -33,6 +33,8 @@ const SIDE = ['mentor', 'olympus', 'home', 'phone'];
 const side = SIDE.includes(here) || !!plugin, onOlympus = here === 'olympus';     // Olympus: a playground where the powers act on the scene
 const only = side ? null : here === 'argus' ? (SEG[1] === 'argus' ? 'argus' : null) : here;   // Watch: one agent's tasks, or all (null)
 document.body.classList.toggle('side', side); document.body.classList.toggle('play', onOlympus); document.body.classList.toggle('today', here === 'home');
+// Watch and Today redraw themselves: the page's own scroll anchoring is off there (argus.css html.still; devices.js keeps the view)
+document.documentElement.classList.toggle('still', !side || here === 'home');
 let gaze = null, drag = null, armed = null, justDragged = false;   // what Argus watches; drag/armed belong to the god tools (powers.js)                                                // Argus watches whatever you throw on Olympus
 
 /* ---------- sound & S26 Ultra LRA haptics (silent no-op outside LeafyLauncher's Portal sheet) ---------- */
