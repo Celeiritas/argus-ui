@@ -221,17 +221,21 @@ function cleanGltf(doc, notes) {
   for (const ext of Array.isArray(doc.extensionsRequired) ? doc.extensionsRequired : []) if (UNSUPPORTED[ext]) notes.add(UNSUPPORTED[ext]);
   // GLTFLoader makes an accessor with no data an array of zeros of its stated count: 268 bytes asked for 500 million
   // vertices and held the page 12 s (review, 4.74.0). What every accessor would make is counted first, sparse ones too.
+  // a count GLTFLoader would coerce ("150000000") is refused, not counted as nothing (review: 281 bytes held it 100 s)
   let total = 0;
+  const counted = n => { if (n === undefined) return 0; if (!Number.isSafeInteger(n) || n < 0) throw new Refusal(SAY.broken); return n; };
+  if (Array.isArray(doc.nodes) && doc.nodes.length > MAX_NODES)          // each is drawn on its own (review: 400,000 used 867 MB)
+    throw new Refusal('This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.');
   for (const a of Array.isArray(doc.accessors) ? doc.accessors : []) {
     if (!a || typeof a !== 'object') continue;
     const item = (GLTF_ITEMS[a.type] || 16) * (GLTF_BYTES[a.componentType] || 4), sparse = a.sparse && typeof a.sparse === 'object' ? a.sparse : {};
-    total += atLeast0(a.count) * item + atLeast0(sparse.count) * (item + 4);
+    total += counted(a.count) * item + counted(sparse.count) * (item + 4);
     if (total > MAX_UNPACKED) throw new Refusal('This model describes more than 160 MB of geometry, too much for the previewer. Download the model file to open it in a 3D program.');
   }
   return doc;
 }
 const GLTF_ITEMS = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16}, GLTF_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4};
-const atLeast0 = n => Number.isFinite(n) && n > 0 ? n : 0;
+const MAX_NODES = 20000;
 // The glTF the loader parses: its images' declared types limited to pictures (a blob it makes is never HTML or script)
 function gltfInput(data, inner, notes) {
   const json = bytes => { try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^﻿/, '')); } catch (_) { throw new Refusal(SAY.broken); } };
@@ -250,7 +254,7 @@ function gltfInput(data, inner, notes) {
 }
 // OBJLoader and FBXLoader split a text file into lines: 160 MB of empty lines crashed the tab (review, 4.74.0). A text
 // model is held to what a file of its own may be, and to a number of lines no honest file of that size has.
-const MAX_LINES = 4000000;
+const MAX_LINES = 4000000, MAX_MATERIALS = 10000;
 function plainText(bytes, what) {
   let lines = 0;
   for (let p = bytes.indexOf(10); p >= 0 && lines <= MAX_LINES; p = bytes.indexOf(10, p + 1)) lines++;
@@ -284,12 +288,16 @@ function inflatesTo(src, size) {
   } catch (_) { return false; }
   return !over && got === size;
 }
+// What a model draws, counted before a loader builds it: one polygon or face of millions of corners is millions of
+// triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
+const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
+const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
 function fbxArrays(d) {
   if (d.byteLength < 27 || text(d.subarray(0, 18)) !== 'Kaydara FBX Binary') return;
   const v = new DataView(d.buffer, d.byteOffset, d.byteLength), wide = v.getUint32(23, true) >= 7500, head = wide ? 25 : 13;
   const num = o => wide ? Number(v.getBigUint64(o, true)) : v.getUint32(o, true);
   const broken = () => new Refusal(SAY.broken);
-  let total = 0, nodes = 0, packed = 0;
+  let total = 0, nodes = 0, packed = 0, indices = 0;
   const walk = (p, end, depth) => {
     if (depth > 64) throw broken();
     while (p + head <= end) {
@@ -297,6 +305,7 @@ function fbxArrays(d) {
       if (close === 0) return;                                              // the empty record that ends a list
       if (close <= p || close > end || ++nodes > 2000000) throw broken();
       let q = p + head + nameLen;
+      const polygons = nameLen === 18 && text(d.subarray(p + head, q)) === 'PolygonVertexIndex';
       for (let i = 0; i < props; i++) {
         if (q >= close) throw broken();
         const t = String.fromCharCode(d[q++]);
@@ -307,6 +316,7 @@ function fbxArrays(d) {
           const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) === 1, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
           q += 12;
           if (q + len > close) throw broken();
+          if (polygons && (indices += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
           if (zipped) {
             total += want;
             if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
@@ -353,15 +363,26 @@ async function parse(bytes, fmt) {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
       import('./vendor/three/examples/jsm/loaders/MTLLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
-    const source = plainText(data, 'OBJ'), creators = [];
-    let named = 0;
+    const source = plainText(data, 'OBJ'), creators = [], read = new Set();
+    let named = 0, corners = 0, mtlBytes = 0, materials = 0;
+    for (const m of source.matchAll(/^[ \t]*([fpl])[ \t]+([^\r\n]*)/gm)) {
+      const k = m[2].split(/[ \t]+/).filter(Boolean).length;
+      corners += m[1] === 'f' ? 3 * Math.max(0, k - 2) : m[1] === 'l' ? 2 * Math.max(0, k - 1) : k;
+      if (corners > MAX_CORNERS) throw new Refusal(TOO_MANY);
+    }
     for (const m of source.matchAll(/^[ \t]*mtllib[ \t]([^\r\n]*)/gm)) {             // never the whole file split into lines
       if (named >= LIBS) break;
       for (const lib of mtllibs(m[1], dir, files)) {
         if (++named > LIBS) break;
         const r = classify(lib, dir, files);
         if (r.kind !== 'found') { if (r.kind !== 'data') ctx[r.kind].add(r.shown); continue; }
-        const c = new MTLLoader(manager).parse(plainText(files.get(r.name), 'material file'), pathFor(ctx, dirOf(r.name)));
+        if (read.has(r.name)) continue;                     // one file named a hundred times is parsed once (review)
+        read.add(r.name);
+        const mtl = plainText(files.get(r.name), 'material file');
+        mtlBytes += mtl.length; materials += (mtl.match(/^[ \t]*newmtl[ \t]/gim) || []).length;
+        if (mtlBytes > MAX_FILE || materials > MAX_MATERIALS)      // preload() builds every material (review: a million took 859 MB)
+          throw new Refusal('This model\'s material files are too large for the previewer (more than 40 MB or 10,000 materials). Download the model file to open it in a 3D program.');
+        const c = new MTLLoader(manager).parse(mtl, pathFor(ctx, dirOf(r.name)));
         c.preload(); creators.push(c);
       }
     }
@@ -370,7 +391,7 @@ async function parse(bytes, fmt) {
     root = loader.parse(source);
   } else if (inner === 'stl') {
     const {STLLoader} = await import('./vendor/three/examples/jsm/loaders/STLLoader.js');
-    const geometry = new STLLoader().parse(own(data));
+    const geometry = asciiStl(data) || new STLLoader().parse(own(data));
     if (!geometry.attributes.normal) geometry.computeVertexNormals();
     root = new THREE.Group();
     root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({name: 'STL surface', color: 0xb9b2a6, roughness: 0.8, metalness: 0,
@@ -378,6 +399,26 @@ async function parse(bytes, fmt) {
   } else throw new Refusal(SAY.broken);
   if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
   return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
+}
+
+// An ASCII STL, read in one pass: STLLoader's lazy patterns take time growing with the square of a file that never closes
+// its facets (review, 4.74.0: 655 KB took 34 s). STLLoader still reads a binary one; it decides the same way.
+function asciiStl(data) {
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data.byteLength >= 84 && 84 + 50 * v.getUint32(80, true) === data.byteLength) return null;
+  if (!/solid/.test(text(data.subarray(0, 10)))) return null;
+  const num = '([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)';
+  const pattern = new RegExp(`\\b(normal|vertex)[ \\t]+${num}[ \\t]+${num}[ \\t]+${num}`, 'g');
+  const positions = [], normals = []; let nx = 0, ny = 0, nz = 0;
+  for (const m of plainText(data, 'STL').matchAll(pattern)) {
+    if (m[1] === 'normal') { nx = +m[2]; ny = +m[3]; nz = +m[4]; continue; }
+    positions.push(+m[2], +m[3], +m[4]); normals.push(nx, ny, nz);
+  }
+  const whole = positions.length - positions.length % 9;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions.slice(0, whole), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals.slice(0, whole), 3));
+  return g;
 }
 
 // ---- what it holds -------------------------------------------------------------------------------------------------

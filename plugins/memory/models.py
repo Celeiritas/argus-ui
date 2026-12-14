@@ -33,6 +33,7 @@ OBJ_SCAN = 4 * 1024 * 1024
 MTL_SCAN = 1024 * 1024
 FBX_SCAN = 64 * 1024 * 1024
 GLTF_JSON = 64 * 1024 * 1024
+GLTF_TEXT = 16 * 1024 * 1024
 DATA_TYPES = ('', 'application/octet-stream', 'application/gltf-buffer', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp')
 # glTF extensions three.js opens only with decoders this previewer does not vendor (an owner decision, the plan's open questions)
 UNSUPPORTED = {'KHR_draco_mesh_compression': 'Draco-compressed meshes', 'EXT_meshopt_compression': 'meshopt-compressed meshes',
@@ -224,6 +225,9 @@ def _names(info, key, values):
 def _gltf_doc(raw):
     # a ZIP may hold 160 MB; decoded with one 4-byte character it is 640 MB before parsing (review): the bin's file limit
     if len(raw) > GLTF_JSON: raise ValueError('This glTF\'s description is too large to look into: it is more than 64 MB.')
+    # one character beyond ASCII makes every character 4 bytes once decoded (review: 64 MB peaked at 790 MB)
+    if len(raw) > GLTF_TEXT and not raw.isascii():
+        raise ValueError('This glTF\'s description is too large to look into: it is more than 16 MB and not plain ASCII.')
     # counted before json.loads builds them all: braces and brackets in strings count too, which only errs on the safe side
     if raw.count(b'{') + raw.count(b'[') > JSON_PARTS or raw.count(b',') > JSON_VALUES:
         raise ValueError('This glTF\'s description is too large to look into: it holds more than 500,000 parts.')
@@ -373,16 +377,17 @@ def _look_fbx(info, raw):
         _names(info, 'textures', _fbx_binary_names(raw, b'Texture'))
         _names(info, 'animations', _fbx_binary_names(raw, b'AnimStack'))
     else:
-        # searched as bytes, never decoded whole (review: one 4-byte character made 155 MB an 835 MB string)
+        # searched as bytes, never decoded whole (review: one 4-byte character made 155 MB an 835 MB string), with bounded
+        # spaces (review: 64 MB of 'Model:' and 4000 spaces took 1.9 s)
         end = min(len(raw), FBX_SCAN)
         m = re.compile(rb'FBXVersion:[ \t\r\n]{0,64}(\d{1,9})').search(raw, 0, end)
         version = int(m.group(1)) if m else 0
         if raw.find(b'Objects:', 0, end) < 0: raise ValueError(UNREADABLE.format('FBX'))
         def found(pattern): return (_text(m.group(1)) for m in re.compile(pattern).finditer(raw, 0, end))
-        _names(info, 'meshes', found(rb'Model:\s*-?\d+,\s*"Model::([^"\r\n]{1,200})",\s*"Mesh"'))
-        _names(info, 'materials', found(rb'Material:\s*-?\d+,\s*"Material::([^"\r\n]{0,200})"'))
-        _names(info, 'textures', found(rb'Texture:\s*-?\d+,\s*"Texture::([^"\r\n]{0,200})"'))
-        _names(info, 'animations', found(rb'AnimationStack:\s*-?\d+,\s*"AnimStack::([^"\r\n]{0,200})"'))
+        _names(info, 'meshes', found(rb'Model:[ \t]{0,64}-?\d{1,20},[ \t]{0,64}"Model::([^"\r\n]{1,200})",[ \t]{0,64}"Mesh"'))
+        _names(info, 'materials', found(rb'Material:[ \t]{0,64}-?\d{1,20},[ \t]{0,64}"Material::([^"\r\n]{0,200})"'))
+        _names(info, 'textures', found(rb'Texture:[ \t]{0,64}-?\d{1,20},[ \t]{0,64}"Texture::([^"\r\n]{0,200})"'))
+        _names(info, 'animations', found(rb'AnimationStack:[ \t]{0,64}-?\d{1,20},[ \t]{0,64}"AnimStack::([^"\r\n]{0,200})"'))
     info['version'] = str(version)
     if version < 7000: info['unsupported'].append(f'FBX version {version} (only FBX 7.0, from 2011, and newer open here)')
 

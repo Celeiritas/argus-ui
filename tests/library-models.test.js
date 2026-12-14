@@ -405,6 +405,29 @@ run(async browser => {
     check(r.got === 'refused' && /more than 160 MB of geometry/.test(r.said) && r.t < 4000, `a glTF accessor of 500 million empty vertices is refused in ${r.t} ms: ${r.said}`);
     r = await serve('zip', zipOf([{name: 'm.obj', data: Buffer.concat([Buffer.from('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'), Buffer.alloc(100 * MB, 10)]), deflate: true}]));
     check(r.got === 'refused' && /too large for the previewer once unpacked/.test(r.said) && r.t < 4000, `a ZIP of an OBJ of 100 million empty lines is refused in ${r.t} ms: ${r.said}`);
+    // review 3 (4.74.0): an ASCII STL is read in one pass (STLLoader's took 34 s on 655 KB); a glTF count as a string, one
+    // MTL named 100 times, one face of millions of corners, a polygon of millions of indices, 20,001 glTF nodes and
+    // 10,001 materials are each refused or opened within seconds
+    const facet = (a, b, c) => `facet normal 0 0 1\n outer loop\n  vertex ${a}\n  vertex ${b}\n  vertex ${c}\n endloop\nendfacet\n`;
+    r = await serve('stl', 'solid two\n' + facet('0 0 0', '1 0 0', '0 1 0') + facet('1 0 0', '1 1 0', '0 1 0') + 'endsolid two\n');
+    const two = await state(q);
+    check(r.got !== 'refused' && two.counts?.triangles === 2, `an ASCII STL opens with its triangles (${JSON.stringify(two.counts)})`);
+    r = await serve('stl', 'solid x\n' + 'facet '.repeat(110000) + 'endsolid\n');
+    check(r.got !== 'loading' && r.t < 4000, `an ASCII STL of 110,000 unclosed facets is read in ${r.t} ms (${r.got})`);
+    r = await serve('gltf', counted('150000000'));
+    check(r.got === 'refused' && r.t < 4000, `a glTF count written as a string is refused in ${r.t} ms: ${r.said}`);
+    const tri4 = 'v 0 0 0\nv 1 0 0\nv 0 1 0\n';
+    r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib ' + 'a.mtl '.repeat(100) + '\n' + tri4 + 'f 1 2 3\n'), deflate: true},
+      {name: 'a.mtl', data: Buffer.from('newmtl A\n' + 'Kd 0.5 0.5 0.5\n'.repeat(2000000)), deflate: true}]));
+    check(r.got !== 'refused' && r.t < 8000, `one 30 MB MTL named 100 times is parsed once: ${r.t} ms (${r.got})`);
+    r = await serve('obj', tri4 + 'f ' + '1 '.repeat(7000000) + '\n');
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 6000, `an OBJ face of 7 million corners is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', fbx([['Objects', [], [['Geometry', [['L', 1], ['S', 'G\0\x01Geometry'], ['S', 'Mesh']], [['PolygonVertexIndex', [['i', new Array(9000000).fill(0), true]]]]]]]]));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an FBX polygon of 9 million indices is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('gltf', JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: Array.from({length: 20001}, () => ({}))}));
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `a glTF of 20,001 nodes is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
+    check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }

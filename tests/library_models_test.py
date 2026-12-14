@@ -397,14 +397,17 @@ class BoundedWorkTest(ModelCase):
 
     def peak(self, data, name):
         """(seconds, peak MB, the result or the refusal) of one inspect in a fresh process: memory is the cost these
-        files were made to raise, and it only shows in a process of its own."""
+        files were made to raise, and it only shows in a process of its own. VmHWM, not ru_maxrss: Linux keeps the
+        latter across exec, so it would report this test process's own size."""
         p = self.write(data, name)
         code = ('import importlib.util, json, resource, sys, time\n'
                 'spec = importlib.util.spec_from_file_location("models", sys.argv[1]); m = importlib.util.module_from_spec(spec)\n'
                 'spec.loader.exec_module(m); t = time.monotonic()\n'
                 'try: out = m.inspect(sys.argv[2], sys.argv[3])\n'
                 'except ValueError as e: out = str(e)\n'
-                'print(json.dumps([time.monotonic() - t, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, out]))')
+                'try: mb = int(next(l for l in open("/proc/self/status") if l.startswith("VmHWM")).split()[1]) / 1024\n'
+                'except OSError: mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024\n'
+                'print(json.dumps([time.monotonic() - t, mb, out]))')
         import subprocess
         r = subprocess.run([sys.executable, '-I', '-c', code, str(R / 'plugins/memory/models.py'), str(p), Path(name).suffix[1:]],
                            capture_output=True, text=True, timeout=120)
@@ -433,6 +436,15 @@ class BoundedWorkTest(ModelCase):
         took, mb, info = self.peak(zip_of({'m.fbx': fbx + b'\x80' * (100 * 1024 * 1024)}), 'fbx.zip')
         self.assertEqual(info['names']['meshes'], ['Box\U0001f600']); self.assertEqual(info['version'], '7400')
         self.assertLess(mb, 450, f'{mb:.0f} MB')
+
+    def test_a_text_fbx_of_long_runs_of_spaces_and_a_large_non_ascii_gltf_are_cheap(self):
+        # review (4.74.0): 64 MB of 'Model:' and 4000 spaces took 1.9 s; a 64 MB description with one 4-byte character 790 MB
+        self.timed(b'; FBX 7.4.0 project file\nFBXVersion: 7400\nObjects: {\n' + (b'Model:' + b' ' * 4000) * 15000, 'spaces.fbx', 0.6)
+        big = b'{"asset":{"version":"2.0"},"meshes":[{"name":"\xf0\x9f\x98\x80' + b'a' * (40 * 1024 * 1024) + b'"}]}'
+        took, mb, out = self.peak(zip_of({'m.gltf': big}), 'wide.zip')
+        self.assertIn('not plain ASCII', out); self.assertLess(mb, 250, f'{mb:.0f} MB')
+        info = self.inspect(gltf(meshes=[dict(name='Box ' + 'a' * (20 * 1024 * 1024))]), 'ascii.gltf')
+        self.assertTrue(info['names']['meshes'][0].startswith('Box'))
 
     def test_required_extensions_that_are_not_names_are_ignored(self):
         info = self.inspect(gltf(extensionsRequired=[{}, ['x'], 'KHR_draco_mesh_compression']), 'ext.gltf')

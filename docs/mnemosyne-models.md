@@ -50,7 +50,8 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   more than a fraction of a second, whatever the file says: names are looked for in at most 20,000 places per kind,
   a glTF's lists are read to 10,000 entries, at most 100 missing or refused names are listed, an OBJ is read for
   names in its first 4 MB and its MTL files (each once, at most 16, never the OBJ itself) in their first 1 MB
-  together, a text FBX in its first 64 MB without being decoded whole, and a glTF description over 64 MB is refused.
+  together, a text FBX in its first 64 MB without being decoded whole, and a glTF description over 64 MB (or over
+  16 MB with any character beyond ASCII) is refused.
 - **Published** as a source of kind model, with its original kept in `originals/bin/` and served hash-bound to its
   revision at `api/memory/library/original.model?id=<id>&revision=<revision>`. An original that changed on disk is
   refused: "The original changed; publish its new revision before opening it."
@@ -63,7 +64,9 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   before it is downloaded, and **Download the model file** is offered instead.
 - Inside a ZIP, the previewer also refuses an OBJ, MTL or text FBX of more than 40 MB or 4 million lines once
   unpacked, a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, and a glTF whose accessors would
-  make more than 160 MB of geometry: each would freeze or crash a phone's tab.
+  make more than 160 MB of geometry: each would freeze or crash a phone's tab. Any model that would draw more than 6
+  million triangles, a glTF of more than 20,000 nodes, and MTL files of more than 40 MB or 10,000 materials together
+  are refused too.
 
 ## The previewer
 
