@@ -1,0 +1,248 @@
+"""Mnemosyne's 3D models (docs/mnemosyne-models.md, 4.74.0): recognising and inspecting model files, the references
+they make, unsafe ZIPs, models through the bin into the library, the original served hash-bound, and the file types
+the server lets a plugin answer. Fixtures: tests/fixtures/models/ (made by make_models.py; no third-party assets)."""
+import base64
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zipfile
+
+R = Path(__file__).resolve().parents[1]
+FIX = R / 'tests' / 'fixtures' / 'models'
+
+
+def load(name, rel):
+    spec = importlib.util.spec_from_file_location(name, R / rel)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    return mod
+
+
+models = load('memory_models', 'plugins/memory/models.py')
+lib = load('library', 'plugins/memory/library.py')
+binmod = load('memory_bin', 'plugins/memory/bin.py')
+EXPECTED = json.loads((FIX / 'expected.json').read_text(encoding='utf-8'))
+
+
+def zip_of(files, compress=zipfile.ZIP_DEFLATED):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        for name, data in files.items():
+            info = zipfile.ZipInfo(name, date_time=(2026, 12, 14, 0, 0, 0)); info.compress_type = compress
+            z.writestr(info, data)
+    return buf.getvalue()
+
+
+def gltf(**extra):
+    doc = dict(asset=dict(version='2.0'), meshes=[dict(name='Box')], materials=[dict(name='Wood')])
+    doc.update(extra)
+    return json.dumps(doc).encode()
+
+
+def glb_of(doc, blob=b''):
+    js = json.dumps(doc).encode(); js += b' ' * (-len(js) % 4)
+    body = struct.pack('<I4s', len(js), b'JSON') + js
+    if blob: blob += b'\0' * (-len(blob) % 4); body += struct.pack('<I4s', len(blob), b'BIN\x00') + blob
+    return struct.pack('<4sII', b'glTF', 2, 12 + len(body)) + body
+
+
+class ModelCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name); self.n = 0
+
+    def write(self, data, name):
+        self.n += 1
+        p = self.base / f'f{self.n}' / name; p.parent.mkdir(parents=True)
+        p.write_bytes(data); return p
+
+    def inspect(self, data, name, fmt=None):
+        p = self.write(data, name)
+        return models.inspect(p, fmt or Path(name).suffix[1:])
+
+
+class SniffTest(ModelCase):
+    def test_sniff_believes_the_suffix_only_when_the_bytes_agree(self):
+        stl = (FIX / 'cube.stl').read_bytes()
+        table = [
+            ('a.glb', b'glTF\x02\0\0\0', 'glb'), ('a.glb', b'%PDF-1.4', None),
+            ('a.gltf', b'\xef\xbb\xbf  {"asset"', 'gltf'), ('a.gltf', b'<html>', None),
+            ('a.fbx', b'Kaydara FBX Binary  \x00\x1a\x00', 'fbx'), ('a.fbx', b'; FBX 7.4.0 project file\n', 'fbx'),
+            ('a.fbx', b'\n\nFBXHeaderExtension:  {', 'fbx'), ('a.fbx', b'hello', None),
+            ('a.obj', b'# cube\nv 0 0 0\n', 'obj'), ('a.obj', b'L\x01\x03\x00\x00\x00', None),      # a Windows COFF object
+            ('a.stl', b'solid cube\n', 'stl'), ('a.stl', b'\0' * 84, None),
+            ('a.STL', b'SOLID x', 'stl'), ('a.zip', b'PK\x03\x04', None),                         # a ZIP needs its path
+            ('a.png', b'\x89PNG', None), ('a.svg', b'<svg', None), ('a.html', b'<html', None),
+        ]
+        for name, head, want in table:
+            with self.subTest(name=name, head=head): self.assertEqual(models.sniff(name, head), want)
+        p = self.write(stl, 'cube.stl')
+        self.assertEqual(models.sniff('cube.stl', stl[:4096], p), 'stl', 'binary STL by its size')
+        self.assertIsNone(models.sniff('cube.stl', stl[:4096]), 'binary STL is not believed without the size')
+
+    def test_a_zip_is_a_model_only_with_a_model_inside(self):
+        model = self.write((FIX / 'cube-obj.zip').read_bytes(), 'cube.zip')
+        none = self.write(zip_of({'notes.txt': b'hi', '__MACOSX/._a.obj': b'x', '.hidden.glb': b'glTF'}), 'notes.zip')
+        broken = self.write(b'PK\x03\x04 not really a zip', 'broken.zip')
+        self.assertEqual(models.sniff('cube.zip', model.read_bytes()[:4096], model), 'zip')
+        self.assertIsNone(models.sniff('notes.zip', none.read_bytes()[:4096], none))
+        self.assertIsNone(models.sniff('broken.zip', broken.read_bytes()[:4096], broken))
+
+    def test_check_is_the_served_bytes_first_bytes(self):
+        for name, fmt in (('cube.glb', 'glb'), ('cube-obj.zip', 'zip'), ('cube.stl', 'stl'), ('cube.fbx', 'fbx')):
+            with self.subTest(name=name):
+                raw = (FIX / name).read_bytes()
+                self.assertTrue(models.check(fmt, raw))
+                self.assertFalse(models.check(fmt, b'<html><script>alert(1)</script></html>'))
+        self.assertFalse(models.check('pdf', b'%PDF-'))
+
+
+class InspectTest(ModelCase):
+    def test_the_fixtures_inspect_with_their_names(self):
+        for name, want in EXPECTED.items():
+            with self.subTest(name=name):
+                info = models.inspect(FIX / name, want['format'])
+                self.assertEqual(info['format'], want['format'])
+                self.assertEqual((info['missing'], info['refused'], info['unsupported']), ([], [], []))
+                for key, names in want.get('names', {}).items(): self.assertEqual(info['names'][key], names, key)
+                self.assertEqual(info['size'], want['bytes'])
+        z = models.inspect(FIX / 'cube-obj.zip', 'zip')
+        self.assertEqual((z['inner'], z['main'], z['files']), ('obj', 'cube/cube.obj', 3))
+        self.assertEqual(models.inspect(FIX / 'cube.fbx', 'fbx')['version'], '7400')
+
+    def test_a_gltf_with_data_buffers_is_complete(self):
+        data = 'data:application/octet-stream;base64,' + base64.b64encode(b'\0' * 12).decode()
+        png = 'data:image/png;base64,iVBORw0KGgo='
+        info = self.inspect(gltf(buffers=[dict(uri=data, byteLength=12)], images=[dict(uri=png)]), 'box.gltf')
+        self.assertEqual((info['missing'], info['refused']), ([], []))
+        self.assertEqual(info['names']['meshes'], ['Box'])
+
+    def test_sibling_references_are_found_inside_a_zip_and_missing_outside(self):
+        doc = gltf(buffers=[dict(uri='box.bin', byteLength=4)], images=[dict(uri='tex/wood%20grain.png'), dict(uri='tex\\bark.png')])
+        info = self.inspect(zip_of({'m/box.gltf': doc, 'm/box.bin': b'\0' * 4, 'm/tex/wood grain.png': b'png', 'm/tex/bark.png': b'png'}), 'box.zip')
+        self.assertEqual((info['missing'], info['refused']), ([], []))
+        self.assertEqual(info['names']['textures'], ['wood grain.png', 'bark.png'])
+        info = self.inspect(zip_of({'m/box.gltf': doc, 'm/box.bin': b'\0' * 4}), 'box.zip')
+        self.assertEqual(info['missing'], ['m/tex/wood grain.png', 'm/tex/bark.png'])
+        with self.assertRaisesRegex(ValueError, 'box.bin, which is not in this file'):
+            self.inspect(doc, 'box.gltf')        # a lone .gltf: its geometry is elsewhere
+
+    def test_gltf_references_are_classified(self):
+        """Remote, absolute, drive, '..' and odd data: references are refused, never followed (no socket opened)."""
+        bad = ['https://example.invalid/tex.png', '//example.invalid/tex.png', 'file:///etc/passwd', '/etc/passwd',
+               'C:\\Models\\tex.png', '..\\..\\x.png', 'tex/../../x.png', '%2e%2e/x.png', 'data:text/html,<script>alert(1)</script>',
+               'data:image/svg+xml;base64,PHN2Zz4=', 'tex\x00.png', 'javascript:alert(1)']
+        doc = gltf(buffers=[dict(byteLength=4)], images=[dict(uri=u) for u in bad] + [dict(uri='ok.png')])
+        with mock.patch.object(socket, 'socket', side_effect=AssertionError('a socket was opened')), \
+             mock.patch.object(socket, 'create_connection', side_effect=AssertionError('a connection was made')):
+            info = self.inspect(zip_of({'box.glb': glb_of(json.loads(doc), b'\0' * 4), 'ok.png': b'png'}), 'box.zip')
+        self.assertEqual(info['missing'], [])
+        self.assertEqual(len(info['refused']), len(bad))
+        self.assertIn('data:text/html', info['refused']); self.assertIn('data:image/svg+xml', info['refused'])
+        for uri, want in [('ok.png', 'found'), ('sub/../ok.png', 'refused'), ('./ok.png', 'found'), ('nope.png', 'missing'),
+                          ('data:application/gltf-buffer;base64,AAAA', 'data'), ('HTTP://x/y', 'refused'), ('', 'refused'), (None, 'refused')]:
+            with self.subTest(uri=uri): self.assertEqual(models.classify(uri, '', {'ok.png'})[0], want)
+        with self.assertRaisesRegex(ValueError, 'outside this file'):
+            self.inspect(gltf(buffers=[dict(uri='https://example.invalid/box.bin', byteLength=4)]), 'box.gltf')
+
+    def test_obj_mtllib_and_mtl_maps_are_resolved_and_refused(self):
+        obj = b'mtllib box.mtl\nmtllib ../evil.mtl\no Box\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Wood\nf 1 2 3\n'
+        mtl = (b'newmtl Wood\nmap_Kd -s 1 1 1 wood.png\nmap_Bump -bm 0.5 bump.png\nnorm C:\\maps\\n.png\n'
+               b'map_Ks https://example.invalid/s.png\nmap_d gone.png\n')
+        info = self.inspect(zip_of({'box/box.obj': obj, 'box/box.mtl': mtl, 'box/wood.png': b'p', 'box/bump.png': b'p'}), 'box.zip')
+        self.assertEqual(info['names']['materials'], ['Wood'])
+        self.assertEqual(info['names']['textures'], ['wood.png', 'bump.png', 'n.png', 's.png', 'gone.png'])
+        self.assertEqual(info['missing'], ['box/gone.png'])
+        self.assertEqual(info['refused'], ['C:\\maps\\n.png', 'https://example.invalid/s.png', '../evil.mtl'])
+        self.assertEqual(models.mtl_map('-o 0 0 0 -s 2 2 2 my texture.png'), 'my texture.png')
+
+    def test_unsupported_compression_is_noted_not_refused(self):
+        info = self.inspect(glb_of(dict(asset=dict(version='2.0'), extensionsUsed=['KHR_draco_mesh_compression'],
+                                        extensionsRequired=['KHR_draco_mesh_compression', 'KHR_texture_basisu'], buffers=[dict(byteLength=4)]), b'\0' * 4), 'box.glb')
+        self.assertEqual(info['unsupported'], ['Draco-compressed meshes', 'KTX2 (Basis) textures'])
+        self.assertIn('cannot open Draco', models.notes(info))
+
+    def test_an_old_or_broken_file_says_so(self):
+        cases = [(b'glTF\x01\0\0\0' + b'\0' * 16, 'box.glb', 'older GLB'), (b'glTF\x02\0\0\0\xff\0\0\0', 'box.glb', 'could not be read'),
+                 (b'{"asset": {"version": "1.0"}}', 'box.gltf', 'older glTF'), (b'{not json', 'box.gltf', 'could not be read'),
+                 (b'[1, 2]', 'box.gltf', 'could not be read'), (b'[' * 100000 + b']' * 100000, 'box.gltf', 'could not be read'),
+                 (b'; FBX 7.4.0 project file\nnothing else\n', 'box.fbx', 'could not be read'), (b'solid x\n', 'box.stl', None)]
+        for data, name, reason in cases:
+            with self.subTest(name=name, data=data[:20]):
+                if reason is None: self.inspect(data, name); continue
+                with self.assertRaisesRegex(ValueError, reason): self.inspect(data, name)
+        old = self.inspect(b'; FBX 6.1.0 project file\nFBXHeaderExtension:  {\n FBXVersion: 6100\n}\nObjects:  {\n}\n', 'old.fbx')
+        self.assertIn('FBX version 6100', old['unsupported'][0])
+
+    def test_binary_fbx_names(self):
+        def prop(s): return b'S' + struct.pack('<I', len(s)) + s
+        raw = (b'Kaydara FBX Binary  \x00\x1a\x00' + struct.pack('<I', 7500) + b'\0' * 8
+               + prop(b'Cube\x00\x01Model') + prop(b'Mesh') + prop(b'Bone\x00\x01Model') + prop(b'LimbNode')
+               + prop(b'Wood\x00\x01Material') + prop(b'') + prop(b'wood.png\x00\x01Texture') + prop(b'Take 001\x00\x01AnimStack'))
+        info = self.inspect(raw, 'box.fbx')
+        self.assertEqual(info['names'], dict(meshes=['Cube'], materials=['Wood'], textures=['wood.png'], animations=['Take 001']))
+        self.assertEqual((info['version'], info['unsupported']), ('7500', []))
+
+
+class UnsafeZipTest(ModelCase):
+    def held(self, data, reason):
+        with self.assertRaisesRegex(ValueError, reason): self.inspect(data, 'model.zip', 'zip')
+
+    def test_unsafe_zips_are_held(self):
+        glb = (FIX / 'cube.glb').read_bytes()
+        for name in ('../escape.png', '/etc/passwd', 'C:/x.png', 'a/../../b.png', 'a//b.png', './a.png', 'tex\x01.png', '..\\x.png'):
+            with self.subTest(name=name): self.held(zip_of({'cube.glb': glb, name: b'png'}), 'name that is not allowed')
+        self.held(zip_of({'cube.glb': glb, 'Tex.png': b'1', 'tex.PNG': b'2'}), 'two files named')
+        self.held(zip_of({'a.glb': glb, 'b/c.obj': b'v 0 0 0\n'}), 'more than one model')
+        self.held(zip_of({'readme.txt': b'hello'}), 'no model file')
+        self.held(zip_of({'cube.glb': glb}, zipfile.ZIP_BZIP2), 'kind of compression')
+        self.held(b'PK\x03\x04' + b'\0' * 100, 'damaged or incomplete')
+        many = {f'tex/{n}.png': b'' for n in range(models.ZIP_FILES)}; many['cube.glb'] = glb
+        self.held(zip_of(many, zipfile.ZIP_STORED), 'more than 2000 files')
+
+    def test_an_encrypted_zip_is_held(self):
+        raw = bytearray(zip_of({'cube.glb': (FIX / 'cube.glb').read_bytes()}))
+        raw[6] |= 1                                        # the local header's flag
+        cd = raw.rfind(b'PK\x01\x02'); raw[cd + 8] |= 1    # and the central directory's
+        self.held(bytes(raw), 'password')
+
+    def test_a_declared_or_actual_size_past_the_limit_is_held(self):
+        with mock.patch.object(models, 'ZIP_UNPACKED', 4000):
+            self.held(zip_of({'cube.glb': (FIX / 'cube.glb').read_bytes(), 'big.png': b'\0' * 5000}), 'more than 160 MB')
+        # a member that says it is small and inflates to more: its checksum or size gives it away
+        raw = bytearray(zip_of({'cube.glb': (FIX / 'cube.glb').read_bytes(), 'a.png': b'\0' * 50000}))
+        for sig, at in ((b'PK\x03\x04', 22), (b'PK\x01\x02', 24)):
+            i = raw.find(sig, raw.find(b'a.png') - 60 if sig == b'PK\x03\x04' else 0)
+            while i >= 0 and raw[i + (30 if sig == b'PK\x03\x04' else 46):][:5] != b'a.png': i = raw.find(sig, i + 1)
+            struct.pack_into('<I', raw, i + at, 100)
+        self.held(bytes(raw), 'damaged or incomplete')
+
+
+class CardTest(ModelCase):
+    def test_the_card_is_never_damaged_text(self):
+        hostile = ['A\x00B', 'bell\x07', '\ufffdbroken', 'nonchar\ufdd0\uffff', 'line\nbreak\tand  spaces', 'é' * 300, '<script>x</script>']
+        doc = dict(asset=dict(version='2.0'), meshes=[dict(name=n) for n in hostile], materials=[dict(name='\x1b[31mred')],
+                   animations=[dict(name=n) for n in hostile])
+        info = self.inspect(glb_of(doc), 'hostile.glb')
+        text = models.card(info)
+        self.assertFalse(lib.damaged(text), text)
+        self.assertIn('AB', text); self.assertIn('line break and spaces', text); self.assertIn('<script>x</script>', text)   # text, escaped where shown
+        self.assertLessEqual(len(text), models.CARD_MAX)
+        self.assertTrue(all(len(n) <= 100 for n in info['names']['meshes']))
+        self.assertFalse(lib.damaged(models.notes(dict(info, missing=['x\x00y'], refused=['\ufffd'], unsupported=[]))))
+
+    def test_many_names_are_capped(self):
+        doc = dict(asset=dict(version='2.0'), meshes=[dict(name=f'part {n}') for n in range(500)])
+        info = self.inspect(glb_of(doc), 'many.glb')
+        self.assertEqual(len(info['names']['meshes']), models.NAMES)
+
+
+if __name__ == '__main__': unittest.main()

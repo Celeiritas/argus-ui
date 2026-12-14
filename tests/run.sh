@@ -139,6 +139,14 @@ if [ -z "$1" ] || [ "$1" = memory ]; then
   echo "== memory model"   # the Memory page's server side, no browser (tests/memory_test.py)
   $PYTHON "$R/tests/memory_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 fi
+# Mnemosyne's 3D models (4.74.0, plugins/memory/models.py, docs/mnemosyne-models.md): recognising and inspecting model files,
+# unsafe ZIPs, models through the bin into the library, the original served hash-bound, and the file types a plugin may
+# answer, on a real server in the process; no browser (tests/library_models_test.py). The previewer: tests/library-models.test.js.
+if [ -z "$1" ] || [ "$1" = memory ] || [ "$1" = library-models ]; then
+  echo "== library models"
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/library_models_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK" <<<"$out" || true; else echo "$out"; fail=1; fi
+fi
 # The 4.48.0 naming on a real server: LeafyGrove, the ten agents, old apollo- jobs shown as Calliope's, the retired agents'
 # addresses sent on; no browser (tests/naming_test.py)
 if [ -z "$1" ] || [ "$1" = naming ]; then
