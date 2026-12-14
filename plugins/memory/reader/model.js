@@ -294,23 +294,35 @@ function inflatesTo(src, size) {
 const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
 const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
 // FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
-// a polygon's corners when they repeat or crowd together (reviews, 4.74.0 and 4.74.1: 20,000 corners took 14 s from an
-// 874-byte file, 100,000 in a line 50 s). Its calls are watched while the FBX is read (cutting()): a polygon of up to
-// 4,096 corners is cut by earcut (0.7 s at worst on a desktop), a larger one only when it is strictly convex, as a fan
-// (up to 200,000 corners), and polygons that take more than 3 s in all are refused.
-const CONVEX_CORNERS = 200000, ODD_CORNERS = 4096, CUTTING_MS = 3000;
+// a polygon's corners when they repeat or crowd together, and with their cube when its edges cross (reviews, 4.74.0
+// and 4.74.1: 20,000 repeated corners took 14 s from an 874-byte file, a star of 4,096 corners 84 s). Its calls are
+// watched while the FBX is read (cutting()): a convex polygon of more than 16 corners is cut as a fan, in time that
+// grows with its corners (up to 200,000); another goes to earcut only up to 512 corners (0.12 s at worst on a
+// desktop), and polygons that take more than 3 s in all are refused.
+const CONVEX_CORNERS = 200000, ODD_CORNERS = 512, CUTTING_MS = 3000;
 const TOO_ODD = 'This FBX has polygons with too many corners for the previewer to cut into triangles. Download the model file to open it in a 3D program.';
-// 1 or -1 when the polygon turns the same way at every corner, never straight, once round (x and y each change
-// direction at most twice); otherwise 0
+// 1 or -1 when the polygon turns the same way at every corner where it turns (a repeated corner or a straight one is
+// passed, a turn straight back is not), once round (x and y each change direction at most twice); otherwise 0
 function convex(c) {
-  let turn = 0, sx = 0, sy = 0, fx = 0, fy = 0;
-  for (let i = 0, k = c.length; i < k; i++) {
-    const a = c[i], b = c[(i + 1) % k], d = c[(i + 2) % k], ex = b.x - a.x, ey = b.y - a.y, z = ex * (d.y - b.y) - ey * (d.x - b.x);
-    if (!Number.isFinite(z) || !z) return 0;
-    const t = Math.sign(z); if (turn && t !== turn) return 0; turn = t;
+  const k = c.length; let first = null, px = 0, py = 0, turn = 0, sx = 0, sy = 0, fx = 0, fy = 0;
+  const step = (ex, ey) => {
+    if (first) {
+      const z = px * ey - py * ex;
+      if (!Number.isFinite(z)) return false;
+      if (z) { const t = Math.sign(z); if (turn && t !== turn) return false; turn = t; }
+      else if (px * ex + py * ey <= 0) return false;
+    } else first = [ex, ey];
+    px = ex; py = ey; return true;
+  };
+  for (let i = 0; i < k; i++) {
+    const a = c[i], b = c[(i + 1) % k], ex = b.x - a.x, ey = b.y - a.y;
+    if (!Number.isFinite(ex) || !Number.isFinite(ey)) return 0;
+    if (!ex && !ey) continue;
+    if (!step(ex, ey)) return 0;
     if (ex) { const u = Math.sign(ex); if (sx && u !== sx) fx++; sx = u; }
     if (ey) { const u = Math.sign(ey); if (sy && u !== sy) fy++; sy = u; }
   }
+  if (!first || !step(first[0], first[1])) return 0;                  // and round the corner where it started
   return fx <= 2 && fy <= 2 ? turn : 0;
 }
 function cutting(read) {
@@ -319,14 +331,15 @@ function cutting(read) {
   shapes.triangulateShape = function (contour, holes) {
     let k = contour.length;
     if (k <= 16) return cut.call(this, contour, holes);
-    if (k > ODD_CORNERS) {                                 // a fan, wound as earcut winds its triangles (counter-clockwise)
-      if (k > CONVEX_CORNERS || holes?.length) throw new Refusal(TOO_ODD);
-      if (contour[k - 1].equals(contour[0])) { contour.pop(); k--; }      // as ShapeUtils does
-      const turn = convex(contour), faces = [];
-      if (!turn) throw new Refusal(TOO_ODD);
+    if (k > CONVEX_CORNERS) throw new Refusal(TOO_ODD);
+    if (contour[k - 1].equals(contour[0])) { contour.pop(); k--; }        // as ShapeUtils does
+    const turn = holes?.length ? 0 : convex(contour);
+    if (turn) {                                            // a fan, wound as earcut winds its triangles (counter-clockwise)
+      const faces = [];
       for (let i = 1; i < k - 1; i++) faces.push(turn > 0 ? [0, i, i + 1] : [0, i + 1, i]);
       return faces;
     }
+    if (k > ODD_CORNERS) throw new Refusal(TOO_ODD);
     const t = performance.now();
     try { return cut.call(this, contour, holes); } finally { if ((spent += performance.now() - t) > CUTTING_MS) throw new Refusal(TOO_ODD); }
   };
@@ -353,14 +366,20 @@ function fbxShape() {
     link(child, parent) { links.push(String(child), String(parent)); },
     order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
     points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
+    // FBXLoader keys objects by their id as text, but finds their links with connections.get(parseInt(id)): a
+    // BlendShape's channels and a geometry's BlendShapes are looked up the same way here (review, 4.74.1: an id of 10.5
+    // linked as 10 hid them)
     end() {
-      const channels = new Map();
-      for (let i = 0; i < links.length; i += 2)
-        if (types.get(links[i]) === 'BlendShapeChannel') channels.set(links[i + 1], (channels.get(links[i + 1]) || 0) + 1);
+      const children = new Map(), linked = id => children.get(String(parseInt(id))) || [];
+      for (let i = 0; i < links.length; i += 2) { const p = links[i + 1]; if (!children.has(p)) children.set(p, []); children.get(p).push(links[i]); }
+      const counted = new Map(), channels = b => {          // each BlendShape's channels counted once
+        if (!counted.has(b)) counted.set(b, linked(b).filter(c => types.get(c) === 'BlendShapeChannel').length);
+        return counted.get(b);
+      };
       let built = total;
-      for (let i = 0; i < links.length; i += 2)
-        if (types.get(links[i]) === 'BlendShape' && (built += (indices.get(links[i + 1]) || 0) * (channels.get(links[i]) || 0)) > MAX_INDICES)
-          throw new Refusal(TOO_MANY);
+      for (const [g, n] of indices)
+        for (const b of linked(g))
+          if (types.get(b) === 'BlendShape' && (built += n * channels(b)) > MAX_INDICES) throw new Refusal(TOO_MANY);
     },
   };
 }
@@ -462,20 +481,25 @@ function fbxArrays(d) {
       for (let i = 0; i < props; i++) {
         if (q >= close) throw broken();
         const t = String.fromCharCode(d[q++]);
-        if (FBX_PLAIN[t]) { if (keep && q + FBX_PLAIN[t] <= close) vals.push(READ[t](q)); q += FBX_PLAIN[t]; }
+        // every value is kept in its place (vals[i] is FBXLoader's propertyList[i]), and must end inside its record:
+        // FBXLoader reads on from where a value ends, so a value read past its record's end, or an array whose stored
+        // length is not what it holds, would set it reading from elsewhere (review, 4.74.1: both hid 8 million triangles)
+        if (FBX_PLAIN[t]) { if (q + FBX_PLAIN[t] > close) throw broken(); vals.push(keep ? READ[t](q) : undefined); q += FBX_PLAIN[t]; }
         else if (t === 'S' || t === 'R') {
           if (q + 4 > close) throw broken();
           const n = v.getUint32(q, true);
+          if (q + 4 + n > close) throw broken();
           if (keep && t === 'S') {                         // as FBXLoader's getString reads it: up to its first NUL
-            const s = d.subarray(q + 4, Math.min(q + 4 + n, q + 4 + 64, close)), nul = s.indexOf(0);
+            const s = d.subarray(q + 4, q + 4 + n), nul = s.indexOf(0);
             vals.push(text(nul < 0 ? s : s.subarray(0, nul)));
-          }
+          } else vals.push(undefined);
           q += 4 + n;
         } else if (FBX_ITEM[t]) {
           if (q + 12 > close) throw broken();
           const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) !== 0, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
           q += 12;
-          if (q + len > close) throw broken();
+          if (q + len > close || (!zipped && len !== want)) throw broken();
+          vals.push(undefined);
           if (name === 'PolygonVertexIndex') shape.polygons(geometry, n);
           else if (name === 'Points') shape.points(n);
           if (zipped) {
@@ -574,7 +598,7 @@ function binaryStl(data, STLLoader) {
 function asciiStl(data) {
   if (exactStl(data) || !/^solid/i.test(text(data.subarray(0, 4096)).trimStart())) return null;
   const num = '([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)';
-  const pattern = new RegExp(`^[ \\t]*(?:facet[ \\t]+)?(normal|vertex)[ \\t]+${num}[ \\t]+${num}[ \\t]+${num}`, 'gim');
+  const pattern = new RegExp(`(?:^|[ \\t])(?:facet[ \\t]+)?(normal|vertex)[ \\t]+${num}[ \\t]+${num}[ \\t]+${num}`, 'gim');
   const positions = [], normals = []; let nx = 0, ny = 0, nz = 0;
   for (const m of plainText(data, 'STL').matchAll(pattern)) {
     if (m[1].toLowerCase() === 'normal') { nx = +m[2]; ny = +m[3]; nz = +m[4]; continue; }

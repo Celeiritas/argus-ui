@@ -478,12 +478,16 @@ run(async browser => {
     // channels, Models, NURBS curves and OBJ material groups are counted as FBXLoader and OBJLoader build them
     const polygon = pts => mesh(pts.flat(), pts.map((_, i) => i === pts.length - 1 ? -(i + 1) : i));
     r = await serve('fbx', polygon([...Array.from({length: 19999}, (_, i) => [i / 20000, 0, 0]), [0.5, 1, 0]]));
-    check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `an FBX polygon of 20,000 corners in a straight line is refused in ${r.t} ms: ${r.said}`);
+    const straight = await state(q);
+    check(r.got !== 'refused' && straight.counts?.triangles === 19998 && r.t < 4000, `an FBX polygon of 20,000 corners, most in a straight line, opens as a fan in ${r.t} ms (${JSON.stringify(straight.counts)}): ${r.said}`);
+    const N = 2048, star = Array.from({length: N}, (_, i) => (i * (N / 2 - 1)) % N); star[N - 1] = -(star[N - 1] + 1);
+    r = await serve('fbx', mesh(Array.from({length: N}, (_, i) => [Math.cos(2 * Math.PI * i / N), Math.sin(2 * Math.PI * i / N), 0]).flat(), star));
+    check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `an FBX star polygon of 2,048 corners is refused in ${r.t} ms (review 3: earcut took 10 s): ${r.said}`);
     r = await serve('fbx', polygon([[1e6, 0, 0], ...Array.from({length: 19999}, (_, i) => { const a = Math.PI / 2 + Math.PI * i / 19998; return [Math.cos(a), Math.sin(a), 0]; })]));
     const cone = await state(q);
     check(r.got !== 'refused' && cone.counts?.triangles === 19998 && r.t < 4000, `a convex FBX cone of 20,000 corners opens as a fan in ${r.t} ms (${JSON.stringify(cone.counts)}): ${r.said}`);
     const scene = (objects, links) => fbx([['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]], ['Objects', [], objects],
-      ['Connections', [], links.map(([a, b]) => ['C', [['S', 'OO'], ['L', a], ['L', b]]])]]);
+      ['Connections', [], links.map(ends => ['C', [['S', 'OO'], ...ends.map(e => typeof e === 'number' ? ['L', e] : e)]])]]);
     const geometry = (idx, extra = []) => ['Geometry', [['L', 1], ['S', 'G\0\x01Geometry'], ['S', 'Mesh']],
       [['Vertices', [['d', [0, 0, 0, 1, 0, 0, 0, 1, 0], true]]], ...extra, ['PolygonVertexIndex', [['i', idx, true]]]]];
     const model = (id, type = 'Mesh') => ['Model', [['L', id], ['S', 'M\0\x01Model'], ['S', type]], [['Version', [['I', 232]]]]];
@@ -491,19 +495,21 @@ run(async browser => {
     const at = nulled.indexOf('ZZZZZZZZZZZZZ') - 13; nulled.fill(0, at, at + 26);          // two null records before the indices
     r = await serve('fbx', nulled);
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an FBX of 9 million indices after a null record is refused in ${r.t} ms: ${r.said}`);
-    const morphed = (triangles, shapes) => {
+    const morphed = (triangles, shapes, id = n => ['L', n]) => {
       const objects = [geometry(Array.from({length: triangles}, () => [0, 1, -3]).flat()), model(2),
         ['Deformer', [['L', 100], ['S', 'C\0\x01SubDeformer'], ['S', 'BlendShapeChannel']], [['DeformPercent', [['D', 0]]], ['FullWeights', [['d', [100], false]]]]],
         ['Geometry', [['L', 200], ['S', 'S\0\x01Geometry'], ['S', 'Shape']], [['Indexes', [['i', [0], false]]], ['Vertices', [['d', [0, 0, 1], false]]]]]];
       const links = [[1, 2], [2, 0], [200, 100]];
       for (let i = 0; i < shapes; i++) {
-        objects.push(['Deformer', [['L', 10 + i], ['S', 'B\0\x01Deformer'], ['S', 'BlendShape']], [['Version', [['I', 100]]]]]);
-        links.push([10 + i, 1], [100, 10 + i]);
+        objects.push(['Deformer', [id(10 + i), ['S', 'B\0\x01Deformer'], ['S', 'BlendShape']], [['Version', [['I', 100]]]]]);
+        links.push([id(10 + i), 1], [100, 10 + i]);                                       // FBXLoader finds a BlendShape's channels at parseInt(id)
       }
       return scene(objects, links);
     };
     r = await serve('fbx', morphed(300000, 9));
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an FBX of 900,000 indices rebuilt by 9 morph targets is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', morphed(300000, 9, n => ['D', n + 0.5]));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `the same with BlendShape ids written 10.5 (linked as 10) is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', morphed(1000, 5));
     const morphs = await state(q);
     check(r.got !== 'refused' && morphs.counts?.triangles === 1000, `an FBX with 5 morph targets opens (${r.got}, ${JSON.stringify(morphs.counts)}): ${r.said}`);
@@ -511,6 +517,13 @@ run(async browser => {
       ['Points', [['d', Array.from({length: 1001}, (_, i) => [Math.cos(i), Math.sin(i), 0, 1]).flat(), true]]], ['KnotVector', [['d', Array.from({length: 2002}, (_, i) => i), true]]]]],
       model(2, 'NurbsCurve')], [[1, 2], [2, 0]]));
     check(r.got === 'refused' && /curves too detailed/.test(r.said) && r.t < 4000, `an FBX curve of order 1001 is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', scene([['Geometry', [['L', 1], ['S', 'N\0\x01Geometry'], ['S', 'NurbsCurve']], [['Order', [['S', ' '.repeat(70) + '1001']]],
+      ['Points', [['d', [0, 0, 0, 1, 1, 0, 0, 1], true]]], ['KnotVector', [['d', [0, 1, 2], true]]]]], model(2, 'NurbsCurve')], [[1, 2], [2, 0]]));
+    check(r.got === 'refused' && /curves too detailed/.test(r.said) && r.t < 4000, `an FBX curve order written after 70 spaces is refused in ${r.t} ms: ${r.said}`);
+    const lying = mesh([0, 0, 0, 1, 0, 0, 0, 1, 0], [0, 1, -3], false), list = lying.indexOf('PolygonVertexIndex') + 18;
+    lying.writeUInt32LE(0, list + 9);                                                           // says it holds 0 bytes
+    r = await serve('fbx', lying);
+    check(r.got === 'refused' && r.t < 4000, `an FBX whose unpacked array says another length than it holds is refused (FBXLoader would read on from elsewhere): ${r.said}`);
     r = await serve('fbx', scene([geometry([0, 1, -3]), ...Array.from({length: 20001}, (_, i) => model(10 + i))],
       Array.from({length: 20001}, (_, i) => [[1, 10 + i], [10 + i, 0]]).flat()));
     check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `an FBX of 20,001 Models is refused in ${r.t} ms: ${r.said}`);
@@ -519,6 +532,9 @@ run(async browser => {
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
     const five = await state(q);
     check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);
+    r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
+    const line = await state(q);
+    check(r.got !== 'refused' && line.counts?.triangles === 1, `an ASCII STL written on one line opens (${JSON.stringify(line.counts)})`);
     for (const start of ['   SOLID Up\n', '\ufeffsolid Marked\n']) {
       r = await serve('stl', start + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
       const one = await state(q);
