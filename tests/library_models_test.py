@@ -385,6 +385,16 @@ class BoundedWorkTest(ModelCase):
             with self.assertRaisesRegex(ValueError, 'too large'): self.inspect(raw, 'parts.gltf')
             with self.assertRaisesRegex(ValueError, 'too large'): self.inspect(glb_of({'asset': {'version': '2.0'}, 'extras': [0] * (models.JSON_VALUES + 10)}), 'values.glb')
 
+    def test_long_names_and_lines_are_read_only_as_far_as_they_are_shown(self):
+        # review (4.74.0): _clean walked whole strings and the OBJ/MTL lines were captured whole; each took seconds and GBs
+        self.timed(zip_of({'m/model.obj': b'o ' + b'a' * (40 * 1024 * 1024) + b'\n'}), 'long-name.zip')
+        self.timed(zip_of({'m/model.obj': b'mtllib ' + b'ab ' * (12 * 1024 * 1024) + b'\n'}), 'many-libs.zip')
+        self.timed(b'mtllib ' + b' '.join(b'%x.mtl' % n for n in range(1500000)) + b'\n', 'libs.obj')
+        info = self.timed(gltf(meshes=[dict(name='n' * (30 * 1024 * 1024))]), 'long.gltf')
+        self.assertEqual(len(info['names']['meshes'][0]), 100); self.assertTrue(info['names']['meshes'][0].endswith('…'))
+        data = 'data:application/octet-stream;base64,' + 'A' * (30 * 1024 * 1024)
+        self.timed(gltf(buffers=[dict(byteLength=4, uri=data)]), 'embedded.gltf')
+
     def test_a_gltf_with_very_many_images_is_read_in_bounded_time(self):
         doc = gltf(buffers=[dict(byteLength=4, uri='data:application/octet-stream;base64,AAAAAA==')],
                    images=[dict(uri=f'https://example.invalid/{n}.png') for n in range(300000)])

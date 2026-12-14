@@ -240,11 +240,63 @@ function gltfInput(data, inner, notes) {
 const own = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 const text = bytes => new TextDecoder().decode(bytes);
 
-// OBJLoader keeps a whole mtllib line as one name; the OBJ format allows several, separated by spaces (models.py _mtllibs)
+// OBJLoader keeps a whole mtllib line as one name; the OBJ format allows several, separated by spaces (models.py _mtllibs).
+// Only the start of a line is read, and at most LIBS names in all (review, 4.74.0: 5 million names froze the page 24 s)
+const LIBS = 100, LISTED = 100;
 function mtllibs(rest, dir, files) {
-  rest = rest.trim();
+  rest = rest.slice(0, 4096).trim();
   if (!rest) return [];
-  return classify(rest, dir, files).kind === 'found' || !rest.includes(' ') ? [rest] : rest.split(/\s+/);
+  return classify(rest, dir, files).kind === 'found' || !rest.includes(' ') ? [rest] : rest.split(/\s+/, LIBS);
+}
+
+// FBXLoader unpacks a binary FBX's compressed arrays with no limit (unzlibSync). Each is checked first, as a ZIP member
+// is: it must unpack to exactly its stated length, and all of them to at most 160 MB (review, 4.74.0: a 1 MB file that
+// unpacked to 1 GB held the page 7 s)
+const FBX_ITEM = {f: 4, i: 4, d: 8, l: 8, b: 1}, FBX_PLAIN = {Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8};
+function inflatesTo(src, size) {
+  let got = 0, over = false;
+  const inflate = new Inflate(chunk => { got += chunk.length; if (got > size) over = true; });
+  try {
+    for (let p = 0; p < src.length && !over; p += INFLATE_STEP) inflate.push(src.subarray(p, Math.min(src.length, p + INFLATE_STEP)), p + INFLATE_STEP >= src.length);
+  } catch (_) { return false; }
+  return !over && got === size;
+}
+function fbxArrays(d) {
+  if (d.byteLength < 27 || text(d.subarray(0, 18)) !== 'Kaydara FBX Binary') return;
+  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), wide = v.getUint32(23, true) >= 7500, head = wide ? 25 : 13;
+  const num = o => wide ? Number(v.getBigUint64(o, true)) : v.getUint32(o, true);
+  const broken = () => new Refusal(SAY.broken);
+  let total = 0, nodes = 0;
+  const walk = (p, end, depth) => {
+    if (depth > 64) throw broken();
+    while (p + head <= end) {
+      const close = num(p), props = num(p + (wide ? 8 : 4)), nameLen = d[p + head - 1];
+      if (close === 0) return;                                              // the empty record that ends a list
+      if (close <= p || close > end || ++nodes > 2000000) throw broken();
+      let q = p + head + nameLen;
+      for (let i = 0; i < props; i++) {
+        if (q >= close) throw broken();
+        const t = String.fromCharCode(d[q++]);
+        if (FBX_PLAIN[t]) q += FBX_PLAIN[t];
+        else if (t === 'S' || t === 'R') { if (q + 4 > close) throw broken(); q += 4 + v.getUint32(q, true); }
+        else if (FBX_ITEM[t]) {
+          if (q + 12 > close) throw broken();
+          const n = v.getUint32(q, true), packed = v.getUint32(q + 4, true) === 1, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
+          q += 12;
+          if (q + len > close) throw broken();
+          if (packed) {
+            total += want;
+            if (total > MAX_UNPACKED) throw new Refusal('This FBX would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
+            if (!inflatesTo(d.subarray(q, q + len), want)) throw new Refusal('Part of this FBX unpacks to more than it says, or is damaged: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.', 'back');
+          }
+          q += len;
+        } else throw broken();
+      }
+      if (q < close) walk(q, close, depth + 1);
+      p = close;
+    }
+  };
+  walk(27, d.byteLength, 0);
 }
 
 async function parse(bytes, fmt) {
@@ -270,16 +322,20 @@ async function parse(bytes, fmt) {
   } else if (inner === 'fbx') {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
+    fbxArrays(data);
     root = new FBXLoader(manager).parse(own(data), pathFor(ctx, dir)); animations = root.animations || [];
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
       import('./vendor/three/examples/jsm/loaders/MTLLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
     const source = text(data), creators = [];
+    let named = 0;
     for (const line of source.split(/\r?\n/)) {
+      if (named >= LIBS) break;
       const l = line.trim();
       if (!l.startsWith('mtllib ')) continue;
       for (const lib of mtllibs(l.slice(7), dir, files)) {
+        if (++named > LIBS) break;
         const r = classify(lib, dir, files);
         if (r.kind !== 'found') { if (r.kind !== 'data') ctx[r.kind].add(r.shown); continue; }
         const c = new MTLLoader(manager).parse(text(files.get(r.name)), pathFor(ctx, dirOf(r.name)));
@@ -465,10 +521,12 @@ function factsList(parsed) {
   note.hidden = !drawn;
   note.textContent = drawn ? `Vertices are counted as drawn. ${LABEL[parsed.inner]} models load with three vertices for each triangle, so the same model saved as GLB shows fewer.` : '';
 }
+// at most LISTED names each, then how many more (models.py LISTED)
+const some = set => { const a = [...set]; return a.slice(0, LISTED).join(', ') + (a.length > LISTED ? `, and ${a.length - LISTED} more` : ''); };
 function notesList() {
   const r = model.refs, items = [];
-  if (r?.missing.size) items.push('Missing from its file, so not shown: ' + [...r.missing].join(', ') + '.');
-  if (r?.refused.size) items.push('Refused, never fetched (outside this file): ' + [...r.refused].join(', ') + '.');
+  if (r?.missing.size) items.push('Missing from its file, so not shown: ' + some(r.missing) + '.');
+  if (r?.refused.size) items.push('Refused, never fetched (outside this file): ' + some(r.refused) + '.');
   if (r?.unsupported.size) items.push(`The previewer cannot open ${[...r.unsupported].join(', ')}. Download the model file to open it in a 3D program.`);
   const ul = $('#note-list'); ul.replaceChildren(...items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
   $('#notes').hidden = !items.length;

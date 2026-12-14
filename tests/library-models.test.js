@@ -355,6 +355,35 @@ run(async browser => {
     check(bombed === 'refused' && /unpacks to more than it says \(a\.png\)/.test(await q.locator('#say').textContent()),
       `a member unpacking past its stated size is refused (${bomb.length} bytes, 256 MB inside, ${took} ms)`);
     check(took < 4000, `and the page stays responsive: refused in ${took} ms`);
+    // review (4.74.0): a binary FBX whose compressed array unpacks to far more than it says, and one whose arrays together
+    // say more than 160 MB, are refused before FBXLoader unpacks them (a 1 MB file unpacking to 1 GB held the page 7 s)
+    const fbxWith = (n, packed) => {
+      const zlib = require('zlib'), z = zlib.deflateSync(packed), name = Buffer.from('Vertices');
+      const prop = Buffer.concat([Buffer.from('d'), Buffer.from(new Uint32Array([n, 1, z.length]).buffer), z]);
+      const head = Buffer.concat([Buffer.from('Kaydara FBX Binary  \0'), Buffer.from([0x1a, 0]), Buffer.from(new Uint32Array([7400]).buffer)]);
+      const start = head.length, close = start + 13 + name.length + prop.length;
+      const node = Buffer.concat([Buffer.from(new Uint32Array([close, 1, prop.length]).buffer), Buffer.from([name.length]), name, prop]);
+      return Buffer.concat([head, node, Buffer.alloc(13)]);
+    };
+    for (const [what, body, said] of [['unpacks past what it says', fbxWith(8, Buffer.alloc(512 * MB)), /unpacks to more than it says, or is damaged/],
+                                       ['says more than 160 MB', fbxWith(25 * 1024 * 1024, Buffer.alloc(8)), /more than 160 MB/]]) {
+      await q.unroute(/original\.model/);
+      await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body}));
+      const t1 = Date.now();
+      await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'fbx'}));
+      const got = await ready(q), t = Date.now() - t1;
+      check(got === 'refused' && said.test(await q.locator('#say').textContent()) && t < 4000,
+        `an FBX whose compressed array ${what} is refused before it is unpacked (${body.length} bytes, ${t} ms): ${await q.locator('#say').textContent()}`);
+    }
+    // review (4.74.0): one mtllib line of very many names does not hold the page, and the notes list at most 100 of them
+    const tri = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n', libs = Array.from({length: 2000000}, (_, i) => i.toString(16) + '.mtl').join(' ');
+    await q.unroute(/original\.model/);
+    await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'text/plain'}, body: tri + 'mtllib ' + libs + '\n'}));
+    const t2 = Date.now();
+    await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'obj'}));
+    const lined = await ready(q), t3 = Date.now() - t2, notes = await q.locator('#note-list').innerText().catch(() => '');
+    check(lined !== 'refused' && t3 < 4000 && /, and \d+ more\./.test(notes) === false && notes.split(', ').length <= 101,
+      `an OBJ with one mtllib line of 2 million names opens in ${t3} ms and lists at most 100 (${notes.length} characters of notes)`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }

@@ -46,12 +46,15 @@ UNREADABLE = 'This {} file could not be read; it may be damaged.'
 
 def _clean(value, limit=100):
     """Display text: no control characters, replacement characters, surrogates or noncharacters (so the card is
-    never "damaged" in library.damaged's sense), spaces collapsed, at most limit characters."""
-    s = ''.join(' ' if c.isspace() else c for c in str(value))
+    never "damaged" in library.damaged's sense), spaces collapsed, at most limit characters. Only the start of a long
+    value is looked at (review, 4.74.0: a 60 MB name took 13 s and 700 MB, character by character)."""
+    raw = str(value); cut = len(raw) > limit * 4 + 64
+    if cut: raw = raw[:limit * 4 + 64]
+    s = ''.join(' ' if c.isspace() else c for c in raw)
     s = ''.join(c for c in s if not (ord(c) < 32 or 0x7f <= ord(c) < 0xa0 or c == '�' or 0xd800 <= ord(c) <= 0xdfff
                                                or ord(c) % 65536 in (65534, 65535) or 0xfdd0 <= ord(c) <= 0xfdef))
     s = ' '.join(s.split())
-    return s if len(s) <= limit else s[:limit - 1] + '…'
+    return s[:limit - 1] + '…' if cut or len(s) > limit else s
 
 
 def _sniff(fmt, head, size=None):
@@ -176,10 +179,11 @@ def classify(uri, base, members):
 def _classify(uri, base, members):
     """classify() and the member name it resolved to ('' when it resolves to none)."""
     if not isinstance(uri, str) or not uri: return 'refused', '(not a file name)', ''
-    shown = _clean(uri)
-    if uri[:5].lower() == 'data:':
-        media = uri[5:].split(',', 1)[0].split(';', 1)[0].strip().lower()
+    if uri[:5].lower() == 'data:':                 # an embedded buffer can be 40 MB: only its media type is read (review)
+        media = uri[5:300].split(',', 1)[0].split(';', 1)[0].strip().lower()
         return ('data', 'data:' + media, '') if media in DATA_TYPES else ('refused', 'data:' + _clean(media, 60), '')
+    shown = _clean(uri)
+    if len(uri) > NAME_MAX: return 'refused', shown, ''   # no file in a ZIP has a name this long
     if any(ord(c) < 32 or ord(c) == 0x7f for c in uri): return 'refused', shown, ''
     rel = unquote(uri).replace('\\', '/')
     if any(ord(c) < 32 or ord(c) == 0x7f for c in rel): return 'refused', shown, ''
@@ -257,9 +261,11 @@ def _look_gltf(info, doc, has_bin, base, members):
 
 # The lines an OBJ or MTL is read for, found by the regular expression engine rather than a Python loop over every line;
 # three.js's OBJLoader splits lines at \n the same way.
-OBJ_NAMES = re.compile(rb'^[ \t]*(o|g|usemtl) ([^\r\n]*)', re.M)
-OBJ_LIBS = re.compile(rb'^[ \t]*mtllib ([^\r\n]*)', re.M)
-MTL_LINES = re.compile(rb'^[ \t]*(newmtl|' + '|'.join(MTL_MAPS).encode() + rb') ([^\r\n]*)', re.M | re.I)
+# Each captures at most NAME_MAX bytes of its line: the rest of a longer line is never decoded (review: one 150 MB line).
+NAME_MAX = 4096
+OBJ_NAMES = re.compile(rb'^[ \t]*(o|g|usemtl) ([^\r\n]{0,4096})', re.M)
+OBJ_LIBS = re.compile(rb'^[ \t]*mtllib ([^\r\n]{0,4096})', re.M)
+MTL_LINES = re.compile(rb'^[ \t]*(newmtl|' + '|'.join(MTL_MAPS).encode() + rb') ([^\r\n]{0,4096})', re.M | re.I)
 
 
 def _matches(pattern, raw):
@@ -293,7 +299,9 @@ def _look_obj(info, raw, base, members, read):
         if len(info['names']['meshes']) >= NAMES and len(info['names']['materials']) >= NAMES: break
         _names(info, 'materials' if m.group(1) == b'usemtl' else 'meshes', [_text(m.group(2))])
     for m in _matches(OBJ_LIBS, raw):
-        for lib in _mtllibs(_text(m.group(1)), base, members): libs.setdefault(lib)
+        for lib in _mtllibs(_text(m.group(1)), base, members):
+            libs.setdefault(lib)
+            if len(libs) >= ITEMS: break
         if len(libs) >= ITEMS: break
     read_mtl, read_targets = 0, set()
     for lib in itertools.islice(libs, ITEMS):
