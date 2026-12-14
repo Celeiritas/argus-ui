@@ -3,17 +3,21 @@ they make, unsafe ZIPs, models through the bin into the library, the original se
 the server lets a plugin answer. Fixtures: tests/fixtures/models/ (made by make_models.py; no third-party assets)."""
 import base64
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
+from urllib.parse import quote
 import zipfile
 
 R = Path(__file__).resolve().parents[1]
@@ -361,6 +365,110 @@ class BinModelTest(ModelCase):
             self.assertEqual((code, raw, meta), (200, (FIX / 'cube-obj.zip').read_bytes(), {'type': 'application/zip', 'name': 'Cube OBJ.zip'}))
             self.assertEqual(lib.api('library/original.model', {'id': [sid], 'revision': ['0' * 64]}, ctx)[0], 400)
             self.assertEqual(lib.api('library/original.pdf', {'id': [sid]}, ctx)[0], 400, 'a model is never answered as a PDF')
+
+
+
+FILETYPES_PLUGIN = """# a test plugin: answers api/filetypes/file?type=<content type> with a file of that type
+def get(path, query, ctx):
+    if path == 'file': return 200, b'<html><script>alert(1)</script></html>', {'type': (query.get('type') or [''])[0], 'name': 'x<y>.bin'}
+    return 404, {'msg': 'not found'}
+"""
+
+
+class ServerTest(unittest.TestCase):
+    """The real server in this process with a temporary HOME, the Memory plugin (bundled) and a test plugin that answers
+    a file of any type it is asked for: which types the server lets through, with which headers; a model published
+    through the bin and fetched from api/memory/library/original.model; POSTs still JSON-only and same-origin."""
+    ALLOWED = ('model/gltf-binary', 'model/gltf+json', 'model/obj', 'model/stl', 'application/zip', 'application/octet-stream')
+    REFUSED = ('text/html', 'image/svg+xml', 'text/javascript', 'application/javascript', 'application/xhtml+xml', 'text/plain',
+               'image/png', 'application/json', 'text/xml', 'application/wasm', 'model/vnd.usdz+zip', '')
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix='argus-models-test-')
+        home = os.path.join(cls.tmp, 'home'); os.makedirs(os.path.join(home, '.config', 'argus-ui'))
+        static, bundled = os.path.join(cls.tmp, 'static'), os.path.join(cls.tmp, 'bundled'); os.makedirs(static)
+        shutil.copytree(R / 'plugins' / 'memory', os.path.join(bundled, 'memory'), ignore=shutil.ignore_patterns('__pycache__'))
+        ft = os.path.join(bundled, 'filetypes'); os.makedirs(ft)
+        with open(os.path.join(ft, 'plugin.json'), 'w') as f:
+            json.dump(dict(id='filetypes', name='File types', subtitle='Test', kind='server', server='plugin.py', version='0.0.1-test'), f)
+        with open(os.path.join(ft, 'plugin.py'), 'w') as f: f.write(FILETYPES_PLUGIN)
+        with open(os.path.join(ft, 'page.js'), 'w') as f: f.write('// nothing to show\n')
+        with open(os.path.join(static, 'theme.json'), 'w') as f: f.write('{}')
+        with open(os.path.join(static, 'index.html'), 'w') as f: f.write('<!doctype html><script>const STATE = /*STATE*/null;</script>')
+        env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
+        env.update(HOME=home, USERPROFILE=home, ARGUS_STATIC=static, ARGUS_BUNDLED=bundled, ARGUS_PLUGINS=os.path.join(cls.tmp, 'mine'),
+                   ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'), ARGUS_REGISTRY=os.path.join(cls.tmp, 'agents'),
+                   ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
+        cls.env = mock.patch.dict(os.environ, env, clear=True); cls.env.start()
+        try:
+            cls.a = a = load('argus_ui_models_test', 'server/argus_ui.py')
+            a.load_server_plugins()
+            assert {'memory', 'filetypes'} <= set(a.SERVER_PLUGINS), a.SERVER_PLUGINS
+            cls.data = Path(home) / '.local' / 'share' / 'argus-ui' / 'plugins' / 'memory'
+            cls.srv = a.ThreadingHTTPServer(('127.0.0.1', 0), a.H)
+            threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        except BaseException:
+            cls.env.stop(); shutil.rmtree(cls.tmp, ignore_errors=True); raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close(); cls.env.stop(); shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def request(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.srv.server_address[1], timeout=10)
+        c.request(method, '/argus/' + path, body=body, headers={'Host': '127.0.0.1', **(headers or {})})
+        r = c.getresponse(); data = r.read(); c.close()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, data
+
+    def test_plugin_file_types(self):
+        for kind in self.ALLOWED:
+            with self.subTest(kind=kind):
+                code, h, body = self.request('GET', 'api/filetypes/file?type=' + quote(kind, safe=''))
+                self.assertEqual((code, h['content-type']), (200, kind))
+                self.assertEqual(h['content-disposition'], 'attachment; filename="x_y_.bin"')
+                self.assertEqual(h['x-content-type-options'], 'nosniff')
+                self.assertEqual(h['content-security-policy'], "default-src 'none'; sandbox; frame-ancestors 'none'")
+                self.assertEqual((h['cross-origin-resource-policy'], h['cache-control']), ('same-origin', 'private, no-store'))
+        for kind in self.REFUSED:
+            with self.subTest(kind=kind):
+                code, h, body = self.request('GET', 'api/filetypes/file?type=' + quote(kind, safe=''))
+                self.assertEqual((code, h['content-type']), (500, 'application/json')); self.assertNotIn(b'<script>', body)
+        for kind in ('application/pdf', 'application/epub+zip'):     # unchanged: shown inline, no sandbox of their own
+            with self.subTest(kind=kind):
+                code, h, _ = self.request('GET', 'api/filetypes/file?type=' + quote(kind, safe=''))
+                self.assertEqual((code, h['content-disposition']), (200, 'inline; filename="x_y_.bin"'))
+                self.assertNotIn('sandbox', h.get('content-security-policy', ''))
+
+    def test_a_model_published_through_the_bin_is_served(self):
+        root, db, originals = self.data / 'bin', self.data / 'library.sqlite', self.data / 'originals'
+        src = Path(self.tmp) / 'upload' / 'cube.glb'; src.parent.mkdir(exist_ok=True); src.write_bytes((FIX / 'cube.glb').read_bytes())
+        item = binmod.receive(root, 'cube.glb', src, {'via': 'upload'}, {})['item']
+        binmod.propose(root, item['id'], proposal(title='Served cube'))
+        binmod.decide(root, item['id'], 'approve', json.loads((root / 'items' / item['id'] / 'proposal.json').read_text())['ref'])
+        plan = binmod.review(root, db)['plan']
+        binmod.publish(root, db, originals, self.data / 'backups', plan)
+        sid = binmod.items(root)[0]['published']['id']; rev = lib.source(db, sid)['revision']
+        code, h, body = self.request('GET', f'api/memory/library/original.model?id={sid}&revision={rev}')
+        self.assertEqual((code, body), (200, (FIX / 'cube.glb').read_bytes()))
+        self.assertEqual((h['content-type'], h['content-disposition']), ('model/gltf-binary', 'attachment; filename="Served cube.glb"'))
+        self.assertEqual(h['content-security-policy'], "default-src 'none'; sandbox; frame-ancestors 'none'")
+        code, _, body = self.request('GET', f'api/memory/library/original.model?id={sid}&revision={"0" * 64}')
+        self.assertEqual(code, 400); self.assertNotIn(b'glTF', body)
+        code, _, body = self.request('GET', f'api/memory/library/source?id={sid}')
+        d = json.loads(body)
+        self.assertEqual((d['kind'], d['file_format'], d['health']), ('model', 'glb', 'ready'))
+
+    def test_posts_stay_json_only_and_same_origin(self):
+        base = {'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1', 'Sec-Fetch-Site': 'same-origin'}
+        code, _, _ = self.request('POST', 'api/memory/library/bin/review', b'plan=x', dict(base, **{'Content-Type': 'application/x-www-form-urlencoded'}))
+        self.assertEqual(code, 415)
+        code, _, _ = self.request('POST', 'api/memory/library/bin/review', b'{}', dict(base, Origin='https://evil.example', **{'Sec-Fetch-Site': 'cross-site'}))
+        self.assertEqual(code, 403)
+        code, _, body = self.request('POST', 'api/memory/library/bin/review', b'{}', base)
+        self.assertEqual(code, 400, body)          # the real answer: nothing approved here
+        code, _, _ = self.request('POST', 'api/memory/library/original.model', b'{}', base)
+        self.assertEqual(code, 404, 'the previewer only reads: no POST route for models')
 
 
 if __name__ == '__main__': unittest.main()

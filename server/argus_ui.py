@@ -962,16 +962,24 @@ class H(BaseHTTPRequestHandler):
             cls.TAKES_WHO[fn] = way
         return cls.TAKES_WHO[fn]
 
-    PLUGIN_FILE_TYPES = ('application/pdf', 'application/epub+zip')     # files a server plugin may answer a GET with (never HTML, SVG or script)
+    # files a server plugin may answer a GET with (never HTML, SVG, script or an image): PDF and EPUB shown inline (4.68.0,
+    # 4.69.0); 3D models (4.74.0, docs/mnemosyne-models.md) only as attachments, sandboxed, read by the model previewer
+    PLUGIN_FILE_TYPES = ('application/pdf', 'application/epub+zip', 'model/gltf-binary', 'model/gltf+json', 'model/obj',
+                         'model/stl', 'application/zip', 'application/octet-stream')
+    PLUGIN_INLINE_TYPES = ('application/pdf', 'application/epub+zip')
 
     def plugin_file_answer(self, code, raw, meta):
-        """A server plugin's GET answered with a file: only the types above, never sniffed, named for the browser's own viewer."""
+        """A server plugin's GET answered with a file: only the types above, never sniffed, named for the browser's own viewer
+        (PDF, EPUB) or as a download that nothing may render or run (a model: attachment and a sandboxing policy)."""
         meta = meta if isinstance(meta, dict) else {}
         kind = str(meta.get('type') or '')
         if code != 200 or kind not in self.PLUGIN_FILE_TYPES: raise ValueError(f'a plugin file must be 200 and one of {self.PLUGIN_FILE_TYPES}')
         name = re.sub(r'[^A-Za-z0-9._ -]', '_', str(meta.get('name') or 'file'))[:120] or 'file'
-        self.out(bytes(raw), kind, 200, 'private, no-store', {'Content-Disposition': f'inline; filename="{name}"',
-                 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin'})
+        inline = kind in self.PLUGIN_INLINE_TYPES
+        headers = {'Content-Disposition': f'{"inline" if inline else "attachment"}; filename="{name}"',
+                   'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin'}
+        if not inline: headers['Content-Security-Policy'] = "default-src 'none'; sandbox; frame-ancestors 'none'"
+        self.out(bytes(raw), kind, 200, 'private, no-store', headers)
 
     def plugin_call(self, pid, verb, path, arg):
         # api/<id>/<path> -> the plugin's get(path, query, ctx[, who]) or post(path, body, ctx[, who]), which answers (status, obj).
