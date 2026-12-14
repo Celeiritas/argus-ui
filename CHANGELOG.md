@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.74.1 — 2026-12-14
+
+The previewer's follow-ups from the 4.74.0 reviews (https://github.com/Celeiritas/argus-ui/pull/95): each was a crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server.
+
+- An OBJ's faces and objects are counted as OBJLoader reads its lines: CRLF made LF, a line ending in `\` joined to the next, leading space removed, values split on any space. A face joined with `\`, written `f1` or split by `\v` had slipped past the 6-million-triangle count (2-3.5 GB); an OBJ of more than 20,000 objects (`o` or `g`) is refused, as a glTF of more than 20,000 parts is (a million crashed the tab).
+- A text FBX's polygons are counted as a binary FBX's are: at most 8 million indices.
+- An FBX polygon of very many corners is refused before FBXLoader cuts it into triangles: earcut's time grows faster than the square of a degenerate polygon's corners (20,000 took 14 s from an 874-byte file). Each polygon of more than four corners costs its corners squared, and all of them together at most 40 million, read from the file as it unpacks; an honest model's quads and pentagons cost nothing.
+- STL is told apart the same way on the server and in the previewer: binary when its size is what its triangle count says, otherwise ASCII when it starts with "solid" after a byte order mark and spaces, in any case. An ASCII STL in capitals, after six spaces or after a byte order mark now opens (or is held at review, for one that is neither), and the previewer never leaves the choice to STLLoader, which could read a damaged binary file as text.
+- A glTF texture named by its file is labelled as the card names it (`Base Color.png`, not `textures/Base%20Color.png`).
+- Memory plugin 1.6.1.
+- Tests: `tests/library_models_test.py` (46 tests): an ASCII STL with a byte order mark, spaces or capitals is recognised and named. `tests/library-models.test.js`: an OBJ face of 7 million corners joined with `\`, written `f1` or split by `\v`, an OBJ of 20,001 objects, a degenerate polygon of 20,000 corners in a binary and a text FBX, and a text FBX of 9 million indices are each refused within seconds; an honest pentagon in a binary FBX opens as 3 triangles; ASCII STLs starting `SOLID` after spaces and after a byte order mark open; a glTF texture is labelled `Base Color.png`. `tests/fbx-binary.js` writes a whole mesh.
+
 ## 4.74.0 — 2026-12-14
 
 - Mnemosyne keeps 3D models, and previews them on the phone. GLB, glTF, FBX, OBJ with its MTL, and STL come in through the bin like every other file (a model whose textures are separate files comes as one ZIP with them), a sorter proposes them as kind **3D model**, and the owner approves and holds to publish. The library keeps the original, served bound to its revision as other originals are. How it works, for the owner and for sorters: docs/mnemosyne-models.md.

@@ -386,7 +386,7 @@ run(async browser => {
       `an OBJ with one mtllib line of 2 million names opens in ${t3} ms and lists at most 100 (${notes.length} characters of notes)`);
     // review (4.74.0): each of these is refused quickly, and a binary FBX whose arrays are compressed, as every exporter
     // writes them, opens (the check read raw DEFLATE, so every such file was refused as damaged)
-    const {fbx, triangle} = require('./fbx-binary');
+    const {fbx, mesh, triangle} = require('./fbx-binary');
     const serve = async (format, body) => {
       await q.unroute(/original\.model/); await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body}));
       const t = Date.now();
@@ -429,6 +429,48 @@ run(async browser => {
     r = await serve('gltf', JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
       meshes: [{primitives: Array.from({length: 20001}, () => ({attributes: {}}))}]}));
     check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `a glTF mesh of 20,001 primitives is refused in ${r.t} ms (review 4): ${r.said}`);
+    // 4.74.1: faces are counted as OBJLoader reads them (joined with \\, written "f1", split by \\v), an OBJ of more than
+    // 20,000 objects, a degenerate FBX polygon (binary or text) and a text FBX of 9 million indices are refused quickly;
+    // an ASCII STL in capitals after spaces or a byte order mark opens; a glTF texture is labelled as the card names it
+    for (const [what, body] of [['joined with \\', tri4 + 'f 1 2 3 \\\n' + '1 '.repeat(7000000) + '\n'], ['written f1', tri4 + 'f1 ' + '1 '.repeat(7000000) + '\n'],
+                                ['split by \\v', tri4 + 'f ' + '1\v'.repeat(7000000) + '\n']]) {
+      r = await serve('obj', body);
+      check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 8000, `an OBJ face of 7 million corners ${what} is refused in ${r.t} ms: ${r.said}`);
+    }
+    r = await serve('obj', 'o part\n'.repeat(20001) + tri4 + 'f 1 2 3\n');
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `an OBJ of 20,001 objects is refused in ${r.t} ms: ${r.said}`);
+    const ring = n => Array.from({length: n}, (_, i) => i === n - 1 ? -(i % 3) - 1 : i % 3);
+    r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 0, 1, 0], ring(20000)));
+    check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `a binary FBX polygon of 20,000 corners is refused in ${r.t} ms: ${r.said}`);
+    const textFbx = idx => '; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n\tFBXVersion: 7400\n}\nObjects:  {\n\tGeometry: 1, "Geometry::G", "Mesh" {\n' +
+      '\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,0,1,0\n\t\t}\n\t\tPolygonVertexIndex: *' + idx.length + ' {\n\t\t\ta: ' + idx.join(',') + '\n\t\t}\n\t}\n}\n';
+    r = await serve('fbx', textFbx(ring(20000)));
+    check(r.got === 'refused' && /too many corners/.test(r.said) && r.t < 4000, `a text FBX polygon of 20,000 corners is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', textFbx(Array.from({length: 3000000}, () => [0, 1, -3]).flat()));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 6000, `a text FBX of 9 million indices is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
+    const five = await state(q);
+    check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);
+    for (const start of ['   SOLID Up\n', '\ufeffsolid Marked\n']) {
+      r = await serve('stl', start + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
+      const one = await state(q);
+      check(r.got !== 'refused' && one.counts?.triangles === 1, `an ASCII STL starting ${JSON.stringify(start.trim())} opens (${JSON.stringify(one.counts)})`);
+    }
+    const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
+    const chunk = (type, data) => { const t = Buffer.from(type), len = Buffer.alloc(4), sum = Buffer.alloc(4);
+      len.writeUInt32BE(data.length); sum.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, sum]); };
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])),
+      chunk('IDAT', zlib.deflateSync(Buffer.from([0, 200, 100, 50, 255]))), chunk('IEND', Buffer.alloc(0))]);
+    const tri5 = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1]).buffer);
+    const textured = JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+      meshes: [{primitives: [{attributes: {POSITION: 0, TEXCOORD_0: 1}, material: 0}]}], materials: [{pbrMetallicRoughness: {baseColorTexture: {index: 0}}}],
+      textures: [{source: 0}], images: [{uri: 'textures/Base%20Color.png'}], buffers: [{byteLength: 64, uri: 'm.bin'}],
+      bufferViews: [{buffer: 0, byteLength: 36}, {buffer: 0, byteOffset: 36, byteLength: 24}],
+      accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'}]});
+    r = await serve('zip', zipOf([{name: 'm.gltf', data: Buffer.from(textured)}, {name: 'm.bin', data: Buffer.concat([tri5, Buffer.alloc(64 - tri5.length)])},
+      {name: 'textures/Base Color.png', data: png}]));
+    const labelled = await state(q);
+    check(r.got !== 'refused' && labelled.textures.join() === 'Base Color.png', `a glTF texture named by its uri is labelled as the card names it: ${labelled.textures.join(', ')} (${r.said})`);
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));

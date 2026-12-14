@@ -25,7 +25,16 @@ function fbx(nodes) {
   out.push(Buffer.alloc(13), Buffer.alloc(160));
   return Buffer.concat(out);
 }
-// one triangle, its arrays compressed as every exporter writes them
+// one mesh of these vertices and polygon indices (a negative index, -(i + 1), closes a polygon), arrays compressed as
+// every exporter writes them
+const mesh = (vertices, indices, packed = true) => fbx([
+  ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]],
+  ['Objects', [], [
+    ['Geometry', [['L', 1], ['S', 'Mesh\0\x01Geometry'], ['S', 'Mesh']], [
+      ['Vertices', [['d', vertices, packed]]], ['PolygonVertexIndex', [['i', indices, packed]]]]],
+    ['Model', [['L', 2], ['S', 'Mesh\0\x01Model'], ['S', 'Mesh']], [['Version', [['I', 232]]]]]]],
+  ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]]]]]);
+// one triangle
 const triangle = (packed = true) => fbx([
   ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]],
   ['Objects', [], [
@@ -33,4 +42,4 @@ const triangle = (packed = true) => fbx([
       ['Vertices', [['d', [0, 0, 0, 1, 0, 0, 0, 1, 0], packed]]], ['PolygonVertexIndex', [['i', [0, 1, -3], packed]]]]],
     ['Model', [['L', 2], ['S', 'Tri\0\x01Model'], ['S', 'Mesh']], [['Version', [['I', 232]]]]]]],
   ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]]]]]);
-module.exports = {fbx, triangle};
+module.exports = {fbx, mesh, triangle};
