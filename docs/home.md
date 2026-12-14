@@ -211,7 +211,10 @@ cognitive annoyance of the alert is taking up space, same with Mentor. I don't n
 - **Known, low priority**: a failed task the owner already knows about (a login that ran out, to renew some day). **Mark as
   known**, a plain button on its card on Argus's page and on its row on Today (the owner's; no hold: it changes what reminds
   him, not what runs), sends `POST api/known` `{"job": "<task>", "on": true}`; a toast says *<task> is marked as known, low
-  priority. It comes back if it fails another way.* with **Undo** (focused). Marked, the task leaves "N things need you" and
+  priority. It comes back if it fails another way.* with **Undo** (focused). While the answer comes the button is busy
+  (`aria-disabled`, dimmed), never `disabled`, so keyboard focus stays on it: a refused or lost request leaves focus there,
+  and a reader who moved on while it waited keeps their place (focus goes to Undo only if it was still on the button). Undo
+  stays in the toast, busy, until its own answer; then focus goes once, straight to the button that came back. Marked, the task leaves "N things need you" and
   every count, never buzzes, is not a need in the summary, and Argus's line (in More) says so quietly: *All 12 tasks well · 1 known*. On
   Argus's page it stays (sorted below the others; the view follows it when he marks it there), all in grey (`.card.known`: its pill in `--frost`, its name and values in `--powder`), with *Known, low priority · marked today, 5:40 PM*
   and **Unmark** (`"on": false`).
@@ -287,7 +290,8 @@ no longer used.
 ## Behaviour
 - The page refreshes every 15 seconds like the others: it draws at once from what it knows, then asks the server plugins
   again. A card still waiting for its answer says "Checking…". An unchanged page is not redrawn, so focus and a running
-  fade stay put; when it is redrawn, keyboard focus stays on the link you were on.
+  fade stay put; when it is redrawn, keyboard focus stays on the link or button you were on (`keepFocus()` in `core.js`, as
+  on Watch: the same control in the new page, or the one in its place, else the page's heading; never the page body).
 - **One strong button**: only the top row's main button (its fix when it has one, else its way there) is filled in the
   bolt's gold; every other row's buttons, and **Mark as known** on any row, are outlined, the same size: snow words and a 1 px frost border on the card, the
   plain focus ring. The eye goes to one thing first.
