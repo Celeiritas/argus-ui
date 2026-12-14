@@ -33,6 +33,10 @@ run(async b => {
     await p.goto(BASE); await settled(p); await p.waitForTimeout(400);
     const btn = () => p.locator(`#main .need:not(.leaving) button.knownbtn[data-known="${JOB}"]`);
     check(await btn().count() === 1, `${w} px: Today has the failed task's "Mark as known"`);
+    // every word the busy region (#knownSay, polite, never redrawn) says, in order
+    await p.evaluate(() => { window.__said = []; const r = document.getElementById('knownSay');
+      new MutationObserver(() => { if (r.textContent) window.__said.push(r.textContent); }).observe(r, {childList: true, characterData: true, subtree: true}); });
+    const said = () => p.evaluate(() => window.__said.splice(0));
     // the server answers {ok: false} with a 500: focus stays on the button, which is not busy any more
     await p.route('**/api/known', r => r.fulfill({status: 500, json: {ok: false, msg: 'Could not save that (test).'}}));
     await btn().focus(); await p.keyboard.press('Enter');
@@ -41,6 +45,8 @@ run(async b => {
     let f = await focus(p);
     check(f.known === JOB && !f.busy && !f.body, `${w} px: a 500 answer leaves focus on Mark as known, no longer busy (${JSON.stringify(f)})`);
     check(!(await jobNow(p)).known, `${w} px: and nothing was marked`);
+    await p.waitForTimeout(200); let words = await said();   // answered at once, now well past 400 ms: no busy words (the toast says it)
+    check(!words.length && await p.locator('#knownSay').getAttribute('aria-live') === 'polite' && !await p.locator('#main #knownSay').count(), `${w} px: a fast answer says no busy words (${JSON.stringify(words)})`);
     // the request never arrives (aborted): the same
     await p.unroute('**/api/known'); await p.route('**/api/known', r => r.abort());
     await p.keyboard.press('Enter');
@@ -58,14 +64,20 @@ run(async b => {
     }
     // a slow answer (1.5 s): busy and dimmed while it waits, a second press sends nothing, focus stays on it
     await p.unroute('**/api/known');
+    await said();               // (the request that gave up above was busy for its full 400 ms)
     let sent = 0; await p.route('**/api/known', async r => { sent++; await new Promise(z => setTimeout(z, 1500)); await r.continue(); });
     await p.keyboard.press('Enter'); await p.waitForTimeout(200);
+    const early = await p.locator('#knownSay').textContent();
     f = await focus(p);
     const look = await btn().evaluate(e => { const c = getComputedStyle(e); return {opacity: c.opacity, border: c.borderTopStyle, disabled: e.disabled}; });
     // it looks busy (a dashed edge) at full strength: an opacity would dim its focus ring too (round-5 review S5)
     check(f.known === JOB && f.busy === 'true' && !look.disabled && look.border === 'dashed' && look.opacity === '1', `${w} px: while it waits the button keeps focus, reads busy (aria-disabled) and looks busy, not faded (${JSON.stringify({...f, ...look})})`);
     await p.keyboard.press('Enter'); await p.waitForTimeout(100);
     check(sent === 1, `${w} px: a second press while it waits sends nothing (${sent} sent)`);
+    // said once, politely, after 400 ms (not at 200 ms), without moving focus
+    await p.waitForFunction(() => document.getElementById('knownSay').textContent === 'Saving…', null, {timeout: 1000}).catch(() => {});
+    words = await said(); f = await focus(p);
+    check(early === '' && words.length === 1 && words[0] === 'Saving…' && f.known === JOB, `${w} px: a slow answer is said once while it waits, "Saving…", and focus stays (${JSON.stringify({early, words, ...f})})`);
     // the reader moves on while it waits: focus stays where they went when the answer comes
     const away = p.locator('#main .news a[href]').last(), to = await away.getAttribute('href');   // a section's line: it stays
     await away.focus();
@@ -74,6 +86,8 @@ run(async b => {
     f = await focus(p);
     check(f.href === to && f.id !== 'toastAct' && !f.body, `${w} px: a slow answer does not pull focus back; it stays where the reader went (${JSON.stringify(f)}, wanted ${to})`);
     check(await p.locator('#toastAct').isVisible() && !!(await jobNow(p)).known, `${w} px: the mark is kept and the toast still offers Undo`);
+    words = await said(); const left = await p.locator('#knownSay').textContent();
+    check(!words.length && left === '', `${w} px: when the answer comes the busy words go quietly; only the toast says how it went (${JSON.stringify({words, left})})`);
     await p.unroute('**/api/known'); await known(p, false);
     check(p.errors.length === 0, `${w} px: no page errors ` + p.errors.join(' | '));
     await p.close(); opened.pop();

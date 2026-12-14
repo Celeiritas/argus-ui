@@ -779,14 +779,19 @@ async function refresh() { if (busy || holding()) return; try { const r = await 
 // busy across Watch's redraw (knownButton()); Today's row leaves it out, so the busy mark alone never redraws Today.
 const knownBusy = new Set();
 const knownLook = (job, on) => $$(`button[data-known="${CSS.escape(job)}"]`).forEach(b => on ? b.setAttribute('aria-disabled', 'true') : b.removeAttribute('aria-disabled'));
+// a slow answer is said once, politely, after 400 ms ("Saving…"), and focus stays where it is; a fast one says nothing more.
+// The answer's toast says how it went, so the busy words go quietly when it comes. One polite region, never redrawn (as
+// devices.js #devsay: render() rebuilds #main every 15 s, and a region made anew is often not read)
+const knownSay = document.createElement('p'); knownSay.className = 'sr'; knownSay.id = 'knownSay'; knownSay.setAttribute('aria-live', 'polite'); document.body.append(knownSay);
 async function markKnown(job, on, name = job) {
   if (knownBusy.has(job)) return false;
   knownBusy.add(job); knownLook(job, true);
+  const slow = setTimeout(() => { knownSay.textContent = 'Saving…'; }, 400);
   const from = document.activeElement, y0 = scrollY;   // the button pressed, or where the toast's Undo gave focus back
   // a refused or lost Undo keeps its Undo, focused, so it can be tried again from here (Today has no Unmark; round-5 S6)
   const said = msg => on || from?.id !== 'toastAct' ? toast(msg)
     : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name)});
-  const free = () => { knownBusy.delete(job); knownLook(job, false); };
+  const free = () => { clearTimeout(slow); knownBusy.delete(job); knownLook(job, false); if (!knownBusy.size) knownSay.textContent = ''; };
   try {
     let j = null;
     // a request that hangs gives up after 15 s, so the button (or the toast's Undo) is never busy for good (NICE 5)
