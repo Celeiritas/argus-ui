@@ -98,7 +98,8 @@ def sniff(name, head, path=None):
     if fmt != 'zip': return fmt
     if path is None: return None
     try:
-        if (_zip_count(path) or 0) > ZIP_FILES: return None     # not looked into: zipfile would parse every entry first
+        n = _zip_count(path)
+        if n is None or n > ZIP_FILES: return None     # not looked into: zipfile would parse every entry first
         with zipfile.ZipFile(path) as z: return 'zip' if models_in([_member_name(i) for i in z.infolist()]) else None
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, EOFError, NotImplementedError, struct.error): return None
 
@@ -106,36 +107,55 @@ def sniff(name, head, path=None):
 def _zip_count(path):
     """How many entries a ZIP's central directory holds, counted from its own headers and at most ZIP_FILES + 1, before
     zipfile parses all of it (a 57 MB ZIP of 700,000 entries cost zipfile 5 s and 250 MB). zipfile reads the directory
-    by its stated size, not the stated count, so the headers are counted the same way. None when there is no directory
-    to count (zipfile then says the ZIP is damaged)."""
+    by its stated size, not the stated count, so the headers are counted the same way. The end record is found as
+    zipfile finds it (the last 22 bytes with no comment, else a record whose comment runs exactly to the end; the last
+    one is counted too, as older zipfiles take it), and a ZIP64 record is read whenever its locator is there, as zipfile
+    does: the largest count wins (review: a record could hide the directory from this count). None when there is no
+    directory to count: callers refuse it as damaged."""
     with open(path, 'rb') as f:
         size = f.seek(0, 2)
         tail_len = min(size, 22 + 65535)
-        f.seek(size - tail_len); tail = f.read(tail_len)
-        e = tail.rfind(b'PK\x05\x06')
-        if e < 0 or len(tail) - e < 22: return None
-        eocd = size - tail_len + e
-        entries, cd_size, cd_offset = struct.unpack_from('<HLL', tail, e + 10)
-        end = eocd
-        if 0xFFFF in (entries,) or 0xFFFFFFFF in (cd_size, cd_offset):        # ZIP64: the sizes are in its own record
-            if eocd < 76: return None
+        base = size - tail_len
+        f.seek(base); tail = f.read(tail_len)
+        ends = []
+        if len(tail) >= 22 and tail[-22:-18] == b'PK\x05\x06' and tail[-2:] == b'\0\0': ends.append(len(tail) - 22)
+        else:
+            e = tail.rfind(b'PK\x05\x06')
+            if e >= 0 and len(tail) - e >= 22: ends.append(e)
+            while e >= 0:
+                if len(tail) - e >= 22 and struct.unpack_from('<H', tail, e + 20)[0] == len(tail) - e - 22:
+                    ends.append(e); break
+                e = tail.rfind(b'PK\x05\x06', 0, e)
+        spans = []
+        for e in dict.fromkeys(ends):
+            eocd = base + e
+            cd_size = struct.unpack_from('<L', tail, e + 12)[0]
+            spans.append((eocd - cd_size, eocd))
+            if eocd < 20: continue
             f.seek(eocd - 20); loc = f.read(20)
-            if loc[:4] != b'PK\x06\x07': return None
-            end = eocd - 20 - 56
-            f.seek(end); rec = f.read(56)
-            if len(rec) < 56 or rec[:4] != b'PK\x06\x06': return None
-            cd_size = struct.unpack_from('<Q', rec, 40)[0]
-        start = end - cd_size
-        if start < 0: return None
-        n, pos = 0, start
-        while pos < end:
-            f.seek(pos); h = f.read(46)
-            if len(h) < 46 or h[:4] != b'PK\x01\x02': break
-            n += 1
-            if n > ZIP_FILES: break
-            name, extra, comment = struct.unpack_from('<HHH', h, 28)
-            pos += 46 + name + extra + comment
-        return n
+            if len(loc) < 20 or loc[:4] != b'PK\x06\x07': continue
+            for rec_at in dict.fromkeys((eocd - 20 - 56, struct.unpack_from('<Q', loc, 8)[0])):
+                if rec_at < 0 or rec_at > size - 56: continue
+                f.seek(rec_at); rec = f.read(56)
+                if len(rec) < 56 or rec[:4] != b'PK\x06\x06': continue
+                cd64, off64 = struct.unpack_from('<QQ', rec, 40)
+                spans += [(rec_at - cd64, rec_at), (off64, min(off64 + cd64, size))]
+        counts = [n for n in (_count_entries(f, start, end) for start, end in dict.fromkeys(spans)) if n is not None]
+        return max(counts) if counts else None
+
+
+def _count_entries(f, start, end):
+    """Central directory headers from start up to end, at most ZIP_FILES + 1; None when there is no room for any."""
+    if start < 0 or start > end: return None
+    n, pos = 0, start
+    while pos < end:
+        f.seek(pos); h = f.read(46)
+        if len(h) < 46 or h[:4] != b'PK\x01\x02': break
+        n += 1
+        if n > ZIP_FILES: break
+        name, extra, comment = struct.unpack_from('<HHH', h, 28)
+        pos += 46 + name + extra + comment
+    return n
 
 
 def check(fmt, raw):
@@ -367,9 +387,10 @@ def _unsafe(n):
 
 
 def _inspect_zip(path):
-    try: many = (_zip_count(path) or 0) > ZIP_FILES
+    try: n = _zip_count(path)
     except (OSError, struct.error): raise ValueError(BROKEN_ZIP)
-    if many: raise ValueError(MANY_FILES)
+    if n is None: raise ValueError(BROKEN_ZIP)            # no directory this count can find: never left to zipfile
+    if n > ZIP_FILES: raise ValueError(MANY_FILES)
     try: z = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, EOFError): raise ValueError(BROKEN_ZIP)
     with z:

@@ -291,6 +291,47 @@ class UnsafeZipTest(ModelCase):
         self.assertIsNone(models._zip_count(self.write(b'PK\x03\x04' + b'\0' * 40, 'broken.zip')))
 
 
+    def test_an_end_record_cannot_hide_the_entry_count(self):
+        """Review (4.74.0): two crafted end records made the count None or 0, and zipfile then parsed every entry (a
+        17 MB ZIP of 300,000 entries: 1.9 s in sniff(), 8 s and 150 MB in inspect()). The record is found as zipfile
+        finds it, a ZIP64 record is read whenever its locator is there, and an unknown count is refused."""
+        many = {f'tex/{n}.png': b'' for n in range(models.ZIP_FILES)}; many['cube.glb'] = (FIX / 'cube.glb').read_bytes()
+        raw = zip_of(many, zipfile.ZIP_STORED)
+        e = len(raw) - 22
+        self.assertEqual(raw[e:e + 4], b'PK\x05\x06')
+        n, cd_size, cd_offset = struct.unpack_from('<HLL', raw, e + 10)
+        # (a) the directory offset field holds the end signature, so a search from the end lands inside the record
+        offset_sig = bytearray(raw); offset_sig[e + 16:e + 20] = b'PK\x05\x06'
+        # (b) a ZIP64 record and locator while the 32-bit fields are not saturated and say an empty directory
+        rec = struct.pack('<4sQHHLLQQQQ', b'PK\x06\x06', 44, 45, 45, 0, 0, n, n, cd_size, cd_offset)
+        loc = struct.pack('<4sLQL', b'PK\x06\x07', 0, e, 1)
+        zip64 = raw[:e] + rec + loc + struct.pack('<4sHHHHLLH', b'PK\x05\x06', 0, 0, 1, 1, 0, cd_offset + cd_size, 0)
+        for label, data in (('offset holds the signature', bytes(offset_sig)), ('ZIP64 behind small fields', zip64)):
+            with self.subTest(label):
+                p = self.write(data, 'many.zip')
+                with zipfile.ZipFile(p) as z: self.assertEqual(len(z.infolist()), models.ZIP_FILES + 1, 'zipfile reads it all')
+                self.assertEqual(models._zip_count(p), models.ZIP_FILES + 1)
+                t = time.monotonic()
+                with mock.patch.object(models.zipfile, 'ZipFile', side_effect=AssertionError('zipfile parsed it')):
+                    with self.assertRaisesRegex(ValueError, 'more than 2000 files'): models.inspect(p, 'zip')
+                    self.assertIsNone(models.sniff('many.zip', data[:models.HEAD], p))
+                self.assertLess(time.monotonic() - t, 1.0)
+        # an end record this count cannot find is refused, not left to zipfile
+        lost = self.write(b'PK\x03\x04' + b'\0' * 40, 'lost.zip')
+        with mock.patch.object(models.zipfile, 'ZipFile', side_effect=AssertionError('zipfile parsed it')):
+            with self.assertRaisesRegex(ValueError, 'damaged or incomplete'): models.inspect(lost, 'zip')
+            self.assertIsNone(models.sniff('lost.zip', b'PK\x03\x04' + b'\0' * 40, lost))
+        # ordinary ZIPs still pass: a small one, and one with a comment
+        glb = (FIX / 'cube.glb').read_bytes()
+        plain = zip_of({'cube.glb': glb, 'tex/a.png': b'png'})
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z: z.writestr('cube.glb', glb); z.comment = b'made by hand for the shelf'
+        for label, data in (('plain', plain), ('comment', buf.getvalue())):
+            with self.subTest(label):
+                p = self.write(data, 'cube.zip')
+                self.assertEqual(models.sniff('cube.zip', data[:models.HEAD], p), 'zip')
+                self.assertEqual(models.inspect(p, 'zip')['format'], 'zip')
+
 class BoundedWorkTest(ModelCase):
     """Review (4.74.0): one review runs up to 25 items under the Memory plugin's lock, so no file may hold it for long."""
     def timed(self, data, name, limit=2.0):
