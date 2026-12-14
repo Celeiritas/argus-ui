@@ -16,9 +16,19 @@ const KEYS = 'your passwords and keys are left out on purpose: you back those up
 const WATCH = 'look at its weekly job under Mnemosyne on the Argus page';
 const brain = () => JSON.parse(fs.readFileSync(path.join(process.env.FIXTURES, 'units.json')))[BRAIN];
 async function hold(p, btn, ms) { await btn.focus(); await p.keyboard.down('Space'); await p.waitForTimeout(ms); await p.keyboard.up('Space'); }
+// The Backups panel is drawn shut before the page has its first answer, and that answer opens it by itself when backups need a
+// look (page.js fill(), v.attention). Read before the answer and clicked after it, the click shut the panel again and kept it
+// shut (it counts as the reader's choice), which made this test flaky. So: wait for the answer, click only if the panel is
+// still shut, and see that it stays open once queued work has run, clicking again if it does not.
+const settled = loc => loc.evaluate(e => new Promise(ok => requestAnimationFrame(() => setTimeout(() => ok(e.open)))));
 async function openBackups(p) {
-  await p.locator('#mem-backups > summary').waitFor();
-  if (!(await p.locator('#mem-backups').evaluate(e => e.open))) await p.locator('#mem-backups > summary').click();
+  const box = p.locator('#mem-backups');
+  await p.locator('#mem-copies li').first().waitFor({state: 'attached'});     // fill() has run: the page has had its say
+  for (let tries = 0; tries < 3; tries++) {
+    if (!(await box.evaluate(e => e.open))) await p.locator('#mem-backups > summary').click();
+    if (await settled(box)) return;
+  }
+  throw new Error('the Backups panel (#mem-backups) would not stay open');
 }
 
 // times the way the server words them (plugin.py stamp()), from this machine's clock: the server runs in the same zone
@@ -70,6 +80,19 @@ run(async b => {
     check(named.length === 3 && named.every(([a, s]) => a && a === s) && await p.getByRole('listitem', {name: await say(p, 'pc'), exact: true}).count() === 1, "each row's accessible name is its sentence");
     const read = await p.locator('.memory').innerText();
     check(!STATUS_WORDS.test(read) && !/secret/i.test(read + named.flat().join(' ')), `no status word and never "secrets" on the page${STATUS_WORDS.test(read) ? ': ' + read.match(STATUS_WORDS)[0] : ''}`);
+
+    // the 15-second refresh keeps the panel as the reader left it: fill() refills what is inside, never the panel itself, and
+    // opens it by itself only until the reader has clicked it. So once the reader shuts it, it stays shut even while backups
+    // need a look, and once they open it again, it stays open. A redraw is over when fill() has replaced the rows under
+    // "Where your backups are".
+    const redraw = async () => {
+      await p.evaluate(() => { document.querySelector('#mem-copies li').dataset.old = '1'; refresh(); });
+      await p.locator('#mem-copies li[data-old]').waitFor({state: 'detached', timeout: 5000});
+      return settled(p.locator('#mem-backups'));
+    };
+    await p.locator('#mem-backups > summary').click(); const keptShut = !(await redraw());
+    await openBackups(p); const keptOpen = await redraw();
+    check(keptShut && keptOpen, `a refresh keeps the Backups panel as the reader left it: shut stays shut (${keptShut}), open stays open (${keptOpen})`);
 
     const btn = p.locator('#mem-backup'), why = p.locator('#mem-why');
     check((await btn.boundingBox()).height >= 44 && /Jellyfin/.test(await p.locator('#mem-note').textContent()), 'Back up now: 44 px, and says what it pauses');
