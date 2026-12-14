@@ -43,7 +43,13 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
 - **Held, not kept** ("could not be read", with the reason, its original not stored): a file that does not read as
   its format, a glTF whose geometry (its buffers) is missing from the file or named outside it, and an unsafe ZIP: a name with `..`, an absolute name
   (`/x`, `C:\x`), two files with one name, a password, compression other than ordinary (stored or deflate), more
-  than 2000 files, or more than 160 MB unpacked (counted while reading, not only as declared).
+  than 2000 files (counted from the ZIP's directory before it is parsed), more than 160 MB unpacked, or a file that
+  unpacks to more than it says ("A file in this ZIP unpacks to more than it says"): each file's stream must end
+  exactly at its stated size, so a ZIP built to unpack to gigabytes is caught after one byte too many.
+- **Bounded**: one review handles up to 25 items while the Memory plugin waits for it, so reading a model never costs
+  more than a fraction of a second, whatever the file says: names are looked for in at most 20,000 places per kind,
+  a glTF's lists are read to 10,000 entries, at most 100 missing or refused names are listed, and an OBJ's MTL files
+  are each read once (at most 16).
 - **Published** as a source of kind model, with its original kept in `originals/bin/` and served hash-bound to its
   revision at `api/memory/library/original.model?id=<id>&revision=<revision>`. An original that changed on disk is
   refused: "The original changed; publish its new revision before opening it."
@@ -70,7 +76,10 @@ reader folder: `plugins/memory/reader/model.html?id=<id>&revision=<revision>&for
 - **Show wireframe** / **Hide wireframe**; **Use plain light** (even light from everywhere, to judge textures) /
   **Use studio light**.
 - **Counts**: triangles, vertices, meshes, materials, textures, bones, animations, the format, the file size (and the
-  unpacked size of a ZIP). They come from the parsed model, so they show even where the browser cannot draw 3D.
+  unpacked size of a ZIP). They come from the parsed model, so they show even where the browser cannot draw 3D. A glTF
+  mesh of several parts counts as one mesh, as the file has it; a texture counts once it holds a picture, so a refused
+  or missing one is not counted. Vertices are counted as drawn: OBJ, STL and FBX models load with three vertices for
+  each triangle, so the same cube shows 36 as OBJ and 24 as GLB, and a line under the counts says so for those.
 - **Textures**: each with its name, size and the materials that use it. **Swap with** another texture of the model
   or an image file on this device (PNG, JPEG, WebP, GIF or BMP), then **Swap texture**; **Put back** restores the
   model's own. A swap lives in the page only: nothing is uploaded, and the stored model never changes.
@@ -86,12 +95,15 @@ reader folder: `plugins/memory/reader/model.html?id=<id>&revision=<revision>&for
 
 ## Keep on this device
 
-**Keep on this device** stores the model file in this browser (Cache Storage, `mnemosyne-models-v1`), asking the
-browser to keep it for good. The next time it opens from this device without downloading, after a check against the
-library that it is still the same revision (a changed model is dropped and downloaded again). **Remove from this
+**Keep on this device** stores the model file in this browser (Cache Storage, `mnemosyne-models-v1`) with its
+SHA-256, asking the browser to keep it for good. The next time it opens from this device without downloading, once
+it matches the SHA-256 it was kept with, and the library's when the library answers. A copy that changed is removed
+(and downloaded again when the library answers: "The copy kept on this device had changed since it was kept, so it
+was removed. …"); a copy with nothing to check it against is not opened until the library answers ("The copy kept on
+this device cannot be checked while the library does not answer, so it was not opened. …"). **Remove from this
 device** takes it away.
 
-The previewer opened with no model (`model.html`, or **Models kept on this device** on the Library page, shown with
+The previewer opened with no model (`model.html`, or **See models kept on this device** on the Library page, shown with
 "2 models kept here" when there are any) lists what this device keeps: title, size, when it was kept, **Open** and
 **Remove**, and the total.
 
@@ -110,19 +122,25 @@ worker keeps no pages (`web/sw.js`). Making the previewer itself work offline is
   sha256.
 - Its own references (glTF `uri`, OBJ `mtllib`, MTL `map_*`, FBX texture file names) are resolved only inside the
   same stored file: the ZIP it came in, or nothing for a single file. A remote reference (`https:`, `//host`, any
-  scheme but `data:`), an absolute one (`/x`, `C:\x`) or one with `..` is refused, listed by name and never loaded;
+  scheme but `data:`), an absolute one (`/x`, `C:/x`) or one with `..` is refused, listed by name and never loaded;
   the reader folder's strict policy (`connect-src 'self' blob: data:`) stands behind that.
+- One exception, from three.js's FBX loader: it keeps only what follows the last backslash of an FBX texture's path,
+  so `C:\…\textures\wood.png` (as Windows 3D programs write it) becomes `wood.png`, looked for beside the FBX inside
+  the same ZIP. It still never leaves the file. An OBJ's MTL map with such a path is refused.
 - The previewer makes blob URLs only as pictures (`image/png`, `jpeg`, `webp`, `gif`, `bmp`) or
   `application/octet-stream`, never HTML, SVG or script; a glTF's own declared types are rewritten to those before it
-  is read.
+  is read. The FBX loader makes its own picture blobs from textures embedded in a binary FBX, typed by their suffix:
+  PNG, JPEG, BMP, WebP, and also TIFF (which browsers do not draw) and TGA (read by three.js's TGA loader); none is
+  HTML, SVG or script. An embedded TIFF or TGA in a text FBX comes as a `data:` address of that type and is refused.
 - The server sends model files as an attachment, with `X-Content-Type-Options: nosniff`,
   `Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'`,
   `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: private, no-store`. Plugins may answer with exactly
   these new types: `model/gltf-binary`, `model/gltf+json`, `model/obj`, `model/stl`, `application/zip` and
   `application/octet-stream` (FBX). HTML, SVG, script, plain text, images and JSON as a file stay refused
   (`server/argus_ui.py`, `PLUGIN_FILE_TYPES`).
-- A ZIP is read in memory in the previewer too, behind the same name rules and the 160 MB limit, checked before
-  anything is inflated.
+- A ZIP is read in memory in the previewer too, by the previewer's own reader rather than fflate's `unzipSync`: its
+  directory, names, password flag, compression and the 160 MB total are checked before anything is unpacked, and each
+  file is unpacked 16 KB of input at a time and stopped as soon as it passes its stated size.
 - No new POST route: the previewer only reads.
 
 ## Code and licences

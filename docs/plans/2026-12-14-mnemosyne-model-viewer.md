@@ -111,6 +111,7 @@
 
 - [x] `docs/mnemosyne-models.md` (for the owner and sorters: formats, ZIPs, limits, what the previewer does, keeping on a device, safety, code and licences); short sections in `docs/mnemosyne-bin.md` and `docs/mnemosyne-library.md`; VERSION 4.74.0; CHANGELOG; Memory plugin 1.6.0.
 - [ ] `bash scripts/check-private.sh`; the full `tests/run.sh` on spare ports.
+  Not ticked: check-private finds nothing, and every check this change touches passes, but the full run in the cloud container fails in three places that fail the same way on `origin/main` there (identity_test's long header, own-origin, a memory check that is sometimes too quick). It needs a clean run in CI.
 
 ---
 
@@ -133,6 +134,6 @@
 ## Open questions for the owner
 
 - The previewer's limit (40 MB everywhere now), or a smaller one on phones only.
-- Absolute texture paths in FBX/OBJ files made on another computer (`C:\…\wood.png`): refused now; matching them by file name inside the same ZIP would show more textures.
+- Absolute texture paths in OBJ/MTL files made on another computer (`C:\…\wood.png`): refused now; matching them by file name inside the same ZIP would show more textures. (FBX already does this: three.js's FBX loader keeps only what follows the last backslash.)
 - Draco / meshopt / KTX2-compressed glTF: not opened now (said plainly; the file can be downloaded). Adding the decoders means about 1 MB more vendored code, some of it WebAssembly.
 - Phase 2 texture decoding: an operator-installed `ultimate_tex` binary, a pure-Python decoder, or meshes only.

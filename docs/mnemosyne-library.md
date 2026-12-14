@@ -10,7 +10,7 @@ Since 4.73 every new source enters through Mnemosyne's bin (`docs/mnemosyne-bin.
 
 ## 3D models (4.74)
 
-Since 4.74 the library keeps 3D models (GLB, glTF, FBX, OBJ + MTL, STL, or a ZIP holding one with its textures) as sources of kind `model`, through the bin like every other file. Their searchable text is a short model card (format and the names of meshes, materials, textures and animations); their original is kept and served hash-bound by `library/original.model`. A model's source details show **Preview model** (the three.js previewer in `plugins/memory/reader/model.html`: orbit, zoom, pan, counts, wireframe, plain light, texture swaps for preview only) and **Download the model file**; Browse shelves has a **3D models** kind; **Models kept on this device** appears when this browser keeps any. Formats, limits, keeping on a device and safety: `docs/mnemosyne-models.md`.
+Since 4.74 the library keeps 3D models (GLB, glTF, FBX, OBJ + MTL, STL, or a ZIP holding one with its textures) as sources of kind `model`, through the bin like every other file. Their searchable text is a short model card (format and the names of meshes, materials, textures and animations); their original is kept and served hash-bound by `library/original.model`. A model's source details show **Preview model** (the three.js previewer in `plugins/memory/reader/model.html`: orbit, zoom, pan, counts, wireframe, plain light, texture swaps for preview only) and **Download the model file**; Browse shelves has a **3D models** kind; **See models kept on this device** appears when this browser keeps any. Formats, limits, keeping on a device and safety: `docs/mnemosyne-models.md`.
 
 ## Publish a collection
 
