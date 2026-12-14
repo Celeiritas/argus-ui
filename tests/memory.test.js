@@ -16,9 +16,13 @@ const KEYS = 'your passwords and keys are left out on purpose: you back those up
 const WATCH = 'look at its weekly job under Mnemosyne on the Argus page';
 const brain = () => JSON.parse(fs.readFileSync(path.join(process.env.FIXTURES, 'units.json')))[BRAIN];
 async function hold(p, btn, ms) { await btn.focus(); await p.keyboard.down('Space'); await p.waitForTimeout(ms); await p.keyboard.up('Space'); }
+// The page opens Backups itself when its first answer says they need you (page.js fill()), so a click decided before that
+// answer is drawn can land after it and close the section again. Wait for the answer (the summary stops saying "Checking
+// backups…"; fill() decides open in the same task), then open it if still closed, and see that it is open.
 async function openBackups(p) {
-  await p.locator('#mem-backups > summary').waitFor();
+  await p.locator('#mem-summary').filter({hasNotText: 'Checking backups…'}).waitFor({timeout: 5000});
   if (!(await p.locator('#mem-backups').evaluate(e => e.open))) await p.locator('#mem-backups > summary').click();
+  await p.locator('#mem-backups[open]').waitFor({timeout: 2000});
 }
 
 // times the way the server words them (plugin.py stamp()), from this machine's clock: the server runs in the same zone

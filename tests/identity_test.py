@@ -117,7 +117,11 @@ class Tables(unittest.TestCase):
         many = [f'2001:db8::{i:x}' for i in range(idn.OWN_CACHE_MAX + 50)]
         for ip in many: idn.is_own_address(ip)
         self.assertLessEqual(len(idn._own), idn.OWN_CACHE_MAX)
-        others = [f'192.0.2.{i}' for i in range(1, 41)]
+        # 40 documentation addresses (TEST-NET-1/2/3) that are not this machine's: a cloud container can have one of them
+        # itself (192.0.2.2), and an own address among the ends would be seen, as it should be
+        nets = [f'{n}.{i}' for n in ('192.0.2', '198.51.100', '203.0.113') for i in range(1, 255)]
+        others = [ip for ip in nets if not idn.is_own_address(ip)][:40]
+        self.assertEqual(len(others), 40, 'enough addresses that belong to other devices')
         self.assertTrue(idn.from_this_machine(', '.join(others + ['127.0.0.1'])), 'appended at the end: seen')
         self.assertTrue(idn.from_this_machine(', '.join(['127.0.0.1'] + others)), 'set at the start: seen')
         self.assertFalse(idn.from_this_machine(', '.join(others[:20] + ['127.0.0.1'] + others[20:])), 'buried in the middle: not looked at')

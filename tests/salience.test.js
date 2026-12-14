@@ -71,8 +71,10 @@ run(async b => {
     const pulse = await p.evaluate(() => { const s = document.createElement('span'); s.className = 'sat glaring'; s.innerHTML = '<svg></svg>'; document.body.append(s);
       const c = getComputedStyle(s.firstChild), r = [c.animationName, parseFloat(c.animationDuration) * Number(c.animationIterationCount)]; s.remove(); return r; });
     check(pulse[0] === 'satglare' && pulse[1] > 0 && pulse[1] <= 5, `its glare pulses for ${pulse[1]} s, then holds still (at most 5)`);
-    await p.evaluate(() => refresh()); await p.waitForTimeout(500);
-    check(await p.evaluate(() => window.__trips.length) === trips.length && !await p.locator('.sat').evaluate(e => e.classList.contains('glaring')), 'a refresh with the same trouble: no new travel, no new pulse');
+    // no new pulse: the same eye (4.73.1: a refresh with nothing new draws nothing, and a CSS animation that ran never starts
+    // again), or an eye drawn again without one
+    await p.evaluate(async () => { document.querySelector('.sat').__seen = true; await refresh(); }); await p.waitForTimeout(500);
+    check(await p.evaluate(() => window.__trips.length) === trips.length && await p.locator('.sat').evaluate(e => e.__seen === true || !e.classList.contains('glaring')), 'a refresh with the same trouble: no new travel, no new pulse');
     check(await p.locator('.tblock.eyed').getAttribute('data-trouble') === 'check-jellyfin' && await p.locator('.sat').getAttribute('aria-hidden') === 'true', 'the eye sits at the first broken block, hidden from screen readers');
     check(/^\d more$/.test((await p.locator('.satn').textContent()).trim()), 'a small count says how many more: ' + await p.locator('.satn').textContent());
     check(await p.evaluate(() => document.getElementById('argus').classList.contains('sat-out')), "his red eye is out: its lid shows shut");
