@@ -294,54 +294,108 @@ function inflatesTo(src, size) {
 const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
 const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
 // FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
-// a polygon's corners when they repeat (review, 4.74.0: one of 20,000 took 14 s from an 874-byte file). Its calls are
-// watched while the FBX is read (cutting()): a convex polygon of up to 200,000 corners or another of up to 4,096 is cut
-// (about 0.3 s and 0.5 s at worst), a larger one is refused, and so are polygons that take more than 3 s in all.
+// a polygon's corners when they repeat or crowd together (reviews, 4.74.0 and 4.74.1: 20,000 corners took 14 s from an
+// 874-byte file, 100,000 in a line 50 s). Its calls are watched while the FBX is read (cutting()): a polygon of up to
+// 4,096 corners is cut by earcut (0.7 s at worst on a desktop), a larger one only when it is strictly convex, as a fan
+// (up to 200,000 corners), and polygons that take more than 3 s in all are refused.
 const CONVEX_CORNERS = 200000, ODD_CORNERS = 4096, CUTTING_MS = 3000;
 const TOO_ODD = 'This FBX has polygons with too many corners for the previewer to cut into triangles. Download the model file to open it in a 3D program.';
-function convex(c) {                                       // turns one way, once round: x and y each change direction at most twice
+// 1 or -1 when the polygon turns the same way at every corner, never straight, once round (x and y each change
+// direction at most twice); otherwise 0
+function convex(c) {
   let turn = 0, sx = 0, sy = 0, fx = 0, fy = 0;
   for (let i = 0, k = c.length; i < k; i++) {
     const a = c[i], b = c[(i + 1) % k], d = c[(i + 2) % k], ex = b.x - a.x, ey = b.y - a.y, z = ex * (d.y - b.y) - ey * (d.x - b.x);
-    if (!Number.isFinite(z) || !Number.isFinite(ex) || !Number.isFinite(ey)) return false;
-    if (z) { const t = Math.sign(z); if (turn && t !== turn) return false; turn = t; }
-    if (ex) { const t = Math.sign(ex); if (sx && t !== sx) fx++; sx = t; }
-    if (ey) { const t = Math.sign(ey); if (sy && t !== sy) fy++; sy = t; }
+    if (!Number.isFinite(z) || !z) return 0;
+    const t = Math.sign(z); if (turn && t !== turn) return 0; turn = t;
+    if (ex) { const u = Math.sign(ex); if (sx && u !== sx) fx++; sx = u; }
+    if (ey) { const u = Math.sign(ey); if (sy && u !== sy) fy++; sy = u; }
   }
-  return fx <= 2 && fy <= 2;
+  return fx <= 2 && fy <= 2 ? turn : 0;
 }
 function cutting(read) {
   const shapes = THREE.ShapeUtils, cut = shapes.triangulateShape;
   let spent = 0;
   shapes.triangulateShape = function (contour, holes) {
-    const k = contour.length;
+    let k = contour.length;
     if (k <= 16) return cut.call(this, contour, holes);
-    if (k > ODD_CORNERS && (k > CONVEX_CORNERS || !convex(contour))) throw new Refusal(TOO_ODD);
+    if (k > ODD_CORNERS) {                                 // a fan, wound as earcut winds its triangles (counter-clockwise)
+      if (k > CONVEX_CORNERS || holes?.length) throw new Refusal(TOO_ODD);
+      if (contour[k - 1].equals(contour[0])) { contour.pop(); k--; }      // as ShapeUtils does
+      const turn = convex(contour), faces = [];
+      if (!turn) throw new Refusal(TOO_ODD);
+      for (let i = 1; i < k - 1; i++) faces.push(turn > 0 ? [0, i, i + 1] : [0, i + 1, i]);
+      return faces;
+    }
     const t = performance.now();
     try { return cut.call(this, contour, holes); } finally { if ((spent += performance.now() - t) > CUTTING_MS) throw new Refusal(TOO_ODD); }
   };
   try { return read(); } finally { shapes.triangulateShape = cut; }
 }
-// A text FBX's polygon indices, counted as FBXLoader's TextParser reads them: lines split on CR and LF, a node opened or
-// closed by its tabs, an "a:" value of a PolygonVertexIndex node and the lines that continue it split on commas
-function fbxTextIndices(source) {
-  const stack = [], said = new Map(); let indent = 0, indices = 0;
+// What FBXLoader builds from an FBX's objects, binary or text, before it builds any of it: each geometry's polygon
+// indices, and again for every morph channel of a BlendShape on it (each rebuilds the geometry: review, 4.74.1: 30
+// channels on a million quads took 49 s and 2.4 GB from 44 KB); Models (each is drawn on its own); NURBS curves, whose
+// cost grows with their order squared and their points (an order of 1001 took 10 s from 20 KB, 2 million points 3.5 GB)
+const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000;
+const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
+function fbxShape() {
+  const indices = new Map(), types = new Map(), links = [];
+  let total = 0, models = 0, points = 0;
+  return {
+    polygons(geometry, n) {
+      if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
+      const g = String(geometry); indices.set(g, (indices.get(g) || 0) + n);
+    },
+    object(name, parent, id, type) {
+      if (name === 'Model' && parent === 'Objects' && ++models > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
+      if (name === 'Deformer') types.set(String(id), type);
+    },
+    link(child, parent) { links.push(String(child), String(parent)); },
+    order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
+    points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
+    end() {
+      const channels = new Map();
+      for (let i = 0; i < links.length; i += 2)
+        if (types.get(links[i]) === 'BlendShapeChannel') channels.set(links[i + 1], (channels.get(links[i + 1]) || 0) + 1);
+      let built = total;
+      for (let i = 0; i < links.length; i += 2)
+        if (types.get(links[i]) === 'BlendShape' && (built += (indices.get(links[i + 1]) || 0) * (channels.get(links[i]) || 0)) > MAX_INDICES)
+          throw new Refusal(TOO_MANY);
+    },
+  };
+}
+// A text FBX read as FBXLoader's TextParser reads it: lines split on CR and LF, a node opened or closed by its tabs, its
+// id and type from what follows its name, an "a:" value and the lines that continue it split on commas
+function fbxText(source) {
+  const stack = [], said = new Map(), shape = fbxShape(); let indent = 0;
   const rules = n => said.get(n) || said.set(n, [new RegExp('^\\t{' + n + '}(\\w+):(.*){'), new RegExp('^\\t{' + n + '}(\\w+):[\\s\\t\\r\\n](.*)'),
     new RegExp('^\\t{' + (n - 1) + '}}')]).get(n);
-  const count = line => { let n = 1; for (let i = 0; i < line.length; i++) if (line.charCodeAt(i) === 44) n++;
-    if ((indices += n) > MAX_INDICES) throw new Refusal(TOO_MANY); };
-  const polygonal = () => stack[indent - 1]?.name === 'PolygonVertexIndex';
+  const values = line => { let n = 1; for (let i = 0; i < line.length; i++) if (line.charCodeAt(i) === 44) n++; return n; };
+  const array = line => {
+    const node = stack[indent - 1];
+    if (node?.name === 'PolygonVertexIndex') shape.polygons(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
+    else if (node?.name === 'Points') shape.points(values(line));
+  };
+  const unquote = x => x.trim().replace(/^"/, '').replace(/"$/, ''), unquoted = x => x.replace(/^"/, '').replace(/"$/, '').trim();
   const lines = /[^\r\n]+/g;
   for (let m; (m = lines.exec(source));) {
     const line = m[0];
     if (/^[\s\t]*;/.test(line) || /^[\s\t]*$/.test(line)) continue;
     const [begins, property, ends] = rules(indent);
     let x;
-    if ((x = line.match(begins))) { stack.push({name: x[1].trim()}); indent++; }
-    else if ((x = line.match(property))) { if (x[1] === 'a' && polygonal()) count(x[2]); }
-    else if (ends.test(line)) { stack.pop(); indent--; }
-    else if (/^[^\s\t}]/.test(line) && polygonal()) count(line);
+    if ((x = line.match(begins))) {
+      const name = unquote(x[1]), attrs = x[2].split(',').map(unquote), id = attrs[0] !== '' && !isNaN(parseInt(attrs[0])) ? parseInt(attrs[0]) : attrs[0];
+      shape.object(name, stack[indent - 1]?.name, id, attrs.length > 1 ? attrs[2] : '');
+      stack.push({name, id}); indent++;
+    } else if ((x = line.match(property))) {
+      const name = unquoted(x[1]), value = unquoted(x[2]);
+      if (name === 'a') array(value);
+      else if (name === 'C') { const c = value.split(','); shape.link(parseInt(c[1]), parseInt(c[2])); }
+      else if (name === 'Order') shape.order(value);
+    } else if (ends.test(line)) { stack.pop(); indent--; }
+    else if (/^[^\s\t}]/.test(line)) array(line);
   }
+  shape.end();
 }
 // An OBJ's faces and objects, counted on its lines as OBJLoader reads them: CRLF made LF, a line ending in \ joined to
 // the next, leading space removed, the first character the keyword, values split on any space (review, 4.74.0: faces
@@ -363,7 +417,8 @@ function objShape(source) {
   for (let p = 0; p < src.length;) {
     let e = src.indexOf('\n', p); if (e < 0) e = src.length;
     const line = src.slice(p, e).trimStart(), c = line.charAt(0); p = e + 1;
-    if (c === 'o' || c === 'g') { named = true; if (++names > MAX_NAMES) throw new Refusal(TOO_MANY_PARTS); continue; }
+    // an object (o, g) or a material group (usemtl, even of the same material) followed by faces is drawn on its own
+    if (c === 'o' || c === 'g' || line.startsWith('usemtl ')) { named = true; if (++names > MAX_NAMES) throw new Refusal(TOO_MANY_PARTS); continue; }
     if (c === 'f') corners += 3 * Math.max(0, values(line.slice(1)) - 2);
     else if (c === 'l') corners += 2 * Math.max(0, values(line.slice(1)) - 1);
     else if (c === 'p') corners += values(line.slice(1));
@@ -373,31 +428,56 @@ function objShape(source) {
     named = false;
   }
 }
+// A binary FBX read as FBXLoader's BinaryParser reads it: records until the footer, a record of offset 0 skipped (a
+// null record: review, 4.74.1, one hid 8 million triangles), any array of a nonzero encoding unpacked
 function fbxArrays(d) {
   if (d.byteLength < 27 || text(d.subarray(0, 18)) !== 'Kaydara FBX Binary') return;
   const v = new DataView(d.buffer, d.byteOffset, d.byteLength), wide = v.getUint32(23, true) >= 7500, head = wide ? 25 : 13;
   const num = o => wide ? Number(v.getBigUint64(o, true)) : v.getUint32(o, true);
-  const broken = () => new Refusal(SAY.broken);
-  let total = 0, nodes = 0, packed = 0, indices = 0;
-  const walk = (p, end, depth) => {
+  const size = d.byteLength, footer = p => size % 16 === 0 ? ((p + 176) & ~0xf) >= size : p + 176 >= size;
+  const int64 = o => {                                     // FBXLoader's getInt64, so that ids match as it matches them
+    let low = v.getUint32(o, true), high = v.getUint32(o + 4, true);
+    if (high & 0x80000000) {
+      high = ~high & 0xFFFFFFFF; low = ~low & 0xFFFFFFFF;
+      if (low === 0xFFFFFFFF) high = (high + 1) & 0xFFFFFFFF;
+      low = (low + 1) & 0xFFFFFFFF;
+      return -(high * 0x100000000 + low);
+    }
+    return high * 0x100000000 + low;
+  };
+  const READ = {Y: o => v.getInt16(o, true), C: o => d[o], I: o => v.getInt32(o, true), F: o => v.getFloat32(o, true), D: o => v.getFloat64(o, true), L: int64};
+  const KEEP = new Set(['Geometry', 'Deformer', 'Model', 'C', 'Order']);
+  const broken = () => new Refusal(SAY.broken), shape = fbxShape();
+  let total = 0, nodes = 0, packed = 0;
+  const walk = (p, end, depth, parent, geometry) => {
     if (depth > 64) throw broken();
-    while (p + head <= end) {
+    while (depth ? p < end : !footer(p)) {
+      if (p + head > end) throw broken();
       const close = num(p), props = num(p + (wide ? 8 : 4)), nameLen = d[p + head - 1];
-      if (close === 0) return;                                              // the empty record that ends a list
+      if (close === 0) { p += head + nameLen; continue; }                // a null record: read on, as FBXLoader does
       if (close <= p || close > end || ++nodes > 2000000) throw broken();
       let q = p + head + nameLen;
-      const polygonal = nameLen === 18 && text(d.subarray(p + head, q)) === 'PolygonVertexIndex';
+      const raw = d.subarray(p + head, q), nul = raw.indexOf(0);           // a name, too, ends at its first NUL
+      const name = text(nul < 0 ? raw : raw.subarray(0, nul)), keep = KEEP.has(name), vals = [];
       for (let i = 0; i < props; i++) {
         if (q >= close) throw broken();
         const t = String.fromCharCode(d[q++]);
-        if (FBX_PLAIN[t]) q += FBX_PLAIN[t];
-        else if (t === 'S' || t === 'R') { if (q + 4 > close) throw broken(); q += 4 + v.getUint32(q, true); }
-        else if (FBX_ITEM[t]) {
+        if (FBX_PLAIN[t]) { if (keep && q + FBX_PLAIN[t] <= close) vals.push(READ[t](q)); q += FBX_PLAIN[t]; }
+        else if (t === 'S' || t === 'R') {
+          if (q + 4 > close) throw broken();
+          const n = v.getUint32(q, true);
+          if (keep && t === 'S') {                         // as FBXLoader's getString reads it: up to its first NUL
+            const s = d.subarray(q + 4, Math.min(q + 4 + n, q + 4 + 64, close)), nul = s.indexOf(0);
+            vals.push(text(nul < 0 ? s : s.subarray(0, nul)));
+          }
+          q += 4 + n;
+        } else if (FBX_ITEM[t]) {
           if (q + 12 > close) throw broken();
           const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) !== 0, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
           q += 12;
           if (q + len > close) throw broken();
-          if (polygonal && (indices += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
+          if (name === 'PolygonVertexIndex') shape.polygons(geometry, n);
+          else if (name === 'Points') shape.points(n);
           if (zipped) {
             total += want;
             if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
@@ -407,11 +487,15 @@ function fbxArrays(d) {
           q += len;
         } else throw broken();
       }
-      if (q < close) walk(q, close, depth + 1);
+      if (name === 'C') shape.link(vals[1], vals[2]);
+      else if (name === 'Order') shape.order(vals[0]);
+      else if (keep) shape.object(name, parent, vals[0], vals[2] ?? '');
+      if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry);
       p = close;
     }
   };
-  walk(27, d.byteLength, 0);
+  walk(27, size, 0, '', undefined);
+  shape.end();
 }
 
 async function parse(bytes, fmt) {
@@ -437,7 +521,7 @@ async function parse(bytes, fmt) {
   } else if (inner === 'fbx') {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
-    if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxTextIndices(plainText(data, 'FBX'));
+    if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxText(plainText(data, 'FBX'));
     fbxArrays(data);
     root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
   } else if (inner === 'obj') {
