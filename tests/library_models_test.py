@@ -245,4 +245,122 @@ class CardTest(ModelCase):
         self.assertEqual(len(info['names']['meshes']), models.NAMES)
 
 
+
+def proposal(**kw):
+    p = dict(action='add', collection='models', title='Test cube', kind='model', sorter='claude', reason='A textured cube.')
+    p.update(kw); return p
+
+
+class BinModelTest(ModelCase):
+    """Models through the bin: intake, the kind rule, staging, review and add-only publication, the original served."""
+    def setUp(self):
+        super().setUp()
+        self.root = self.base / 'bin'; self.db = self.base / 'library.sqlite'
+        self.originals = self.base / 'originals'; self.backups = self.base / 'backups'
+
+    def receive(self, data, name):
+        return binmod.receive(self.root, name, self.write(data, name), {'via': 'upload', 'device': 'phone'}, {})
+
+    def approve(self, data, name, **kw):
+        item = self.receive(data, name)['item']
+        binmod.propose(self.root, item['id'], proposal(**kw))
+        ref = json.loads((self.root / 'items' / item['id'] / 'proposal.json').read_text(encoding='utf-8'))['ref']
+        binmod.decide(self.root, item['id'], 'approve', ref)
+        return item
+
+    def publish(self):
+        r = binmod.review(self.root, self.db)
+        return r, binmod.publish(self.root, self.db, self.originals, self.backups, r['plan'])
+
+    def test_each_fixture_comes_in_as_its_format(self):
+        for name, want in EXPECTED.items():
+            with self.subTest(name=name): self.assertEqual(self.receive((FIX / name).read_bytes(), name)['item']['format'], want['format'])
+        self.assertEqual(self.receive(zip_of({'notes.txt': b'just notes'}), 'notes.zip')['item']['format'], 'other')
+        self.assertEqual(self.receive(b'<html><body>hi</body></html>', 'page.glb')['item']['format'], 'other')
+        self.assertEqual(binmod.SUFFIX['glb'], '.glb')
+
+    def test_a_model_is_kind_model_and_only_a_model_is(self):
+        glb = self.receive((FIX / 'cube.glb').read_bytes(), 'cube.glb')['item']
+        note = self.receive(b'# A note\n', 'note.md')['item']
+        with self.assertRaisesRegex(ValueError, '^A 3D model is added as kind model.$'): binmod.propose(self.root, glb['id'], proposal(kind='paper'))
+        with self.assertRaisesRegex(ValueError, '^Only a 3D model file can be kind model.$'): binmod.propose(self.root, note['id'], proposal())
+        self.assertEqual(binmod.propose(self.root, glb['id'], proposal())['proposal']['kind'], 'model')
+        self.assertEqual(binmod.propose(self.root, glb['id'], proposal(action='keep'))['proposal']['action'], 'keep')
+
+    def test_review_and_publish_a_model(self):
+        item = self.approve((FIX / 'cube.glb').read_bytes(), 'cube.glb', title='Test cube')
+        r, out = self.publish()
+        self.assertEqual([(i['kind'], i['health'], i['diagnostic']) for i in r['items']], [('model', 'ready', '')])
+        self.assertEqual((out['published'], out['searchable']), (1, 1))
+        sid = binmod.items(self.root)[0]['published']['id']
+        d = lib.source(self.db, sid)
+        self.assertEqual((d['kind'], d['file_format'], d['health'], d['extraction_version']), ('model', 'glb', 'ready', models.EXTRACTION))
+        self.assertEqual((d['original'], d['original_sha256']), (f'bin/{item["sha256"]}.glb', item['sha256']))
+        self.assertTrue((self.originals / 'bin' / f'{item["sha256"]}.glb').is_file())
+        hits = lib.search(self.db, 'Floor')['passages']
+        self.assertEqual([h['title'] for h in hits], ['Test cube'])
+        self.assertEqual(lib.search(self.db, 'Brick', kind='model')['passages'][0]['source_id'], sid)
+        self.assertEqual(lib.catalog(self.db, kind='model')['total'], 1)
+        name, raw, fmt = lib.model_file(self.db, self.originals, sid, d['revision'])
+        self.assertEqual((name, raw, fmt), ('Test cube.glb', (FIX / 'cube.glb').read_bytes(), 'glb'))
+        self.assertIn(item['sha256'], lib.known(self.db), 'the same file is recognised when it comes again')
+        self.assertEqual(self.receive((FIX / 'cube.glb').read_bytes(), 'again.glb'), {'duplicate': {'bin': item['id']}})
+
+    def test_a_zip_with_missing_textures_is_kept_and_says_so(self):
+        obj = (FIX / 'cube-obj.zip').read_bytes()
+        with zipfile.ZipFile(io.BytesIO(obj)) as z: files = {n: z.read(n) for n in z.namelist() if not n.endswith('.png')}
+        self.approve(zip_of(files), 'cube.zip', title='Cube without its brick')
+        r, _ = self.publish()
+        self.assertEqual(r['items'][0]['health'], 'ready')
+        self.assertEqual(r['items'][0]['diagnostic'], 'Names files it does not hold: cube/brick.png.')
+        d = lib.source(self.db, binmod.items(self.root)[0]['published']['id'])
+        self.assertTrue(d['original'].endswith('.zip'))
+
+    def test_an_unsafe_zip_is_held_without_its_original(self):
+        item = self.approve(zip_of({'cube.glb': (FIX / 'cube.glb').read_bytes(), '../escape.png': b'png'}), 'evil.zip', title='Evil')
+        r, out = self.publish()
+        self.assertEqual((r['items'][0]['health'], out['held']), ('suspect', 1))
+        self.assertIn('name that is not allowed: ../escape.png', r['items'][0]['diagnostic'])
+        d = lib.source(self.db, binmod.items(self.root)[0]['published']['id'])
+        self.assertEqual((d['original'], d['original_sha256']), ('', ''))
+        self.assertFalse((self.originals / 'bin' / f'{item["sha256"]}.zip').exists())
+        self.assertTrue((self.root / 'items' / item['id'] / 'original.zip').is_file(), 'its bytes stay in the bin')
+        with self.assertRaisesRegex(ValueError, 'No model file'): lib.model_file(self.db, self.originals, d['id'])
+
+    def test_model_original_is_revision_bound(self):
+        self.approve((FIX / 'cube.stl').read_bytes(), 'cube.stl', title='cube.stl')
+        self.publish()
+        sid = binmod.items(self.root)[0]['published']['id']; d = lib.source(self.db, sid)
+        self.assertEqual(lib.model_file(self.db, self.originals, sid, d['revision'])[0], 'cube.stl')
+        with self.assertRaises(ValueError): lib.model_file(self.db, self.originals, sid, 'f' * 64)        # a revision that is not there
+        f = self.originals / d['original']; raw = f.read_bytes()
+        f.write_bytes(raw[:-1] + b'\x01')
+        with self.assertRaisesRegex(ValueError, 'publish its new revision'): lib.model_file(self.db, self.originals, sid)
+        f.write_bytes(b'<html>' + raw[6:])
+        with self.assertRaisesRegex(ValueError, 'publish its new revision'): lib.model_file(self.db, self.originals, sid)
+
+    def test_a_pdf_source_is_not_a_model(self):
+        (self.base / 'text.txt').write_text('A paper about gloves.', encoding='utf-8')
+        pdf = self.base / 'originals' / 'paper.pdf'; pdf.parent.mkdir(parents=True); pdf.write_bytes(b'%PDF-1.4 gloves')
+        lib.publish(self.db, dict(schema='mnemosyne-manifest/1', complete=True, collections=['papers'], sources=[
+            dict(collection='papers', key='p', title='Gloves', kind='paper', health='ready', text='text.txt', original='paper.pdf',
+                 original_sha256=hashlib.sha256(pdf.read_bytes()).hexdigest(), file_format='pdf')]), self.base)
+        sid = lib.source_id('papers', 'p')
+        with self.assertRaisesRegex(ValueError, 'No model file'): lib.model_file(self.db, self.originals, sid)
+        ctx = type('Ctx', (), {'data_dir': str(self.base)})()
+        with mock.patch.dict(os.environ, {'ARGUS_LIBRARY_DB': str(self.db), 'ARGUS_LIBRARY_ORIGINALS': str(self.originals)}):
+            self.assertEqual(lib.api('library/original.model', {'id': [sid]}, ctx)[0], 400)
+
+    def test_the_route_answers_the_file(self):
+        self.approve((FIX / 'cube-obj.zip').read_bytes(), 'cube-obj.zip', title='Cube (OBJ)')
+        self.publish()
+        sid = binmod.items(self.root)[0]['published']['id']; rev = lib.source(self.db, sid)['revision']
+        ctx = type('Ctx', (), {'data_dir': str(self.base)})()
+        with mock.patch.dict(os.environ, {'ARGUS_LIBRARY_DB': str(self.db), 'ARGUS_LIBRARY_ORIGINALS': str(self.originals)}):
+            code, raw, meta = lib.api('library/original.model', {'id': [sid], 'revision': [rev]}, ctx)
+            self.assertEqual((code, raw, meta), (200, (FIX / 'cube-obj.zip').read_bytes(), {'type': 'application/zip', 'name': 'Cube OBJ.zip'}))
+            self.assertEqual(lib.api('library/original.model', {'id': [sid], 'revision': ['0' * 64]}, ctx)[0], 400)
+            self.assertEqual(lib.api('library/original.pdf', {'id': [sid]}, ctx)[0], 400, 'a model is never answered as a PDF')
+
+
 if __name__ == '__main__': unittest.main()
