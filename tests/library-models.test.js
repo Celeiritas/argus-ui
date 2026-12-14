@@ -1,0 +1,336 @@
+// Mnemosyne's model previewer (4.74.0, docs/mnemosyne-models.md) against the real server: a sorter's CLI drops the generated
+// fixtures (tests/fixtures/models/) and a glTF that names files off the server, and proposes each as a 3D model; the owner
+// approves them in the bin, reviews and holds to publish; Browse shelves shows them as 3D models; Preview model opens the
+// previewer, whose counts equal expected.json for GLB, OBJ in a ZIP, STL and FBX; the keyboard and a drag move the camera,
+// Reset view and Home put it back; wireframe and plain light; a texture swapped with another and with a picture from this
+// device changes the pixels and Put back restores them, with no request sent; Keep on this device, opened again with the
+// network refused for the file, the Library's "Models kept on this device", Remove; storage full said plainly; a refused
+// reference never requested; a 41 MB answer and a ZIP declaring 1 GB refused; no WebGL: a sentence and the counts; reduced
+// motion; e-ink draws once at the end of a drag; a hidden tab draws nothing; dispose frees the GPU; 1440 px and 375 px,
+// 44 px targets, no sideways scroll, no page errors. When this browser has no WebGL even with SwiftShader, it says so and
+// runs every check that needs no pixels.
+const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const {chromium} = require('playwright');
+const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync} = require('child_process');
+const T = path.dirname(process.env.FIXTURES);
+const DATA = path.join(T, 'home', '.local', 'share', 'argus-ui', 'plugins', 'memory');
+const BIN = path.join(DATA, 'bin'), DB = path.join(DATA, 'library.sqlite');
+const CLI = path.join(T, 'pkg', 'bundled', 'memory', 'bin_cli.py');
+const FIX = path.join(__dirname, 'fixtures', 'models');
+const EXPECTED = JSON.parse(fs.readFileSync(path.join(FIX, 'expected.json'), 'utf8'));
+const cli = (...args) => JSON.parse(execFileSync(process.env.PYTHON || 'python3', [CLI, '--bin', BIN, '--db', DB, ...args], {encoding: 'utf8'}));
+const COLLECTION = 'models-fixture';
+const TITLES = {'cube.glb': 'Fixture cube GLB', 'cube-obj.zip': 'Fixture cube OBJ', 'cube.stl': 'Fixture cube STL', 'cube.fbx': 'Fixture cube FBX', 'refs.gltf': 'Fixture leaf with outside names'};
+const MB = 1048576;
+async function hold(p, btn, ms) { await btn.focus(); await p.keyboard.down('Space'); await p.waitForTimeout(ms); await p.keyboard.up('Space'); }
+
+// a glTF whose geometry is inside (a data: buffer) and whose two pictures are named off this server
+function refsGltf() {
+  const buf = Buffer.concat([Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer), Buffer.from(new Float32Array([0, 0, 1, 0, 0, 1]).buffer)]);
+  return JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0, name: 'Leaf'}],
+    meshes: [{name: 'Leaf', primitives: [{attributes: {POSITION: 0, TEXCOORD_0: 1}, material: 0}]}],
+    materials: [{name: 'Bark', pbrMetallicRoughness: {baseColorTexture: {index: 0}}, normalTexture: {index: 1}}],
+    textures: [{source: 0}, {source: 1}], images: [{uri: 'https://example.invalid/evil.png'}, {uri: '../../etc/passwd.png'}],
+    buffers: [{byteLength: buf.length, uri: 'data:application/octet-stream;base64,' + buf.toString('base64')}],
+    bufferViews: [{buffer: 0, byteOffset: 0, byteLength: 36}, {buffer: 0, byteOffset: 36, byteLength: 24}],
+    accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'}]});
+}
+// a ZIP whose one member says it unpacks to 1 GB (central directory and local header); its real bytes are a few
+function zipDeclaring(size) {
+  const name = Buffer.from('cube.glb'), data = Buffer.from('glTF tiny'), crc = 0;
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(data.length, 18); local.writeUInt32LE(size, 22); local.writeUInt16LE(name.length, 26);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(size, 24); central.writeUInt16LE(name.length, 28);
+  const cdOffset = 30 + name.length + data.length, cd = Buffer.concat([central, name]);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(cdOffset, 16);
+  return Buffer.concat([local, name, data, cd, end]);
+}
+
+// What a sorter does (docs/mnemosyne-bin.md): drop the files, let them settle, take them in, propose each as a 3D model
+function seed() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'models-seed-'));
+  for (const name of ['cube.glb', 'cube-obj.zip', 'cube.stl', 'cube.fbx']) fs.copyFileSync(path.join(FIX, name), path.join(dir, name));
+  fs.writeFileSync(path.join(dir, 'refs.gltf'), refsGltf());
+  for (const name of Object.keys(TITLES)) cli('drop', path.join(dir, name), '--device', 'test pc', '--note', 'model fixture');
+  const past = new Date(Date.now() - 120000);
+  for (const f of fs.readdirSync(path.join(BIN, 'drop'))) fs.utimesSync(path.join(BIN, 'drop', f), past, past);
+  const items = cli('list', '--state', 'new').items.filter(i => TITLES[i.name]);
+  for (const i of items) cli('propose', i.id, '--action', 'add', '--collection', COLLECTION, '--title', TITLES[i.name], '--kind', 'model',
+    '--sorter', 'claude', '--reason', 'A generated test model.');
+  return items;
+}
+
+// WebGL: as it comes, else SwiftShader; null when neither draws (then the pixel checks are said to be skipped)
+async function withWebGL(b) {
+  const probe = async br => { const p = await br.newPage(); try { return await p.evaluate(() => { const c = document.createElement('canvas'); return Boolean(c.getContext('webgl2') || c.getContext('webgl')); }); } finally { await p.close(); } };
+  if (await probe(b)) return {b, how: 'as it comes'};
+  for (const args of [['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], ['--use-gl=swiftshader', '--enable-unsafe-swiftshader']]) {
+    const other = await chromium.launch({args});
+    if (await probe(other)) return {b: other, how: args.join(' '), own: true};
+    await other.close();
+  }
+  return {b, how: null};
+}
+
+const ready = p => p.waitForFunction(() => window.mnemosyneModel && window.mnemosyneModel.ready).then(() => p.evaluate(() => window.mnemosyneModel.ready));
+const state = p => p.evaluate(() => window.mnemosyneModel.state());
+const moved = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-6);
+const red = c => c && c[0] > c[1] + 30, green = c => c && c[1] > c[0] + 30 && c[1] > c[2], blue = c => c && c[2] > c[0] + 30 && c[2] > c[1] + 30;
+
+run(async browser => {
+  const items = seed();
+  check(items.length === 5 && items.every(i => ({glb: 1, zip: 1, stl: 1, fbx: 1, gltf: 1})[i.format]), 'the sorter CLI took in five model files, each as its own format');
+  const gl = await withWebGL(browser), b = gl.b, pixels = Boolean(gl.how);
+  console.log(pixels ? `  note WebGL in this browser: ${gl.how}` : '  note this browser has no WebGL, even with SwiftShader: the checks that need pixels are skipped');
+
+  // ---- the owner approves them in the bin, reviews, holds to publish
+  const p = await page(b, 1440, 900);
+  await p.goto(BASE + 'memory');
+  await p.locator('#lib-bin').click();
+  const bin = p.locator('#bin');
+  for (const name of Object.keys(TITLES)) {
+    const card = bin.locator('.bin-item', {hasText: name}).first();
+    await card.waitFor();
+    if (name === 'cube.glb') check(/Sorter suggests: add to models-fixture as a 3D model: “Fixture cube GLB”/.test(await card.innerText()), 'the bin says "as a 3D model"');
+    if (name === 'cube-obj.zip') check(/ZIP with a 3D model/.test(await card.innerText()), 'a ZIP with a model is named so in the bin');
+    await card.locator('button', {hasText: 'Approve'}).click();
+    await bin.locator('.bin-item', {hasText: name}).filter({hasText: 'Approved'}).first().waitFor({timeout: 5000});
+  }
+  await p.locator('#bin-review', {hasText: 'Publish approved (5)'}).click();
+  await p.locator('#bin-ready', {hasText: 'Ready to publish 5, all searchable now.'}).waitFor({timeout: 15000});
+  check(true, 'the review says all five are searchable');
+  check(/Fixture leaf with outside names into models-fixture \(refused, never fetched/.test(await p.locator('#bin-plan').innerText()), 'the review says which names were refused');
+  await hold(p, p.locator('#bin-hold'), 3400);
+  await p.locator('#bin-status', {hasText: 'Published 5.'}).waitFor({timeout: 15000});
+  check(true, 'holding Hold to publish publishes them');
+
+  // ---- Browse shelves with 3D models; a model's details offer the previewer and the download, never "Open original PDF"
+  await p.locator('.lib-filters summary').click();
+  await p.locator('#lib-kind').selectOption('model');
+  await p.locator('#lib-browse').click();
+  const glbCard = p.locator('#lib-results .lib-result', {hasText: 'Fixture cube GLB'});
+  await glbCard.waitFor({timeout: 10000});
+  check(/3D model · models-fixture/.test(await glbCard.innerText()), 'Browse shelves with 3D models lists them as "3D model"');
+  await glbCard.locator('.lib-source summary').click();
+  const preview = glbCard.locator('a', {hasText: 'Preview model'});
+  await preview.waitFor({timeout: 5000});
+  check(await glbCard.locator('a', {hasText: 'Download the model file'}).count() === 1, 'its details offer Download the model file');
+  check(await glbCard.locator('a', {hasText: 'Open original PDF'}).count() === 0, 'and never "Open original PDF" for a model');
+  const sources = await p.evaluate(async () => (await (await fetch('api/memory/library/catalog?kind=model')).json()).sources);
+  const byTitle = Object.fromEntries(sources.map(s => [s.title, s]));
+  check(Object.values(TITLES).every(t => byTitle[t]), 'the catalog holds the five models');
+  const link = (name, extra = {}) => BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: byTitle[TITLES[name]].id,
+    revision: byTitle[TITLES[name]].revision, format: EXPECTED[name]?.format || 'gltf', title: TITLES[name], ...extra});
+
+  await preview.click();
+  await p.waitForURL(/model\.html/);
+  let r = await ready(p);
+  check(r === (pixels ? 'shown' : 'counts-only'), `Preview model opens the previewer (${r})`);
+  let s = await state(p);
+  const want = EXPECTED['cube.glb'];
+  check(['triangles', 'vertices', 'meshes', 'materials', 'textures', 'bones', 'animations'].every(k => s.counts[k] === want[k]),
+    'the GLB\'s counts equal expected.json: ' + JSON.stringify(s.counts));
+  check((await p.locator('#counts dd[data-count="triangles"]').textContent()) === '14' && /3\.7 KB|4 KB/.test(await p.locator('#counts').innerText()), 'the counts and the file size are on the page');
+  check(s.textures.join() === 'brick,grass' && (await p.locator('#texture-list .tex').count()) === 2, 'both textures are listed: ' + s.textures.join(', '));
+  check(/used by Brick/.test(await p.locator('#texture-list .tex').first().innerText()), 'each texture says which material uses it');
+
+  if (pixels) {
+    // ---- the keyboard, a drag, Reset view and Home
+    const start = s.camera;
+    await p.locator('#back').focus(); await p.keyboard.press('Tab');
+    check(await p.evaluate(() => document.activeElement.id) === 'view', 'Tab from Back to library reaches the view');
+    check(await p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== 'none'), 'the focused view shows its ring');
+    check(await p.locator('#keys').isVisible() && /arrow keys/.test(await p.locator('#keys').textContent()), 'a visible line says which keys turn it');
+    await p.keyboard.press('ArrowRight'); s = await state(p);
+    check(moved(start, s.camera), 'ArrowRight turns the camera');
+    const turned = s.camera;
+    await p.keyboard.press('Shift+ArrowUp'); s = await state(p);
+    check(moved(turned, s.camera) && moved([0, 0, 0], s.target), 'Shift + ArrowUp moves the view');
+    const d0 = Math.hypot(...s.camera.map((v, i) => v - s.target[i]));
+    await p.keyboard.press('+'); s = await state(p);
+    check(Math.hypot(...s.camera.map((v, i) => v - s.target[i])) < d0 * 0.9, '+ zooms in');
+    await p.keyboard.press('Home'); s = await state(p);
+    check(!moved(start, s.camera), 'Home puts the view back');
+    const box = await p.locator('#view').boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.mouse.down();
+    await p.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 40, {steps: 8}); await p.mouse.up();
+    s = await state(p);
+    check(moved(start, s.camera), 'a mouse drag turns the camera');
+    await p.locator('#reset').click(); s = await state(p);
+    check(!moved(start, s.camera), 'Reset view puts it back');
+    // ---- wireframe and light
+    await p.locator('#wire').click(); s = await state(p);
+    check(s.wireframe && (await p.locator('#wire').textContent()) === 'Hide wireframe', 'Show wireframe draws the wireframe and says Hide wireframe');
+    await p.locator('#wire').click();
+    await p.locator('#light').click(); s = await state(p);
+    check(s.plainLight && (await p.locator('#light').textContent()) === 'Use studio light', 'Use plain light switches to flat light and says Use studio light');
+    await p.locator('#light').click();
+    await p.waitForTimeout(100);
+
+    // ---- swap a texture (another of the model's, then a picture from this device) and put it back; nothing is sent
+    const sent = []; p.on('request', q => sent.push(q.url()));
+    const before = await p.evaluate(() => window.mnemosyneModel.sample());
+    check(red(before), 'the cube shows its red brick texture: ' + before);
+    const brick = p.locator('#texture-list .tex').first();
+    await brick.locator('select').selectOption('1');
+    await brick.locator('button', {hasText: 'Swap texture'}).click();
+    await p.waitForTimeout(100);
+    const swapped = await p.evaluate(() => window.mnemosyneModel.sample());
+    check(green(swapped) && (await state(p)).swapped.join() === 'brick', 'Swap texture with grass makes the cube green: ' + swapped);
+    await brick.locator('button', {hasText: 'Put back'}).click(); await p.waitForTimeout(100);
+    check(red(await p.evaluate(() => window.mnemosyneModel.sample())) && !(await state(p)).swapped.length, 'Put back brings the brick back');
+    await brick.locator('select').selectOption('file');
+    const [chooser] = await Promise.all([p.waitForEvent('filechooser'), brick.locator('button', {hasText: 'Swap texture'}).click()]);
+    await chooser.setFiles(path.join(FIX, 'blue.png'));
+    await p.waitForFunction(() => window.mnemosyneModel.state().swapped.length === 1);
+    await p.waitForTimeout(100);
+    check(blue(await p.evaluate(() => window.mnemosyneModel.sample())), 'a picture from this device swaps in (blue)');
+    await brick.locator('button', {hasText: 'Put back'}).click(); await p.waitForTimeout(100);
+    check(red(await p.evaluate(() => window.mnemosyneModel.sample())), 'Put back restores the brick again');
+    check(sent.length === 0, 'swapping sent no request' + (sent.length ? ': ' + sent.join(' ') : ''));
+  }
+
+  // ---- Keep on this device; open it again with the network refused for the file; the Library's line; Remove
+  await p.locator('#keep').click();
+  await p.locator('#keep-say', {hasText: 'Kept on this device'}).waitFor({timeout: 5000});
+  check((await p.locator('#keep').textContent()) === 'Remove from this device', 'Keep on this device keeps it and offers Remove from this device');
+  check(/1 model kept/.test(await p.locator('#kept-say').textContent()) && /Fixture cube GLB/.test(await p.locator('#kept-list').innerText()), 'the list of kept models shows it with its size');
+  await p.route(/original\.model/, q => q.abort());
+  await p.reload(); r = await ready(p);
+  s = await state(p);
+  check(s.fromDevice && r !== 'refused' && s.counts?.triangles === 14, 'with the file refused by the network, it opens from this device');
+  await p.unroute(/original\.model/);
+  const previewer = p.url();                                   // the Library, in the same browser profile (its Cache Storage)
+  await p.goto(BASE + 'memory');
+  await p.locator('.lib-kept').waitFor({timeout: 5000});
+  check(/1 model kept here/.test(await p.locator('.lib-kept').innerText()), 'the Library says "Models kept on this device" when it keeps one');
+  await p.goto(previewer); await ready(p);
+  await p.locator('#keep').click();
+  await p.locator('#keep-say', {hasText: 'Removed from this device.'}).waitFor({timeout: 5000});
+  check(/No models are kept/.test(await p.locator('#kept-say').textContent()), 'Remove takes it away and the list says none are kept');
+  // storage full: the browser refuses with QuotaExceededError, and nothing is half-kept
+  await p.evaluate(() => { Cache.prototype.put = () => Promise.reject(new DOMException('full', 'QuotaExceededError')); });
+  await p.locator('#keep').click();
+  await p.locator('#keep-say', {hasText: "This device's storage is full"}).waitFor({timeout: 5000});
+  check(await p.evaluate(async () => (await (await caches.open('mnemosyne-models-v1')).keys()).length) === 0 && (await p.locator('#keep').textContent()) === 'Keep on this device',
+    'storage full is said plainly and nothing is kept');
+  check(!p.errors.length, 'no page errors in the previewer' + (p.errors.length ? ': ' + p.errors.join(' | ') : ''));
+
+  // ---- the other formats' counts
+  for (const name of ['cube-obj.zip', 'cube.stl', 'cube.fbx']) {
+    const q = await page(b, 1440, 900);
+    await q.goto(link(name)); const got = await ready(q), c = (await state(q)).counts, w = EXPECTED[name];
+    check(['triangles', 'vertices', 'meshes', 'materials', 'textures', 'bones', 'animations'].every(k => c?.[k] === w[k]), `${name}: counts equal expected.json (${got}): ${JSON.stringify(c)}`);
+    if (name === 'cube-obj.zip') {
+      check(/OBJ in a ZIP/.test(await q.locator('#counts').innerText()) && /in 3 files/.test(await q.locator('#counts').innerText()), 'the ZIP says OBJ in a ZIP, unpacked size and files');
+      if (pixels) check(red(await q.evaluate(() => window.mnemosyneModel.sample())), 'the OBJ shows its brick texture from inside the ZIP');
+    }
+    check(!q.errors.length, `${name}: no page errors` + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+
+  // ---- a model that names files off this server: listed as refused, never requested
+  {
+    const q = await page(b, 1440, 900), asked = [];
+    q.on('request', x => asked.push(x.url()));
+    await q.goto(link('refs.gltf', {format: 'gltf'})); await ready(q);
+    const st = await state(q);
+    check(st.refused.includes('https://example.invalid/evil.png') && st.refused.includes('../../etc/passwd.png'), 'outside names are refused: ' + st.refused.join(', '));
+    check(!asked.some(u => /example\.invalid|passwd/.test(u)), 'and never requested');
+    check(/Refused, never fetched/.test(await q.locator('#note-list').innerText()), 'the page lists them under "Files it names"');
+    check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+
+  // ---- too big for the previewer: a 41 MB answer, and a ZIP that would unpack to 1 GB
+  {
+    const q = await page(b, 1440, 900), fake = '1'.repeat(64);
+    await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'model/gltf-binary', 'Content-Length': String(41 * MB)}, body: Buffer.alloc(41 * MB)}));
+    await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'glb'}));
+    check(await ready(q) === 'refused' && /41\.0 MB.*up to 40 MB/.test(await q.locator('#say').textContent()), 'a 41 MB model is refused with its size');
+    check(await q.locator('#say a', {hasText: 'Download the model file'}).count() === 1, 'and the download is offered instead');
+    await q.unroute(/original\.model/);
+    await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/zip'}, body: zipDeclaring(1024 * MB)}));
+    await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'zip'}));
+    check(await ready(q) === 'refused' && /more than 160 MB/.test(await q.locator('#say').textContent()), 'a ZIP declaring 1 GB is refused before it is unpacked');
+    check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+
+  // ---- no WebGL: one sentence, and the counts
+  {
+    const q = await page(b, 1440, 900);
+    await q.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : get.call(this, kind, ...rest); }; });
+    await q.goto(link('cube.glb'));
+    check(await ready(q) === 'counts-only' && /cannot draw 3D here/.test(await q.locator('#no-view').textContent()), 'without WebGL it says so in one sentence');
+    check((await state(q)).counts?.triangles === 14 && await q.locator('#counts').isVisible(), 'and still shows the counts');
+    check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+
+  if (pixels) {
+    // ---- reduced motion: nothing moves or draws on its own
+    const q = await b.newPage({viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'}); q.errors = []; q.on('pageerror', e => q.errors.push(String(e)));
+    await q.goto(link('cube.glb')); await ready(q); await q.waitForTimeout(300);
+    const f0 = (await state(q)).frames; await q.waitForTimeout(1000);
+    const st = await state(q);
+    check(st.still && st.frames === f0, `reduced motion: nothing draws while nothing changes (${f0} frames)`);
+    // a hidden tab draws nothing, and draws once when it is shown again
+    await q.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); });
+    await q.locator('#view').focus(); await q.keyboard.press('ArrowLeft'); await q.keyboard.press('ArrowLeft'); await q.waitForTimeout(300);
+    check((await state(q)).frames === f0, 'a hidden tab draws nothing');
+    await q.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    await q.waitForTimeout(300);
+    check((await state(q)).frames === f0 + 1, 'shown again, it draws once');
+    // dispose frees what the GPU held
+    const g = (await state(q)).gpu;
+    await q.evaluate(() => window.mnemosyneModel.dispose());
+    const after = await state(q);
+    // left: at most three.js's own 2 KB lighting table (one texture), which goes with the context the previewer gives back
+    check(g.geometries > 0 && after.gpu.geometries === 0 && after.gpu.textures <= 1 && after.gpu.contextLost && !after.webgl,
+      `dispose frees the GPU (${g.geometries} geometries and ${g.textures} textures before; after: ${JSON.stringify(after.gpu)})`);
+    check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+
+    // ---- e-ink: one still picture at the end of a drag, on white
+    const e = await page(b, 1440, 900);
+    await e.goto(link('cube.glb', {eink: '1'})); await ready(e); await e.waitForTimeout(300);
+    const e0 = (await state(e)).frames, box = await e.locator('#view').boundingBox();
+    await e.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await e.mouse.down();
+    await e.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2, {steps: 10}); await e.waitForTimeout(200);
+    const during = (await state(e)).frames;
+    await e.mouse.up(); await e.waitForTimeout(300);
+    const end = await state(e);
+    check(end.eink && during === e0 && end.frames === e0 + 1, `e-ink draws nothing during a drag and once at its end (${e0} → ${during} → ${end.frames})`);
+    const corner = await e.evaluate(() => window.mnemosyneModel.sample(0.03, 0.05, 4));
+    check(corner.every(v => v > 245), 'e-ink paper is white: ' + corner);
+    await e.close();
+  }
+
+  // ---- phone width: no sideways scroll, every target at least 44 px, the view and its tools fit
+  {
+    const q = await page(b, 375, 812);
+    await q.goto(link('cube.glb')); await ready(q);
+    check(await noOverflow(q), 'no sideways scroll at 375 px');
+    const small = await q.evaluate(() => [...document.querySelectorAll('button, a, select, #view')].filter(x => x.offsetParent !== null || x.id === 'view')
+      .map(x => ({t: (x.textContent || x.id).trim().slice(0, 30), r: x.getBoundingClientRect()})).filter(x => x.r.width && (x.r.height < 44 || x.r.width < 44)).map(x => `${x.t} (${Math.round(x.r.width)}×${Math.round(x.r.height)})`));
+    check(!small.length, 'every button, link and menu is at least 44 px' + (small.length ? ': ' + small.join(', ') : ''));
+    const labels = await q.evaluate(() => [...document.querySelectorAll('button')].filter(x => x.offsetParent !== null).map(x => x.textContent.trim()));
+    check(labels.every(t => /^(Reset|Show|Hide|Use|Keep|Remove|Swap|Put|Open)\b/.test(t)), 'buttons start with a verb: ' + labels.join(', '));
+    await shot(q, 'library-models-phone');
+    check(!q.errors.length, 'no page errors at 375 px' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+  await shot(p, 'library-models-wide');
+  // without an id: only what this device keeps
+  {
+    const q = await page(b, 1440, 900);
+    await q.goto(BASE + 'plugins/memory/reader/model.html');
+    check(await ready(q) === 'kept-list' && await q.locator('#kept').isVisible() && await q.locator('#viewer').isHidden(), 'without an id it shows only the models this device keeps');
+    await q.close();
+  }
+  if (gl.own) await b.close();
+});
