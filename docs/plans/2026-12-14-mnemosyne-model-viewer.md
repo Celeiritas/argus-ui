@@ -42,9 +42,9 @@
 
 **Files:** Create `scripts/vendor-three.sh`, `plugins/memory/reader/vendor/three/**`. Modify `plugins/memory/reader/vendor/THIRD-PARTY.md`.
 
-- [ ] `scripts/vendor-three.sh` downloads `https://registry.npmjs.org/three/-/three-0.187.0.tgz`, checks npm's sha512 (`dist.integrity`) and a sha256, and copies only: `LICENSE`, `build/three.core.js`, `build/three.module.js`, `examples/jsm/controls/OrbitControls.js`, `examples/jsm/loaders/{GLTFLoader,FBXLoader,OBJLoader,MTLLoader,STLLoader,TGALoader}.js`, `examples/jsm/utils/{BufferGeometryUtils,SkeletonUtils}.js`, `examples/jsm/curves/{NURBSCurve,NURBSUtils}.js`, `examples/jsm/libs/fflate.module.js`.
-- [ ] The strict folder policy allows no inline script, so no import map: the script rewrites the bare `from 'three'` in the copied example files to the relative `build/three.module.js`, and checks that no bare import is left. Nothing else is changed. THIRD-PARTY.md says so.
-- [ ] Commit `Vendor three.js r187 for the model previewer`.
+- [x] `scripts/vendor-three.sh` downloads `https://registry.npmjs.org/three/-/three-0.187.0.tgz`, checks npm's sha512 (`dist.integrity`) and a sha256, and copies only: `LICENSE`, `build/three.core.js`, `build/three.module.js`, `examples/jsm/controls/OrbitControls.js`, `examples/jsm/loaders/{GLTFLoader,FBXLoader,OBJLoader,MTLLoader,STLLoader,TGALoader}.js`, `examples/jsm/utils/{BufferGeometryUtils,SkeletonUtils}.js`, `examples/jsm/curves/{NURBSCurve,NURBSUtils}.js`, `examples/jsm/libs/fflate.module.js`.
+- [x] The strict folder policy allows no inline script, so no import map: the script rewrites the bare `from 'three'` in the copied example files to the relative `build/three.module.js`, and checks that no bare import is left. Nothing else is changed. THIRD-PARTY.md says so.
+- [x] Commit `Vendor three.js r187 for the model previewer`.
 
 ### Task 2: Recognise and inspect models (`models.py`)
 
@@ -57,59 +57,59 @@
 - `check(fmt, raw) -> bool` — the first-bytes check used when the original is served.
 - `card(info) -> str` (searchable text: format, files, the names inside; never a damaged character) and `notes(info) -> str` (the diagnostic: missing, refused, unsupported).
 
-- [ ] Tests first (`tests/library_models_test.py`): sniff table; the fixtures inspect with their names; a glTF with `data:` buffers is complete; sibling references found inside a ZIP and missing outside; remote, absolute and `..` references refused (and no socket opened); OBJ `mtllib` and MTL `map_Kd` resolved and refused; every unsafe ZIP refused with its reason; the card passes `library.damaged()` with hostile names.
-- [ ] Implement; add `$PYTHON "$R/tests/library_models_test.py"` to `tests/run.sh` (memory group, and on its own as `library-models`).
-- [ ] Commit `Mnemosyne: recognise and inspect 3D model files`.
+- [x] Tests first (`tests/library_models_test.py`): sniff table; the fixtures inspect with their names; a glTF with `data:` buffers is complete; sibling references found inside a ZIP and missing outside; remote, absolute and `..` references refused (and no socket opened); OBJ `mtllib` and MTL `map_Kd` resolved and refused; every unsafe ZIP refused with its reason; the card passes `library.damaged()` with hostile names.
+- [x] Implement; add `$PYTHON "$R/tests/library_models_test.py"` to `tests/run.sh` (memory group, and on its own as `library-models`).
+- [x] Commit `Mnemosyne: recognise and inspect 3D model files`.
 
 ### Task 3: Models through the bin into the library
 
 **Files:** Modify `plugins/memory/bin.py`, `plugins/memory/library.py`, `plugins/memory/bin_cli.py` (help text only), `tests/library_bin_test.py` (manifest version), `tests/library_models_test.py`.
 
-- [ ] `library.KINDS` + `model`; `library.FORMATS` + the six; `ORIGINAL_LIMITS` + the six suffixes at 64 MB; `model_file(db, root, sid, revision) -> (name, raw, fmt)` (a model source, a model suffix, 64 MB, the revision's sha256, `models.check`); route `library/original.model` → `(200, raw, {'type': models.TYPES[fmt], 'name': name})`.
-- [ ] `bin.FORMATS` + the six; `sniff` asks `models.sniff` for model suffixes (with the path, so a ZIP is looked into); `propose`: a model file is added as kind `model` and only a model file can be ("A 3D model is added as kind model." / "Only a 3D model file can be kind model."); `extract`: `models.inspect` → the card as `text.txt` (`ready`), `notes` as the diagnostic, the original kept as `bin/<sha256>.<ext>`; a `ValueError` holds it `suspect` with the reason and keeps no original (its bytes stay in the bin).
-- [ ] Tests: intake of each fixture and of a ZIP without a model (`other`); propose's kind rule; review and publish of the GLB (kind `model`, format `glb`, health `ready`, original stored, the search finds a mesh name); a held ZIP; `model_file` refuses a changed file, a PDF source and a wrong revision; the route's answer.
-- [ ] Commit `Mnemosyne: 3D models go through the bin into the library`.
+- [x] `library.KINDS` + `model`; `library.FORMATS` + the six; `ORIGINAL_LIMITS` + the six suffixes at 64 MB; `model_file(db, root, sid, revision) -> (name, raw, fmt)` (a model source, a model suffix, 64 MB, the revision's sha256, `models.check`); route `library/original.model` → `(200, raw, {'type': models.TYPES[fmt], 'name': name})`.
+- [x] `bin.FORMATS` + the six; `sniff` asks `models.sniff` for model suffixes (with the path, so a ZIP is looked into); `propose`: a model file is added as kind `model` and only a model file can be ("A 3D model is added as kind model." / "Only a 3D model file can be kind model."); `extract`: `models.inspect` → the card as `text.txt` (`ready`), `notes` as the diagnostic, the original kept as `bin/<sha256>.<ext>`; a `ValueError` holds it `suspect` with the reason and keeps no original (its bytes stay in the bin).
+- [x] Tests: intake of each fixture and of a ZIP without a model (`other`); propose's kind rule; review and publish of the GLB (kind `model`, format `glb`, health `ready`, original stored, the search finds a mesh name); a held ZIP; `model_file` refuses a changed file, a PDF source and a wrong revision; the route's answer.
+- [x] Commit `Mnemosyne: 3D models go through the bin into the library`.
 
 ### Task 4: The server sends model files, and nothing else new
 
 **Files:** Modify `server/argus_ui.py` (`PLUGIN_FILE_TYPES`, `plugin_file_answer`); test in `tests/library_models_test.py` (a real server in the process, a temporary HOME, the Memory plugin and a fixture plugin that answers each candidate type).
 
-- [ ] PDF and EPUB keep `inline`; the model types go `attachment` with the sandboxing policy above. Refused: `text/html`, `image/svg+xml`, `text/javascript`, `application/javascript`, `application/xhtml+xml`, `text/plain`, `image/png`, `application/json` as a file.
-- [ ] End to end on the real server: publish the GLB through the bin, `GET api/memory/library/original.model?id&revision` → the bytes and headers; a wrong revision → 400; POSTs still refused when not JSON (415) or cross-site (403).
-- [ ] Commit `Server: plugins may answer with model files (attachment, nosniff, sandboxed)`.
+- [x] PDF and EPUB keep `inline`; the model types go `attachment` with the sandboxing policy above. Refused: `text/html`, `image/svg+xml`, `text/javascript`, `application/javascript`, `application/xhtml+xml`, `text/plain`, `image/png`, `application/json` as a file.
+- [x] End to end on the real server: publish the GLB through the bin, `GET api/memory/library/original.model?id&revision` → the bytes and headers; a wrong revision → 400; POSTs still refused when not JSON (415) or cross-site (403).
+- [x] Commit `Server: plugins may answer with model files (attachment, nosniff, sandboxed)`.
 
 ### Task 5: Fixtures
 
 **Files:** Create `tests/fixtures/models/make_models.py` and its outputs: `cube.glb` (a textured cube and a textured quad, two materials, two PNG textures, one animation), `cube-obj.zip` (`cube/cube.obj`, `cube/cube.mtl`, `cube/brick.png`), `cube.stl` (binary), `cube.fbx` (ASCII FBX 7.4), `expected.json` (the counts each must show). Deterministic, standard library only, a few KB each.
 
-- [ ] Commit `Tests: generated model fixtures`.
+- [x] Commit `Tests: generated model fixtures`.
 
 ### Task 6: The previewer page
 
 **Files:** Create `plugins/memory/reader/model.html`, `model.js`, `model.css`. Modify `plugins/memory/page.js`, `plugins/memory/page.css`.
 
-- [ ] URL `plugins/memory/reader/model.html?id=<64 hex>&revision=<64 hex>&format=<fmt>[&title=…][&eink=1]`; with no id it shows only what this device keeps.
-- [ ] Load: Cache Storage first (`mnemosyne-models-v1`, checked against the revision's sha256 when the server answers), else download with a progress bar and "Downloading 3.1 of 12.0 MB"; over 40 MB refused before reading the body; a ZIP read with fflate's `unzipSync` behind a filter that refuses unsafe names and more than 160 MB declared; the loader by the main file's suffix, through a `LoadingManager` whose URL modifier maps references to blob URLs of members and refuses everything else.
-- [ ] View: `WebGLRenderer` (low power, pixel ratio ≤ 2), fit to the model on open, OrbitControls without damping, render on demand (a change, a key, a texture) and never while hidden; e-ink renders once at the end of a drag on white; reduced motion has nothing that moves on its own.
-- [ ] Keyboard: the canvas is focusable (visible ring), arrows rotate 15°, Shift + arrows pan, + / − zoom, Home resets; a visible hint says so. Buttons: **Reset view**, **Show wireframe** / **Hide wireframe**, **Use plain light** / **Use studio light**, **Keep on this device** / **Remove from this device**, **Download the model file**, **Back to library**.
-- [ ] Counts: triangles, vertices, meshes, materials, textures, bones, animations, file size (and unpacked size for a ZIP), computed from the parsed scene, so they show without WebGL.
-- [ ] Textures: each with its name, size and the materials using it; **Swap with** (another texture of this model, or an image file on this device) and **Swap texture**; **Put back**. In memory only; nothing is sent.
-- [ ] Kept on this device: a list with title, size, date, **Open** and **Remove**, the total, and plain sentences when the browser cannot keep models (no Cache Storage), refuses, or is full (`QuotaExceededError`, or the estimate says it will not fit).
-- [ ] WebGL missing or lost: one sentence; counts still shown.
-- [ ] `dispose()` on **Back to library** and `pagehide`: geometries, materials, textures, swapped images, controls, renderer, the context, blob URLs.
-- [ ] Library page: **Preview model** and **Download the model file** in a model's source details (never "Open original PDF" for a non-PDF), kind filter **3D models**, "3D model" in labels and the bin's suggestions, a line "Models kept on this device" when there are any.
-- [ ] Commit `Mnemosyne: the model previewer`.
+- [x] URL `plugins/memory/reader/model.html?id=<64 hex>&revision=<64 hex>&format=<fmt>[&title=…][&eink=1]`; with no id it shows only what this device keeps.
+- [x] Load: Cache Storage first (`mnemosyne-models-v1`, checked against the revision's sha256 when the server answers), else download with a progress bar and "Downloading 3.1 of 12.0 MB"; over 40 MB refused before reading the body; a ZIP read with fflate's `unzipSync` behind a filter that refuses unsafe names and more than 160 MB declared; the loader by the main file's suffix, through a `LoadingManager` whose URL modifier maps references to blob URLs of members and refuses everything else.
+- [x] View: `WebGLRenderer` (low power, pixel ratio ≤ 2), fit to the model on open, OrbitControls without damping, render on demand (a change, a key, a texture) and never while hidden; e-ink renders once at the end of a drag on white; reduced motion has nothing that moves on its own.
+- [x] Keyboard: the canvas is focusable (visible ring), arrows rotate 15°, Shift + arrows pan, + / − zoom, Home resets; a visible hint says so. Buttons: **Reset view**, **Show wireframe** / **Hide wireframe**, **Use plain light** / **Use studio light**, **Keep on this device** / **Remove from this device**, **Download the model file**, **Back to library**.
+- [x] Counts: triangles, vertices, meshes, materials, textures, bones, animations, file size (and unpacked size for a ZIP), computed from the parsed scene, so they show without WebGL.
+- [x] Textures: each with its name, size and the materials using it; **Swap with** (another texture of this model, or an image file on this device) and **Swap texture**; **Put back**. In memory only; nothing is sent.
+- [x] Kept on this device: a list with title, size, date, **Open** and **Remove**, the total, and plain sentences when the browser cannot keep models (no Cache Storage), refuses, or is full (`QuotaExceededError`, or the estimate says it will not fit).
+- [x] WebGL missing or lost: one sentence; counts still shown.
+- [x] `dispose()` on **Back to library** and `pagehide`: geometries, materials, textures, swapped images, controls, renderer, the context, blob URLs.
+- [x] Library page: **Preview model** and **Download the model file** in a model's source details (never "Open original PDF" for a non-PDF), kind filter **3D models**, "3D model" in labels and the bin's suggestions, a line "Models kept on this device" when there are any.
+- [x] Commit `Mnemosyne: the model previewer`.
 
 ### Task 7: The browser check
 
 **Files:** Create `tests/library-models.test.js`.
 
-- [ ] The whole path on the real server: the CLI drops the four fixtures and proposes them; the page approves, reviews and holds to publish; Browse shelves with 3D models; **Preview model** opens the previewer; counts equal `expected.json` for all four formats; keyboard and mouse move the camera; Reset view and Home put it back; wireframe and light; a texture swapped with the other texture and with a local file changes the pixels and **Put back** restores them, with no request sent; Keep on this device, reopened with the network refused for the file, then Remove; storage full said plainly; a refused reference never requested; a 41 MB answer and a ZIP declaring 1 GB refused; WebGL missing → sentence and counts; reduced motion; e-ink renders only at the end of a drag; hidden tab draws nothing; dispose frees the GPU; 1440 px and 375 px, 44 px targets, no sideways scroll, no page errors. If the browser has no WebGL even with `--enable-unsafe-swiftshader`, the test says so and runs every check that does not need pixels.
-- [ ] Commit `Tests: the model previewer in a browser`.
+- [x] The whole path on the real server: the CLI drops the four fixtures and proposes them; the page approves, reviews and holds to publish; Browse shelves with 3D models; **Preview model** opens the previewer; counts equal `expected.json` for all four formats; keyboard and mouse move the camera; Reset view and Home put it back; wireframe and light; a texture swapped with the other texture and with a local file changes the pixels and **Put back** restores them, with no request sent; Keep on this device, reopened with the network refused for the file, then Remove; storage full said plainly; a refused reference never requested; a 41 MB answer and a ZIP declaring 1 GB refused; WebGL missing → sentence and counts; reduced motion; e-ink renders only at the end of a drag; hidden tab draws nothing; dispose frees the GPU; 1440 px and 375 px, 44 px targets, no sideways scroll, no page errors. If the browser has no WebGL even with `--enable-unsafe-swiftshader`, the test says so and runs every check that does not need pixels.
+- [x] Commit `Tests: the model previewer in a browser`.
 
 ### Task 8: Docs and release
 
-- [ ] `docs/mnemosyne-models.md` (for the owner and sorters: formats, ZIPs, limits, what the previewer does, keeping on a device, safety, code and licences); short sections in `docs/mnemosyne-bin.md` and `docs/mnemosyne-library.md`; VERSION 4.74.0; CHANGELOG; Memory plugin 1.6.0.
+- [x] `docs/mnemosyne-models.md` (for the owner and sorters: formats, ZIPs, limits, what the previewer does, keeping on a device, safety, code and licences); short sections in `docs/mnemosyne-bin.md` and `docs/mnemosyne-library.md`; VERSION 4.74.0; CHANGELOG; Memory plugin 1.6.0.
 - [ ] `bash scripts/check-private.sh`; the full `tests/run.sh` on spare ports.
 
 ---
