@@ -27,6 +27,12 @@ JSON_PARTS = 500000          # objects and arrays a glTF's description may hold 
 JSON_VALUES = 2000000        # and its values, counted by their commas
 LISTED = 100
 MTL_FILES = 16
+# Bytes a review reads for names (review: a 160 KB ZIP of 160 MB of empty lines, scanned whole three times, held the lock
+# 23 s): the start of an OBJ, of all its MTL files together, of a text FBX, and the largest glTF description looked into
+OBJ_SCAN = 4 * 1024 * 1024
+MTL_SCAN = 1024 * 1024
+FBX_SCAN = 64 * 1024 * 1024
+GLTF_JSON = 64 * 1024 * 1024
 DATA_TYPES = ('', 'application/octet-stream', 'application/gltf-buffer', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp')
 # glTF extensions three.js opens only with decoders this previewer does not vendor (an owner decision, the plan's open questions)
 UNSUPPORTED = {'KHR_draco_mesh_compression': 'Draco-compressed meshes', 'EXT_meshopt_compression': 'meshopt-compressed meshes',
@@ -216,6 +222,8 @@ def _names(info, key, values):
 
 # --- Each format ----------------------------------------------------------------------------------------------------
 def _gltf_doc(raw):
+    # a ZIP may hold 160 MB; decoded with one 4-byte character it is 640 MB before parsing (review): the bin's file limit
+    if len(raw) > GLTF_JSON: raise ValueError('This glTF\'s description is too large to look into: it is more than 64 MB.')
     # counted before json.loads builds them all: braces and brackets in strings count too, which only errs on the safe side
     if raw.count(b'{') + raw.count(b'[') > JSON_PARTS or raw.count(b',') > JSON_VALUES:
         raise ValueError('This glTF\'s description is too large to look into: it holds more than 500,000 parts.')
@@ -248,15 +256,16 @@ def _look_gltf(info, doc, has_bin, base, members):
     _names(info, 'meshes', [m.get('name') for m in _list(doc, 'meshes')])
     _names(info, 'materials', [m.get('name') for m in _list(doc, 'materials')])
     images = _list(doc, 'images')
-    _names(info, 'textures', (i.get('name') or (posixpath.basename(unquote(i['uri']).replace('\\', '/'))
-                                                if isinstance(i.get('uri'), str) and not i['uri'][:5].lower() == 'data:' else '') for i in images))
+    _names(info, 'textures', (i.get('name') or (posixpath.basename(unquote(i['uri']).replace('\\', '/'))     # length first (review: 52M '%41')
+                                                if isinstance(i.get('uri'), str) and len(i['uri']) <= NAME_MAX and i['uri'][:5].lower() != 'data:' else '')
+                              for i in images))
     _names(info, 'animations', [a.get('name') for a in _list(doc, 'animations')])
     buffers = _list(doc, 'buffers')
     _refs(info, (b.get('uri') for n, b in enumerate(buffers) if 'uri' in b or not (n == 0 and has_bin)), base, members, fatal=True)
     _refs(info, (i['uri'] for i in images if 'uri' in i), base, members)
     required = doc.get('extensionsRequired') if isinstance(doc.get('extensionsRequired'), list) else []
     for ext in required:
-        if ext in UNSUPPORTED and UNSUPPORTED[ext] not in info['unsupported']: info['unsupported'].append(UNSUPPORTED[ext])
+        if isinstance(ext, str) and ext in UNSUPPORTED and UNSUPPORTED[ext] not in info['unsupported']: info['unsupported'].append(UNSUPPORTED[ext])
 
 
 # The lines an OBJ or MTL is read for, found by the regular expression engine rather than a Python loop over every line;
@@ -268,8 +277,9 @@ OBJ_LIBS = re.compile(rb'^[ \t]*mtllib ([^\r\n]{0,4096})', re.M)
 MTL_LINES = re.compile(rb'^[ \t]*(newmtl|' + '|'.join(MTL_MAPS).encode() + rb') ([^\r\n]{0,4096})', re.M | re.I)
 
 
-def _matches(pattern, raw):
-    return itertools.islice(pattern.finditer(raw[3:] if raw.startswith(BOM) else raw), HITS)
+def _matches(pattern, raw, limit):
+    start = 3 if raw.startswith(BOM) else 0                  # a slice, not finditer's pos: ^ matches only at a slice's start
+    return itertools.islice(pattern.finditer(raw[start:start + limit]), HITS)
 
 
 def _text(b):
@@ -295,15 +305,15 @@ def mtl_map(value):
 
 def _look_obj(info, raw, base, members, read):
     libs = {}                                                   # in order, each once (a name repeated is read once)
-    for m in _matches(OBJ_NAMES, raw):
+    for m in _matches(OBJ_NAMES, raw, OBJ_SCAN):
         if len(info['names']['meshes']) >= NAMES and len(info['names']['materials']) >= NAMES: break
         _names(info, 'materials' if m.group(1) == b'usemtl' else 'meshes', [_text(m.group(2))])
-    for m in _matches(OBJ_LIBS, raw):
+    for m in _matches(OBJ_LIBS, raw, OBJ_SCAN):
         for lib in _mtllibs(_text(m.group(1)), base, members):
             libs.setdefault(lib)
             if len(libs) >= ITEMS: break
         if len(libs) >= ITEMS: break
-    read_mtl, read_targets = 0, set()
+    read_mtl, read_targets, budget = 0, set(), MTL_SCAN
     for lib in itertools.islice(libs, ITEMS):
         kind, shown, target = _classify(lib, base, members)
         if kind == 'found' and target in read_targets: continue      # a.mtl, ./a.mtl, %61.mtl: one file, read once (review)
@@ -311,10 +321,11 @@ def _look_obj(info, raw, base, members, read):
         if kind in ('missing', 'refused'):
             _listed(info[kind], shown)
             continue
-        if kind != 'found' or read_mtl >= MTL_FILES: continue
+        if kind != 'found' or read_mtl >= MTL_FILES or budget <= 0: continue
         read_mtl += 1
-        mtl_base = posixpath.dirname(target)
-        for m in _matches(MTL_LINES, read(target)):
+        mtl_base, mtl = posixpath.dirname(target), read(target, budget)      # the model itself is never read again as one
+        budget -= len(mtl)
+        for m in _matches(MTL_LINES, mtl, len(mtl)):
             key, value = m.group(1).decode('ascii').lower(), _text(m.group(2))
             if key == 'newmtl': _names(info, 'materials', [value])
             elif value:
@@ -362,14 +373,16 @@ def _look_fbx(info, raw):
         _names(info, 'textures', _fbx_binary_names(raw, b'Texture'))
         _names(info, 'animations', _fbx_binary_names(raw, b'AnimStack'))
     else:
-        text = raw.decode('utf-8', errors='replace')
-        m = re.search(r'FBXVersion:\s*(\d+)', text)
+        # searched as bytes, never decoded whole (review: one 4-byte character made 155 MB an 835 MB string)
+        end = min(len(raw), FBX_SCAN)
+        m = re.compile(rb'FBXVersion:[ \t\r\n]{0,64}(\d{1,9})').search(raw, 0, end)
         version = int(m.group(1)) if m else 0
-        if 'Objects:' not in text: raise ValueError(UNREADABLE.format('FBX'))
-        _names(info, 'meshes', (m.group(1) for m in re.finditer(r'Model:\s*-?\d+,\s*"Model::([^"\r\n]{1,200})",\s*"Mesh"', text)))
-        _names(info, 'materials', (m.group(1) for m in re.finditer(r'Material:\s*-?\d+,\s*"Material::([^"\r\n]{0,200})"', text)))
-        _names(info, 'textures', (m.group(1) for m in re.finditer(r'Texture:\s*-?\d+,\s*"Texture::([^"\r\n]{0,200})"', text)))
-        _names(info, 'animations', (m.group(1) for m in re.finditer(r'AnimationStack:\s*-?\d+,\s*"AnimStack::([^"\r\n]{0,200})"', text)))
+        if raw.find(b'Objects:', 0, end) < 0: raise ValueError(UNREADABLE.format('FBX'))
+        def found(pattern): return (_text(m.group(1)) for m in re.compile(pattern).finditer(raw, 0, end))
+        _names(info, 'meshes', found(rb'Model:\s*-?\d+,\s*"Model::([^"\r\n]{1,200})",\s*"Mesh"'))
+        _names(info, 'materials', found(rb'Material:\s*-?\d+,\s*"Material::([^"\r\n]{0,200})"'))
+        _names(info, 'textures', found(rb'Texture:\s*-?\d+,\s*"Texture::([^"\r\n]{0,200})"'))
+        _names(info, 'animations', found(rb'AnimationStack:\s*-?\d+,\s*"AnimStack::([^"\r\n]{0,200})"'))
     info['version'] = str(version)
     if version < 7000: info['unsupported'].append(f'FBX version {version} (only FBX 7.0, from 2011, and newer open here)')
 
@@ -381,7 +394,7 @@ def _look(info, fmt, raw, base='', members=frozenset(), read=None):
         _look_gltf(info, _gltf_doc(raw), False, base, members)
     elif fmt == 'obj':
         if not _sniff('obj', raw[:HEAD]): raise ValueError(UNREADABLE.format('OBJ'))
-        _look_obj(info, raw, base, members, read or (lambda name: b''))
+        _look_obj(info, raw, base, members, read or (lambda name, limit: b''))
     elif fmt == 'stl': _look_stl(info, raw)
     elif fmt == 'fbx':
         if not _sniff('fbx', raw[:HEAD]): raise ValueError(UNREADABLE.format('FBX'))
@@ -435,8 +448,10 @@ def _inspect_zip(path):
             inner = Path(main).suffix.lower()[1:]
             info = _blank('zip', Path(path).stat().st_size)
             info.update(inner=inner, main=_clean(main, 300), files=len(members), unpacked=read)
-            _look(info, inner, z.read(members[main]), posixpath.dirname(main), frozenset(members),
-                  lambda name: z.read(members[name]) if name in members else b'')
+            def start(name, limit):            # the start of one other member (each was read whole and checked above)
+                if name not in members or name == main: return b''
+                with z.open(members[name]) as f: return f.read(limit)
+            _look(info, inner, z.read(members[main]), posixpath.dirname(main), frozenset(members), start)
             return info
         except (zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, struct.error): raise ValueError(BROKEN_ZIP)
 

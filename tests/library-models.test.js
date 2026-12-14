@@ -384,6 +384,27 @@ run(async browser => {
     const lined = await ready(q), t3 = Date.now() - t2, notes = await q.locator('#note-list').innerText().catch(() => '');
     check(lined !== 'refused' && t3 < 4000 && /, and \d+ more\./.test(notes) === false && notes.split(', ').length <= 101,
       `an OBJ with one mtllib line of 2 million names opens in ${t3} ms and lists at most 100 (${notes.length} characters of notes)`);
+    // review (4.74.0): each of these is refused quickly, and a binary FBX whose arrays are compressed, as every exporter
+    // writes them, opens (the check read raw DEFLATE, so every such file was refused as damaged)
+    const {fbx, triangle} = require('./fbx-binary');
+    const serve = async (format, body) => {
+      await q.unroute(/original\.model/); await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body}));
+      const t = Date.now();
+      await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format}));
+      return {got: await ready(q), t: Date.now() - t, said: await q.locator('#say').textContent()};
+    };
+    let r = await serve('fbx', triangle());
+    const tri3 = await state(q);
+    check(r.got !== 'refused' && tri3.counts?.triangles === 1, `a binary FBX with compressed arrays opens (${r.got}, ${JSON.stringify(tri3.counts)}): ${r.said}`);
+    const tiny = Array.from({length: 30000}, () => ['i', [0], true]);
+    r = await serve('fbx', fbx([['Objects', [], [['Geometry', tiny, []]]]]));
+    check(r.got === 'refused' && /more than 25,000 packed parts/.test(r.said) && r.t < 4000, `an FBX of 30,000 tiny compressed arrays is refused in ${r.t} ms: ${r.said}`);
+    const counted = n => JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+      meshes: [{primitives: [{attributes: {POSITION: 0}}]}], accessors: [{componentType: 5126, count: n, type: 'VEC3'}]});
+    r = await serve('gltf', counted(5e8));
+    check(r.got === 'refused' && /more than 160 MB of geometry/.test(r.said) && r.t < 4000, `a glTF accessor of 500 million empty vertices is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('zip', zipOf([{name: 'm.obj', data: Buffer.concat([Buffer.from('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'), Buffer.alloc(100 * MB, 10)]), deflate: true}]));
+    check(r.got === 'refused' && /too large for the previewer once unpacked/.test(r.said) && r.t < 4000, `a ZIP of an OBJ of 100 million empty lines is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }

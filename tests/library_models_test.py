@@ -354,7 +354,7 @@ class BoundedWorkTest(ModelCase):
         reads = []
         p = self.write(zip_of({'m/box.obj': raw, 'm/a.mtl': b'newmtl Wood\nmap_Kd wood.png\n', 'm/wood.png': b'png'}), 'box.zip')
         real = models._look_obj
-        def spy(info, raw, base, members, read): return real(info, raw, base, members, lambda n: reads.append(n) or read(n))
+        def spy(info, raw, base, members, read): return real(info, raw, base, members, lambda n, limit: reads.append(n) or read(n, limit))
         t = time.monotonic()
         with mock.patch.object(models, '_look_obj', spy): info = models.inspect(p, 'zip')
         self.assertLess(time.monotonic() - t, 3.0)
@@ -375,7 +375,7 @@ class BoundedWorkTest(ModelCase):
         obj = b'mtllib a.mtl\nmtllib ./a.mtl\nmtllib .//a.mtl\nmtllib %61.mtl\no Box\nusemtl Wood\n'
         p = self.write(zip_of({'m/box.obj': obj, 'm/a.mtl': b'newmtl Wood\n'}), 'box.zip')
         reads, real = [], models._look_obj
-        def spy(info, raw, base, members, read): return real(info, raw, base, members, lambda n: reads.append(n) or read(n))
+        def spy(info, raw, base, members, read): return real(info, raw, base, members, lambda n, limit: reads.append(n) or read(n, limit))
         with mock.patch.object(models, '_look_obj', spy): models.inspect(p, 'zip')
         self.assertEqual(reads, ['m/a.mtl'])
 
@@ -394,6 +394,49 @@ class BoundedWorkTest(ModelCase):
         self.assertEqual(len(info['names']['meshes'][0]), 100); self.assertTrue(info['names']['meshes'][0].endswith('…'))
         data = 'data:application/octet-stream;base64,' + 'A' * (30 * 1024 * 1024)
         self.timed(gltf(buffers=[dict(byteLength=4, uri=data)]), 'embedded.gltf')
+
+    def peak(self, data, name):
+        """(seconds, peak MB, the result or the refusal) of one inspect in a fresh process: memory is the cost these
+        files were made to raise, and it only shows in a process of its own."""
+        p = self.write(data, name)
+        code = ('import importlib.util, json, resource, sys, time\n'
+                'spec = importlib.util.spec_from_file_location("models", sys.argv[1]); m = importlib.util.module_from_spec(spec)\n'
+                'spec.loader.exec_module(m); t = time.monotonic()\n'
+                'try: out = m.inspect(sys.argv[2], sys.argv[3])\n'
+                'except ValueError as e: out = str(e)\n'
+                'print(json.dumps([time.monotonic() - t, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, out]))')
+        import subprocess
+        r = subprocess.run([sys.executable, '-I', '-c', code, str(R / 'plugins/memory/models.py'), str(p), Path(name).suffix[1:]],
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_an_obj_is_read_for_names_only_from_its_start(self):
+        # review (4.74.0): 160 KB of ZIP, an OBJ of empty lines that names itself as its MTL, held the lock 23 s
+        lines = b'\n' * (70 * 1024 * 1024)
+        self.timed(zip_of({'m.obj': b'mtllib m.obj\no Box\n' + lines}), 'self.zip')
+        info = self.timed(zip_of({'m.obj': b'mtllib a.mtl\no Box\n' + lines, 'a.mtl': b'newmtl Red\n' + lines}), 'mtl.zip')
+        self.assertEqual(info['names']['meshes'], ['Box']); self.assertEqual(info['names']['materials'], ['Red'])
+
+    def test_a_gltf_texture_name_is_never_unquoted_whole(self):
+        # review (4.74.0): 52 million '%41' in one image uri took 15 s and 3.9 GB
+        took, mb, info = self.peak(gltf(images=[dict(uri='%41' * (10 * 1024 * 1024))]), 'quoted.gltf')
+        self.assertLess(mb, 300, f'{mb:.0f} MB'); self.assertLess(took, 2.0)
+        self.assertEqual(len(info['refused']), 1)
+
+    def test_a_large_gltf_description_is_refused_and_a_text_fbx_is_never_decoded_whole(self):
+        # review (4.74.0): one 4-byte character makes Python store a decoded file at 4 bytes a character
+        big = b'{"asset":{"version":"2.0"},"meshes":[{"name":"\xf0\x9f\x98\x80' + b'a' * (65 * 1024 * 1024) + b'"}]}'
+        took, mb, out = self.peak(zip_of({'m.gltf': big}), 'big.zip')
+        self.assertIn('more than 64 MB', out); self.assertLess(mb, 450, f'{mb:.0f} MB')
+        fbx = b'; FBX 7.4.0 project file\nFBXVersion: 7400\nObjects:  {\n\tModel: 1, "Model::Box\xf0\x9f\x98\x80", "Mesh" {\n'
+        took, mb, info = self.peak(zip_of({'m.fbx': fbx + b'\x80' * (100 * 1024 * 1024)}), 'fbx.zip')
+        self.assertEqual(info['names']['meshes'], ['Box\U0001f600']); self.assertEqual(info['version'], '7400')
+        self.assertLess(mb, 450, f'{mb:.0f} MB')
+
+    def test_required_extensions_that_are_not_names_are_ignored(self):
+        info = self.inspect(gltf(extensionsRequired=[{}, ['x'], 'KHR_draco_mesh_compression']), 'ext.gltf')
+        self.assertEqual(info['unsupported'], ['Draco-compressed meshes'])
 
     def test_a_gltf_with_very_many_images_is_read_in_bounded_time(self):
         doc = gltf(buffers=[dict(byteLength=4, uri='data:application/octet-stream;base64,AAAAAA==')],

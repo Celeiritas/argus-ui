@@ -6,7 +6,7 @@
 // Without an id it lists the models this device keeps.
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
-import { Inflate, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
+import { Inflate, Unzlib, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
@@ -219,8 +219,19 @@ function cleanGltf(doc, notes) {
     if (img && typeof img === 'object' && 'mimeType' in img && !IMAGE_TYPES.includes(img.mimeType)) img.mimeType = 'application/octet-stream';
   }
   for (const ext of Array.isArray(doc.extensionsRequired) ? doc.extensionsRequired : []) if (UNSUPPORTED[ext]) notes.add(UNSUPPORTED[ext]);
+  // GLTFLoader makes an accessor with no data an array of zeros of its stated count: 268 bytes asked for 500 million
+  // vertices and held the page 12 s (review, 4.74.0). What every accessor would make is counted first, sparse ones too.
+  let total = 0;
+  for (const a of Array.isArray(doc.accessors) ? doc.accessors : []) {
+    if (!a || typeof a !== 'object') continue;
+    const item = (GLTF_ITEMS[a.type] || 16) * (GLTF_BYTES[a.componentType] || 4), sparse = a.sparse && typeof a.sparse === 'object' ? a.sparse : {};
+    total += atLeast0(a.count) * item + atLeast0(sparse.count) * (item + 4);
+    if (total > MAX_UNPACKED) throw new Refusal('This model describes more than 160 MB of geometry, too much for the previewer. Download the model file to open it in a 3D program.');
+  }
   return doc;
 }
+const GLTF_ITEMS = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16}, GLTF_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4};
+const atLeast0 = n => Number.isFinite(n) && n > 0 ? n : 0;
 // The glTF the loader parses: its images' declared types limited to pictures (a blob it makes is never HTML or script)
 function gltfInput(data, inner, notes) {
   const json = bytes => { try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^﻿/, '')); } catch (_) { throw new Refusal(SAY.broken); } };
@@ -237,6 +248,16 @@ function gltfInput(data, inner, notes) {
   out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + padded); out.set(rest, 20 + padded);
   return out.buffer;
 }
+// OBJLoader and FBXLoader split a text file into lines: 160 MB of empty lines crashed the tab (review, 4.74.0). A text
+// model is held to what a file of its own may be, and to a number of lines no honest file of that size has.
+const MAX_LINES = 4000000;
+function plainText(bytes, what) {
+  let lines = 0;
+  for (let p = bytes.indexOf(10); p >= 0 && lines <= MAX_LINES; p = bytes.indexOf(10, p + 1)) lines++;
+  if (bytes.byteLength > MAX_FILE || lines > MAX_LINES)
+    throw new Refusal(`This ${what} is too large for the previewer once unpacked (more than 40 MB or 4 million lines). Download the model file to open it in a 3D program.`);
+  return text(bytes);
+}
 const own = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 const text = bytes => new TextDecoder().decode(bytes);
 
@@ -252,10 +273,12 @@ function mtllibs(rest, dir, files) {
 // FBXLoader unpacks a binary FBX's compressed arrays with no limit (unzlibSync). Each is checked first, as a ZIP member
 // is: it must unpack to exactly its stated length, and all of them to at most 160 MB (review, 4.74.0: a 1 MB file that
 // unpacked to 1 GB held the page 7 s)
-const FBX_ITEM = {f: 4, i: 4, d: 8, l: 8, b: 1}, FBX_PLAIN = {Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8};
+// The arrays are zlib streams, as FBXLoader's unzlibSync reads them. Each check costs a 32 KB window, so their number
+// is capped too (review, 4.74.0: 1.4 million tiny ones in 40 MB ran for minutes).
+const FBX_ITEM = {f: 4, i: 4, d: 8, l: 8, b: 1, c: 1}, FBX_PLAIN = {Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8}, FBX_PACKED = 25000;
 function inflatesTo(src, size) {
   let got = 0, over = false;
-  const inflate = new Inflate(chunk => { got += chunk.length; if (got > size) over = true; });
+  const inflate = new Unzlib(chunk => { got += chunk.length; if (got > size) over = true; });
   try {
     for (let p = 0; p < src.length && !over; p += INFLATE_STEP) inflate.push(src.subarray(p, Math.min(src.length, p + INFLATE_STEP)), p + INFLATE_STEP >= src.length);
   } catch (_) { return false; }
@@ -266,7 +289,7 @@ function fbxArrays(d) {
   const v = new DataView(d.buffer, d.byteOffset, d.byteLength), wide = v.getUint32(23, true) >= 7500, head = wide ? 25 : 13;
   const num = o => wide ? Number(v.getBigUint64(o, true)) : v.getUint32(o, true);
   const broken = () => new Refusal(SAY.broken);
-  let total = 0, nodes = 0;
+  let total = 0, nodes = 0, packed = 0;
   const walk = (p, end, depth) => {
     if (depth > 64) throw broken();
     while (p + head <= end) {
@@ -281,11 +304,12 @@ function fbxArrays(d) {
         else if (t === 'S' || t === 'R') { if (q + 4 > close) throw broken(); q += 4 + v.getUint32(q, true); }
         else if (FBX_ITEM[t]) {
           if (q + 12 > close) throw broken();
-          const n = v.getUint32(q, true), packed = v.getUint32(q + 4, true) === 1, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
+          const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) === 1, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
           q += 12;
           if (q + len > close) throw broken();
-          if (packed) {
+          if (zipped) {
             total += want;
+            if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
             if (total > MAX_UNPACKED) throw new Refusal('This FBX would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
             if (!inflatesTo(d.subarray(q, q + len), want)) throw new Refusal('Part of this FBX unpacks to more than it says, or is damaged: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.', 'back');
           }
@@ -322,23 +346,22 @@ async function parse(bytes, fmt) {
   } else if (inner === 'fbx') {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
+    if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') plainText(data, 'FBX');
     fbxArrays(data);
     root = new FBXLoader(manager).parse(own(data), pathFor(ctx, dir)); animations = root.animations || [];
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
       import('./vendor/three/examples/jsm/loaders/MTLLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
-    const source = text(data), creators = [];
+    const source = plainText(data, 'OBJ'), creators = [];
     let named = 0;
-    for (const line of source.split(/\r?\n/)) {
+    for (const m of source.matchAll(/^[ \t]*mtllib[ \t]([^\r\n]*)/gm)) {             // never the whole file split into lines
       if (named >= LIBS) break;
-      const l = line.trim();
-      if (!l.startsWith('mtllib ')) continue;
-      for (const lib of mtllibs(l.slice(7), dir, files)) {
+      for (const lib of mtllibs(m[1], dir, files)) {
         if (++named > LIBS) break;
         const r = classify(lib, dir, files);
         if (r.kind !== 'found') { if (r.kind !== 'data') ctx[r.kind].add(r.shown); continue; }
-        const c = new MTLLoader(manager).parse(text(files.get(r.name)), pathFor(ctx, dirOf(r.name)));
+        const c = new MTLLoader(manager).parse(plainText(files.get(r.name), 'material file'), pathFor(ctx, dirOf(r.name)));
         c.preload(); creators.push(c);
       }
     }
