@@ -548,6 +548,34 @@ run(async browser => {
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
     const five = await state(q);
     check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);
+    // 4.74.2: an FBX is read first in a worker that is stopped after 6 s on this device (FBXLoader's own cost paths:
+    // skin clusters, skeleton binding, animation curves), and a model of more than 20,000 draws (material groups) is refused
+    const {skinned, striped} = require('./fbx-binary');
+    await q.addInitScript(() => { let last = performance.now(); window.longestPause = 0;          // the page's longest pause while it waits
+      setInterval(() => { const now = performance.now(); window.longestPause = Math.max(window.longestPause, now - last); last = now; }, 20); });
+    r = await serve('fbx', skinned(50000, 50000));
+    check(r.got === 'refused' && /takes too long to read \(more than 6 seconds on this device\)/.test(r.said) && r.t < 12000,
+      `an FBX whose skin FBXLoader takes about 20 s to bind is stopped and refused in ${r.t} ms: ${r.said}`);
+    const pause = await q.evaluate(() => window.longestPause);
+    check(pause < 1000, `and the page itself never paused for 1 s while the worker read it (longest ${Math.round(pause)} ms)`);
+    check(await q.locator('#say').isVisible() && await q.locator('#say a[download]').count() === 1, 'the refusal is said on the page, with the download link');
+    r = await serve('fbx', skinned(1, 10));
+    const skin = await state(q);
+    check(r.got !== 'refused' && skin.counts?.triangles === 1 && skin.counts?.bones === 1, `a small skinned FBX opens with its bone (${r.got}, ${JSON.stringify(skin.counts)}): ${r.said}`);
+    {
+      const z = await page(b, 1440, 900);
+      await z.addInitScript(() => { delete window.Worker; });
+      await z.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: skinned(1, 10)}));
+      await z.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'fbx'}));
+      const got = await ready(z), noWorker = await state(z);
+      check(got !== 'refused' && noWorker.counts?.triangles === 1, `a browser without workers still opens an FBX, read as before (${got}, ${JSON.stringify(noWorker.counts)})`);
+      await z.close();
+    }
+    r = await serve('fbx', striped(20001));
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 6000, `an FBX of 20,001 material groups is refused in ${r.t} ms (a million took 0.9 s a frame): ${r.said}`);
+    r = await serve('fbx', striped(1000));
+    const stripes = await state(q);
+    check(r.got !== 'refused' && stripes.counts?.triangles === 1000 && stripes.counts?.materials === 2, `an FBX of 1,000 material groups opens (${r.got}, ${JSON.stringify(stripes.counts)}): ${r.said}`);
     r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
     const line = await state(q);
     check(r.got !== 'refused' && line.counts?.triangles === 1, `an ASCII STL written on one line opens (${JSON.stringify(line.counts)})`);
@@ -555,6 +583,14 @@ run(async browser => {
       r = await serve('stl', start + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
       const one = await state(q);
       check(r.got !== 'refused' && one.counts?.triangles === 1, `an ASCII STL starting ${JSON.stringify(start.trim())} opens (${JSON.stringify(one.counts)})`);
+    }
+    // 4.74.2: the previewer takes the same spaces as the server (models.py _sniff), no more: a vertical tab passes; a
+    // no-break space, a second byte order mark or a NUL in the first 4096 bytes is not ASCII, and not an exact binary STL
+    r = await serve('stl', '\vsolid Tabbed\n' + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
+    check(r.got !== 'refused', `an ASCII STL after a vertical tab opens, as the server takes it (${r.got}): ${r.said}`);
+    for (const start of ['\u00a0solid Spaced\n', '\ufeff\ufeffsolid Twice\n', 'solid Nul\0\n']) {
+      r = await serve('stl', start + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
+      check(r.got === 'refused' && /could not be opened/.test(r.said), `an STL starting ${JSON.stringify(start.trim())} is refused, as the server holds it (${r.got}): ${r.said}`);
     }
     const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
     const chunk = (type, data) => { const t = Buffer.from(type), len = Buffer.alloc(4), sum = Buffer.alloc(4);
@@ -571,6 +607,16 @@ run(async browser => {
       {name: 'textures/Base Color.png', data: png}]));
     const labelled = await state(q);
     check(r.got !== 'refused' && labelled.textures.join() === 'Base Color.png', `a glTF texture named by its uri is labelled as the card names it: ${labelled.textures.join(', ')} (${r.said})`);
+    // 4.74.2: only a name taken from the uri is cut to its last part, after unquoting (as the server: models.py); a
+    // name of its own stays whole, "/" and all
+    for (const [image, want] of [[{uri: 'textures%2FBase%20Color.png'}, 'Base Color.png'], [{uri: 'textures\\Base Color.png'}, 'Base Color.png'],
+                                 [{uri: 'textures/Base%20Color.png', name: 'wood/oak.png'}, 'wood/oak.png']]) {
+      const doc = JSON.parse(textured); doc.images = [image];
+      r = await serve('zip', zipOf([{name: 'm.gltf', data: Buffer.from(JSON.stringify(doc))}, {name: 'm.bin', data: Buffer.concat([tri5, Buffer.alloc(64 - tri5.length)])},
+        {name: 'textures/Base Color.png', data: png}]));
+      const got = (await state(q)).textures.join();
+      check(r.got !== 'refused' && got === want, `a glTF texture of ${JSON.stringify(image)} is labelled ${JSON.stringify(want)}: ${JSON.stringify(got)} (${r.said})`);
+    }
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));

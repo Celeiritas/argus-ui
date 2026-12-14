@@ -103,6 +103,10 @@ class SniffTest(ModelCase):
             self.assertEqual(models.sniff('leaf.stl', body[:models.HEAD], self.write(body, 'leaf.stl')), 'stl', start)
             self.assertEqual(self.inspect(body, 'leaf.stl')['names']['meshes'], ['Leaf'], start)
         self.assertIsNone(models.sniff('x.stl', b'xsolid\n' + facet, self.write(b'xsolid\n' + facet, 'x.stl')))
+        # 4.74.2: what the previewer now refuses too (it had taken any Unicode space, as trimStart() does)
+        for start in (b'\xc2\xa0solid Leaf\n', models.BOM * 2 + b'solid Leaf\n', b'solid Leaf\x00\n'):
+            self.assertIsNone(models.sniff('x.stl', start + facet, self.write(start + facet, 'x.stl')), start)
+        self.assertEqual(models.sniff('v.stl', b'\x0bsolid Leaf\n' + facet, self.write(b'\x0bsolid Leaf\n' + facet, 'v.stl')), 'stl')
 
     def test_sniff_believes_the_suffix_only_when_the_bytes_agree(self):
         stl = (FIX / 'cube.stl').read_bytes()

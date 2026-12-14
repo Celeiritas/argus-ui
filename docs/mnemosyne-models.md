@@ -73,7 +73,15 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   triangles, an FBX of more than 20,000 Models or with a NURBS curve of order more than 16 or more than 50,000 curve
   points, an OBJ of more than 20,000 parts (an `o`, `g` or `usemtl` line followed by faces) or 100,000 such lines, a glTF of more than 20,000 nodes or primitives, and MTL files of more than 40 MB or 10,000 materials
   together are refused too. An STL is binary when its size is what its triangle count says, and otherwise ASCII when
-  it starts with "solid" (after a byte order mark and spaces, in any case), on the server and in the previewer alike.
+  it starts with "solid" (after one byte order mark and ASCII spaces only, in any case, with no NUL in its first 4096
+  bytes), on the server and in the previewer alike.
+- An FBX is read twice (4.74.2): first in a worker (`reader/model-worker.js`) by the same checks and loader (its
+  packed arrays are unpacked there to be checked), with no picture loaded, which the page stops once it has taken **6 seconds on this device**; only then by the page, to be drawn.
+  FBXLoader has costs that small crafted files multiply (skin clusters, skeleton binding, animation curves and
+  layers), and a page cannot stop a loader it runs itself, so the page is held at most about as long as the worker
+  took. The worker also counts draws: an FBX of more than 20,000 (a mesh is drawn once for each run of polygons
+  that share a material) is refused. A browser that cannot start a module worker (older than Chrome 80, Firefox 114,
+  Safari 15) checks and reads an FBX on the page, as before. An honest FBX costs about twice its reading time.
 
 ## The previewer
 

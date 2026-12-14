@@ -13,4 +13,4 @@ Copied by `scripts/vendor-foliate.sh` and `scripts/vendor-three.sh` (checksum-pi
 | three.js (mrdoob and contributors), `three/`: `build/three.core.js`, `build/three.module.js` and from `examples/jsm/` OrbitControls, the GLTF, FBX, OBJ, MTL, STL and TGA loaders and the helpers they import (BufferGeometryUtils, SkeletonUtils, NURBSCurve, NURBSUtils). npm `three@0.187.0`, sha256- and sha512-pinned. The one change: each example file's bare `from 'three'` reads `from '../../../build/three.module.js'` (the strict folder policy allows no import map) | r187 (0.187.0) | MIT | `three/LICENSE` |
 | fflate (101arrowz), `three/examples/jsm/libs/fflate.module.js` | 0.8.3, as bundled by three.js | MIT | the file's header |
 
-No GPL or AGPL code. Only the reader's and the previewer's own files (`../index.html`, `../reader.js`, `../reader.css`, `../model.html`, `../model.js`, `../model.css`) are Argus UI code (MIT).
+No GPL or AGPL code. Only the reader's and the previewer's own files (`../index.html`, `../reader.js`, `../reader.css`, `../model.html`, `../model.js`, `../model-fbx.js`, `../model-worker.js`, `../model.css`) are Argus UI code (MIT).
