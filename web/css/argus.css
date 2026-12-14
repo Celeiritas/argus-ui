@@ -91,7 +91,7 @@ button{font:inherit;font-size:var(--fs-sec);font-weight:600;color:var(--snow);ba
 button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible,#main h1:focus-visible,#main h2:focus-visible,#main:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 button[disabled]{opacity:.45;cursor:default}
 /* busy, not disabled: it keeps keyboard focus, and its focus ring stays at full strength (no opacity: round-5 review S5) */
-.knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"]{color:var(--frost);border-style:dashed;cursor:progress}
+.knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"]{color:var(--frost);border-color:var(--frost);border-style:dashed;cursor:progress}
 :where(#main) h3:focus-visible{outline:2px solid var(--powder);outline-offset:2px}   /* a heading focus lands on (landing(), keepFocus); :where() leaves e-ink its own ring */
 /* a redraw that keeps focus on a control must not scroll the page: scroll anchoring moved it 41px a redraw on a phone (round-5 M1) */
 body:not(.side) #main,body.today #main{overflow-anchor:none}

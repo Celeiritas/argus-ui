@@ -99,6 +99,25 @@ run(async b => {
     document.addEventListener('focusin', on); await refresh(); await refresh(); document.removeEventListener('focusin', on);
     return {kept: document.activeElement === a && a.isConnected, moves}; });
   check(same.kept && same.moves.length === 0, `S2: two refreshes with nothing new keep the very same Pause button, no focus moves (${JSON.stringify(same)})`);
+  // round-5 review 2 (MUST): the Devices panel (asking again, its list changed) and "What happened lately" keep themselves
+  // current on the All view; their writes do not make the next refresh draw Watch again
+  const listed = r => r.fulfill({json: {devices: [{name: 'Test laptop', kind: 'laptop', status: 'online'}], checked: new Date().toISOString()}});
+  await p.route('**/api/devices*', listed);
+  const dv = await p.evaluate(async () => { const a = document.activeElement, moves = [], before = $('#devbody').innerHTML; const on = e => moves.push(e.target.tagName);
+    document.addEventListener('focusin', on); await devices.ask(true); const changed = $('#devbody').innerHTML !== before;
+    lately.at = 0; await askLately(); await refresh(); await refresh(); document.removeEventListener('focusin', on);
+    return {changed, kept: document.activeElement === a && a.isConnected, moves}; });
+  await p.unroute('**/api/devices*'); await p.evaluate(() => devices.ask(true));
+  check(dv.changed && dv.kept && dv.moves.length === 0, `All view: the Devices panel changing and "What happened lately" asked again leave the focused Pause as it is (${JSON.stringify(dv)})`);
+  // a focused link in the Devices panel that goes (a list came): the panel's first control (Check again), never the body
+  const help = p.locator('#devbody a[href]');
+  if (await help.count()) {
+    await help.focus(); await p.route('**/api/devices*', listed);
+    await p.evaluate(() => devices.ask(true));
+    const dl = await p.evaluate(() => { const a = document.activeElement; return {cls: a?.className, inDevices: !!a?.closest('#devices'), body: a === document.body}; });
+    check(dl.inDevices && !dl.body, `the Devices panel's help link gone: focus stays in the Devices panel (${JSON.stringify(dl)})`);
+    await p.unroute('**/api/devices*'); await p.evaluate(() => devices.ask(true));
+  } else check(false, 'the Devices panel shows its help link (the fixtures list no devices)');
   const sum = p.locator(`.card[data-job="${pjob}"] summary`);
   await sum.focus(); r = await redraw('refresh'); f = await focus(p);
   check(r.gone && f.tag === 'SUMMARY' && f.job === pjob, `"Show log" keeps focus (${JSON.stringify(f)})`);
@@ -131,6 +150,17 @@ run(async b => {
   const out = p.locator('#tabs a, #tabbar a, [data-more]').filter({visible: true}).first();
   if (await out.count()) { await out.focus(); const before = await out.evaluate(e => e.outerHTML.slice(0, 80)); await redraw('refresh');
     check(await p.evaluate(() => document.activeElement === window.__was), `focus outside #main stays put (${before})`); }
+
+  // a focused heading whose section went ("One thing needs a look", its trouble now known): never a heading inside a
+  // group's link (round-5 review 2)
+  await p.evaluate(() => refresh());
+  if (await p.locator('#trouble-h').count()) {
+    await p.locator('#trouble-h').evaluate(e => { e.setAttribute('tabindex', '-1'); e.focus(); });
+    await known(p, true); await p.evaluate(() => refresh());
+    const th = await p.evaluate(() => { const a = document.activeElement; return {id: a?.id, tag: a?.tagName, inLink: !!a?.parentElement?.closest('a,button'), body: a === document.body, trouble: !!document.getElementById('trouble-h')}; });
+    check(!th.trouble && !th.inLink && !th.body && /^H[123]$/.test(th.tag), `the trouble heading gone: focus goes to a heading that is not inside a link (${JSON.stringify(th)})`);
+    await known(p, false);
+  } else check(false, 'the All view shows "One thing needs a look" for the failed task');
 
   // Unmark on Hermes' page keeps focus through the redraw
   check((await known(p, true)).status() === 200, 'the failed task is marked known (for Unmark)');
@@ -185,6 +215,17 @@ run(async b => {
   await p.waitForTimeout(900);
   const s4 = await p.evaluate(() => ({y: scrollY, href: document.activeElement?.getAttribute?.('href')}));
   check(went.tall && s4.y === 0 && s4.href === went.href, `phone, Hermes' page: a slow mark does not scroll to its card once the reader moved on (${JSON.stringify({...went, ...s4})})`);
+  await p.unroute('**/api/known'); await known(p, false); await p.evaluate(() => refresh()); await p.waitForTimeout(300);
+  // the same with focus left on the button (as a tap leaves it), then a scroll: the view stays where they scrolled to
+  // (round-5 review 2)
+  await p.route('**/api/known', async r => { await new Promise(z => setTimeout(z, 1200)); await r.continue(); });
+  const answered = p.waitForResponse(r => /api\/known/.test(r.url()), {timeout: 8000}).catch(() => null);   // (an earlier toast may still say "marked")
+  await p.locator(`.card[data-job="${JOB}"] button.knownbtn[data-on="1"]`).click(); await p.waitForTimeout(100);
+  const sc = await p.evaluate(() => { const y0 = scrollY, room = document.documentElement.scrollHeight - innerHeight;
+    const y1 = y0 > 200 ? 0 : Math.min(room, y0 + 300); scrollTo(0, y1); return {y0, y1: scrollY}; });
+  await answered; await p.waitForTimeout(900);
+  const s4b = await p.evaluate(() => ({y: scrollY, at: document.activeElement?.id || document.activeElement?.tagName, body: document.activeElement === document.body}));
+  check(Math.abs(sc.y1 - sc.y0) >= 48 && s4b.y === sc.y1 && !s4b.body && s4b.at === 'toastAct', `phone, Hermes' page: tap Mark as known, scroll, and the slow answer leaves the view where it is (${JSON.stringify({...sc, ...s4b})})`);
   await p.unroute('**/api/known'); await known(p, false);
 
   // NICE 1: on a plugin page, landing() is a heading you can see, not the page title kept for screen readers (h2.sr, 1 px)

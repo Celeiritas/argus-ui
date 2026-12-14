@@ -144,7 +144,7 @@ function keepFocus(root = $('#main')) {
   const tab = a.getAttribute('tabindex'), mine = sig(a), at = (s && root.contains(s) && s !== root ? s : root);
   const nth = [...at.querySelectorAll(a.tagName)].filter(e => sig(e) === mine).indexOf(a);
   const place = [...at.querySelectorAll(FOCUSABLE)].filter(usable).indexOf(a);
-  const sect = a.closest('section[aria-labelledby]'), part = sect && root.contains(sect) ? sect.getAttribute('aria-labelledby') : null;
+  const part = a.closest('section[aria-labelledby]')?.getAttribute('aria-labelledby');   // its section, by its heading's id
   return () => {
     const now = document.activeElement;
     if (now && now !== document.body && now !== a) return;            // something else took focus: leave it
@@ -156,29 +156,34 @@ function keepFocus(root = $('#main')) {
     if (a.id && put(root.querySelector('#' + CSS.escape(a.id)))) return;
     const there = scope ? root.querySelector(scope) : root;
     if (there) {
-      const twins = [...there.querySelectorAll(a.tagName)].filter(e => sig(e) === mine && usable(e));
+      // a heading with an id has no twin but itself (a plain h2 is like any other); never a heading inside a link (round-5 review 2)
+      const twins = a.id && !a.matches(FOCUSABLE) ? [] : [...there.querySelectorAll(a.tagName)].filter(e => sig(e) === mine && usable(e) && (e.matches(FOCUSABLE) || !e.parentElement?.closest('a,button')));
       if (put(twins[Math.max(0, Math.min(nth, twins.length - 1))])) return;
       const all = [...there.querySelectorAll(FOCUSABLE)].filter(usable);
       if (place >= 0 && all.length && put(all[Math.min(place, all.length - 1)])) return;
     }
-    const s2 = part && root.querySelector('#' + CSS.escape(part))?.closest('section');   // its card went: its section's first control
+    // its card went: its section's first control, or with none, the section's heading (the Devices panel's link went)
+    const h = part && document.getElementById(part), s2 = h?.closest('section');
     if (s2 && put([...s2.querySelectorAll(FOCUSABLE)].find(usable), false)) return;
+    if (h && !h.parentElement?.closest('a,button')) { if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1'); if (put(h, false)) return; }
     put(landing(), false);
   };
 }
 /* Watch writes its chips (#nav) and its main part (#main) only when what it would write changed, or when something else
    touched them since (a power's stone, a log opened, another page drawn there): every write replaces the focused control,
    which a screen reader then reads out again, four times a minute on a page where nothing happened (round-5 review S2).
-   fresh(el, html) says whether to write; settled() forgets what render() itself did after writing (stones, hold buttons). */
+   fresh(el, html, key) says whether to write, judged by key (html without the parts that keep themselves current: the Devices
+   panel's list, drawn by devices.js, and "What happened lately", by askLately(); their own writes are not a change either:
+   round-5 review 2 MUST); settled() forgets what render() itself did after writing (stones, hold buttons). */
 const written = {}, touched = new Set();
 const partOf = n => { const e = n?.nodeType === 1 ? n : n?.parentElement;   // an open log's own text (loadLog) is not a change
-  return e && !e.closest('details[data-log] pre') ? e.closest('#main,#nav')?.id : undefined; };
+  return e && !e.closest('details[data-log] pre, #devbody, #lately') ? e.closest('#main,#nav')?.id : undefined; };
 const watcher = new MutationObserver(rs => rs.forEach(r => { const p = partOf(r.target); if (p) touched.add(p); }));
 ['#main', '#nav'].forEach(s => $(s) && watcher.observe($(s), {subtree: true, childList: true, attributes: true, characterData: true}));
-function fresh(el, html) {
+function fresh(el, html, key = html) {
   watcher.takeRecords().forEach(r => { const p = partOf(r.target); if (p) touched.add(p); });
-  if (written[el.id] === html && !touched.has(el.id)) return false;
-  written[el.id] = html; return true;
+  if (written[el.id] === key && !touched.has(el.id)) return false;
+  written[el.id] = key; return true;
 }
 const settled = (...ids) => { watcher.takeRecords(); ids.forEach(id => touched.delete(id)); };
 toast.giveBack = () => {
@@ -631,11 +636,12 @@ function render() {
   const top = items.length ? `<section class="trouble" aria-labelledby="trouble-h"><h2 id="trouble-h">${tn === 1 ? 'One thing needs a look' : `${tn} things need a look`}</h2>${items.map(troubleBlock).join('')}</section>` : '';
   // on a phone the three newest show, and "Show more" opens the rest (it stays open across the 15 s redraw)
   const lmore = PHONE.matches ? `<button type="button" class="latemore" aria-controls="lately" aria-expanded="${lately.all}">${lately.all ? 'Show fewer' : 'Show more'}</button>` : '';
-  const end = only ? '' : `<section class="lately${lately.all ? ' all' : ''}" aria-labelledby="lately-h"><h2 id="lately-h">What happened lately</h2><div id="lately">${lately.html || '<p class="quiet">Loading…</p>'}</div>${lmore}</section>`;
+  const endOf = inner => only ? '' : `<section class="lately${lately.all ? ' all' : ''}" aria-labelledby="lately-h"><h2 id="lately-h">What happened lately</h2><div id="lately">${inner}</div>${lmore}</section>`;
+  const end = endOf(lately.html || '<p class="quiet">Loading…</p>');
   // Argus's device list (devices.js, docs/devices.md) after the task groups, on the All view and Argus's own: the tasks stay first
   // On a phone, the All view (4.52.0, docs/home.md "On a phone"): anything broken, then the devices, then the groups; a group
   // whose tasks all work is one line that opens its own page, and a group with trouble or a message stays open
-  const first = PHONE.matches && !only, dev = !only || only === 'argus' ? devices.panel() : '';
+  const panelled = !only || only === 'argus', first = PHONE.matches && !only, dev = panelled ? devices.panel() : '', devKey = panelled ? devices.panel(true) : '';
   const groups = list.map(p => {
     const js = (by[p.key] || []).map((j, i) => [j, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]), ls = lone[p.key] || [];
     const cr = (rows[p.key] || []).map((w, i) => [w, i]).sort((a, b) => (a[0].works === false ? 0 : 1) - (b[0].works === false ? 0 : 1) || a[1] - b[1]).map(x => x[0]);
@@ -653,7 +659,7 @@ function render() {
       ${js.length || ls.length ? `<div class="grid">${ls.map(alertCard).join('')}${js.map(card).join('')}</div>` : cr.length ? '' : `<div class="empty"><b>No ${esc(p.name)} tasks yet</b>Background jobs named <code>${esc(p.key)}-…</code> appear here on their own, so you can watch and run them. <a href="https://github.com/Celeiritas/argus-ui#which-jobs-show-up">Learn how to add a task</a></div>`}</section>`;
   }).join('') || `<div class="empty"><b>No tasks found</b>Argus shows systemd --user jobs whose names start with an agent's key. <a href="https://github.com/Celeiritas/argus-ui#which-jobs-show-up">Learn how to add a task</a></div>`;
   // written only when it changed (fresh()); then this 15 s redraw keeps the keyboard where it was (Check again, Pause, Unmark, a heading)
-  const html = top + (first ? dev + groups : groups + dev) + end, drew = fresh($('#main'), html);
+  const html = top + (first ? dev + groups : groups + dev) + end, drew = fresh($('#main'), html, top + (first ? devKey + groups : groups + devKey) + endOf(''));
   if (drew) {
     const back = keepFocus();
     $('#main').innerHTML = html;
@@ -776,7 +782,7 @@ const knownLook = (job, on) => $$(`button[data-known="${CSS.escape(job)}"]`).for
 async function markKnown(job, on, name = job) {
   if (knownBusy.has(job)) return false;
   knownBusy.add(job); knownLook(job, true);
-  const from = document.activeElement;       // the button pressed, or where the toast's Undo gave focus back
+  const from = document.activeElement, y0 = scrollY;   // the button pressed, or where the toast's Undo gave focus back
   // a refused or lost Undo keeps its Undo, focused, so it can be tried again from here (Today has no Unmark; round-5 S6)
   const said = msg => on || from?.id !== 'toastAct' ? toast(msg)
     : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name)});
@@ -804,8 +810,9 @@ async function markKnown(job, on, name = job) {
     if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name)});
       if (waited) { $('#toastAct')?.focus(); toastFrom = () => $(`button[data-known="${CSS.escape(job)}"][data-on="0"]`) || (here !== 'home' && group ? $(`#h-${CSS.escape(group)}`)?.closest('a.ph') : null); } }
     await refresh();
-    // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey
-    if (on && waited) $(`.card[data-job="${CSS.escape(job)}"]`)?.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
+    // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey; not
+    // once they have scrolled away meanwhile (a tap leaves focus on the button, or nowhere: round-5 review 2)
+    if (on && waited && Math.abs(scrollY - y0) < 48) $(`.card[data-job="${CSS.escape(job)}"]`)?.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
     // the button that came back takes focus first, then the toast changes: one move (a toast without Undo gives focus back)
     if (!on) { const back = waited && $(`button[data-known="${CSS.escape(job)}"]`); if (back) back.focus(); toast(`${name} counts again.`); }
     return true;
