@@ -8,7 +8,8 @@
 // reference never requested; a 41 MB answer and a ZIP declaring 1 GB refused; no WebGL: a sentence and the counts; reduced
 // motion; e-ink draws once at the end of a drag; a hidden tab draws nothing; dispose frees the GPU; 1440 px and 375 px,
 // 44 px targets, no sideways scroll, no page errors. When this browser has no WebGL even with SwiftShader, it says so and
-// runs every check that needs no pixels.
+// runs every check that needs no pixels. From the review of 4.74.0: a ZIP whose file unpacks past its stated size, a kept
+// copy that changed or cannot be checked, a refusal with a long name at 375 px, and counts that mean the same in every format.
 const {BASE, check, page, noOverflow, shot, run} = require('./lib');
 const {chromium} = require('playwright');
 const fs = require('fs'), path = require('path'), os = require('os'), zlib = require('zlib'), {execFileSync} = require('child_process');
@@ -290,6 +291,32 @@ run(async browser => {
       if (pixels) check(red(await q.evaluate(() => window.mnemosyneModel.sample())), 'the OBJ shows its brick texture from inside the ZIP');
     }
     check(!q.errors.length, `${name}: no page errors` + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
+    await q.close();
+  }
+
+  // ---- counts that mean the same in every format (review, 4.74.0): a glTF mesh of three primitives is one mesh; a
+  // texture that was refused is not counted; OBJ, STL and FBX say their vertices are counted as drawn
+  {
+    const q = await page(b, 1440, 900), fake = '3'.repeat(64);
+    const open = async (format, body) => {
+      await q.unroute(/original\.model/); await q.route(/original\.model/, x => x.fulfill({status: 200, body}));
+      await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format})); await ready(q);
+      return state(q);
+    };
+    const tri = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+    const three = JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+      meshes: [{name: 'Parts', primitives: [0, 1, 2].map(() => ({attributes: {POSITION: 0}}))}],
+      buffers: [{byteLength: tri.length, uri: 'data:application/octet-stream;base64,' + tri.toString('base64')}],
+      bufferViews: [{buffer: 0, byteLength: tri.length}], accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}]});
+    let st = await open('gltf', three);
+    check(st.counts?.meshes === 1 && st.counts?.triangles === 3, `a glTF mesh of three primitives counts as one mesh (${JSON.stringify(st.counts)})`);
+    check(await q.locator('#count-note').isHidden(), 'a glTF says nothing about drawn vertices');
+    const obj = 'mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl Wood\nf 1/1 2/2 3/3\n';
+    st = await open('zip', zipOf([{name: 'leaf.obj', data: Buffer.from(obj)}, {name: 'm.mtl', data: Buffer.from('newmtl Wood\nmap_Kd C:/x/wood.png\n')}]));
+    check(st.refused.includes('C:/x/wood.png') && st.counts?.textures === 0, `a refused texture is listed, not counted (${st.counts?.textures})`);
+    check(/OBJ models load with three vertices for each triangle/.test(await q.locator('#count-note').textContent()) && await q.locator('#count-note').isVisible(),
+      'an OBJ says its vertices are counted as drawn');
+    check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }
 

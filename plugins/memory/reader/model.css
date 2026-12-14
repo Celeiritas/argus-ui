@@ -49,6 +49,7 @@ h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
 #counts { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; font-size: 14px; }
 #counts dt { color: var(--soft); }
 #counts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+#count-note { margin: 8px 0 0; }
 #note-list, #texture-list, #kept-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 #note-list li { font-size: 14px; overflow-wrap: anywhere; }
 .tex { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }

@@ -255,13 +255,18 @@ async function parse(bytes, fmt) {
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
   manager.setURLModifier(resolver(ctx));
-  let root, animations = [];
+  // the pictures OBJ, MTL and FBX name load after the model: counted once they have loaded or failed
+  let busy = false, settle;
+  const settled = new Promise(ok => { settle = ok; });
+  manager.onStart = () => { busy = true; };
+  manager.onLoad = () => { busy = false; settle(); };
+  let root, animations = [], associations = null;
   if (inner === 'glb' || inner === 'gltf') {
     const input = gltfInput(data, inner, ctx.unsupported);
     if (ctx.unsupported.size) return {inner, main, unpacked, files: files.size || 1, root: null, animations};
     const {GLTFLoader} = await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
     const gltf = await new Promise((ok, fail) => new GLTFLoader(manager).parse(input, pathFor(ctx, dir), ok, fail));
-    root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || [];
+    root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || []; associations = gltf.parser?.associations || null;
   } else if (inner === 'fbx') {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
@@ -292,18 +297,23 @@ async function parse(bytes, fmt) {
     root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({name: 'STL surface', color: 0xb9b2a6, roughness: 0.8, metalness: 0,
       vertexColors: Boolean(geometry.hasColors)})));
   } else throw new Refusal(SAY.broken);
-  return {inner, main, unpacked, files: files.size || 1, root, animations};
+  if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
+  return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
 }
 
 // ---- what it holds -------------------------------------------------------------------------------------------------
 const materialsOf = o => (Array.isArray(o.material) ? o.material : [o.material]).filter(Boolean);
-function count(root, animations) {
-  let meshes = 0, triangles = 0, vertices = 0; const materials = new Set(), sources = new Map(), bones = new Set();
+// Counts that mean the same in every format (review, 4.74.0): a glTF mesh of several primitives is one mesh, as the file
+// has it (three.js draws each primitive as a mesh of its own); a texture counts once it holds a picture, so a refused or
+// missing one is not counted; vertices are as drawn, and OBJ, STL and FBX load with three for every triangle (said below).
+function count(root, animations, associations = null) {
+  let triangles = 0, vertices = 0; const meshes = new Set(), materials = new Set(), sources = new Map(), bones = new Set();
   root.traverse(o => {
     if (o.isBone) bones.add(o);
     if (o.isSkinnedMesh && o.skeleton) o.skeleton.bones.forEach(b => bones.add(b));
     if (!o.isMesh) return;
-    meshes++;
+    const from = associations?.get(o)?.meshes;
+    meshes.add(Number.isInteger(from) ? `gltf:${from}` : o);
     const g = o.geometry, pos = g?.attributes?.position, n = o.isInstancedMesh ? o.count : 1;
     if (pos) {
       let c = g.index ? g.index.count : pos.count;
@@ -314,14 +324,14 @@ function count(root, animations) {
       materials.add(m);
       for (const key of Object.keys(m)) {
         const t = m[key];
-        if (!t || !t.isTexture || !t.source) continue;
+        if (!t || !t.isTexture || !t.source?.data) continue;
         const e = sources.get(t.source) || {source: t.source, textures: new Set(), usedBy: new Set(), name: ''};
         e.textures.add(t); e.usedBy.add(m.name || 'an unnamed material'); e.name = e.name || t.name;
         sources.set(t.source, e);
       }
     }
   });
-  return {counts: {triangles, vertices, meshes, materials: materials.size, textures: sources.size, bones: bones.size, animations: animations.length},
+  return {counts: {triangles, vertices, meshes: meshes.size, materials: materials.size, textures: sources.size, bones: bones.size, animations: animations.length},
     materials: [...materials], textures: [...sources.values()]};
 }
 
@@ -451,6 +461,9 @@ function factsList(parsed) {
   if (model.fmt === 'zip') rows.push(['Unpacked', `${size(parsed.unpacked)} in ${number(parsed.files)} files`]);
   const dl = $('#counts'); dl.replaceChildren();
   for (const [k, v] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dd.dataset.count = k.toLowerCase(); dl.append(dt, dd); }
+  const drawn = ['obj', 'stl', 'fbx'].includes(parsed.inner), note = $('#count-note');     // their loaders give each triangle its own three
+  note.hidden = !drawn;
+  note.textContent = drawn ? `Vertices are counted as drawn. ${LABEL[parsed.inner]} models load with three vertices for each triangle, so the same model saved as GLB shows fewer.` : '';
 }
 function notesList() {
   const r = model.refs, items = [];
@@ -701,7 +714,7 @@ async function open() {
     for (const b of ['#reset', '#wire', '#light']) $(b).disabled = true;
     $('#counts').replaceChildren(); return 'unsupported';
   }
-  const c = count(parsed.root, parsed.animations);
+  const c = count(parsed.root, parsed.animations, parsed.associations);
   model.counts = c.counts; model.materials = c.materials; model.textures = c.textures;
   factsList(parsed); notesList(); texturesList();
   if (model.fromDevice) keepSay('Opened the copy kept on this device.');
