@@ -98,8 +98,7 @@ const home = (() => {
     const ask = asking && total ? '<p class="quiet asking">Asking every section…</p>' : '';
     const html = `<section class="home${PHONE.matches ? ' phone' : ''}" aria-label="Today">${problem}${needsPart}${devices.line()}${newsLines(list)}${ask}</section>`;
     if (html.replace(/ fresh/g, '') === last) { drawModes(); return; }
-    const focused = document.activeElement?.closest?.('#main a')?.getAttribute('href');   // a redraw must not drop keyboard focus
-    const headFocus = document.activeElement?.id === 'needs-h';
+    const back = keepFocus();               // a redraw must not drop keyboard focus: a link, a button, the heading (core.js)
     const gone = seen && !RM.matches ? $$('#main .need[data-key]').filter(li => !keys.has(li.dataset.key)).map(li => [li, [...li.parentNode.children].indexOf(li)]) : [];
     const modeFocus = modeControl?.contains(document.activeElement) ? document.activeElement : null;
     if (modeControl) $('#modeParking').append(modeControl);
@@ -111,8 +110,7 @@ const home = (() => {
       ul.insertBefore(li, ul.children[i] || null);
       li.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(12px)'}], {duration: 200, easing: 'ease-in', fill: 'forwards'}).finished.then(() => li.remove(), () => li.remove()); });
     wireFixes();                           // the fix buttons are press-and-hold (holdConfirm), as on Watch
-    if (focused) $$('#main a').find(a => a.getAttribute('href') === focused)?.focus();
-    if (headFocus) $('#needs-h')?.focus({preventScroll: true});
+    back();                                // after the leaving rows went in (inert: never a twin) and the fix buttons took their labels
     if (had > 0 && !list.length) look.react('content');       // Needs you just emptied: Argus gives a slow, contented blink
     had = list.length; seen = keys;
   }
