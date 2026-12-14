@@ -347,6 +347,19 @@ run(async b => {
     check(order && Math.abs(y1 - y0) <= 2, `S3: phone, All view: the Devices list growing above leaves "What happened lately" where it was (moved ${Math.round(y1 - y0)} px; devices drawn: ${grew})`);
   } else check(false, 'S3: phone, All view shows "What happened lately"');
   await p.unroute('**/api/devices*'); await p.emulateMedia({reducedMotion: null});
+  // round-5 review 4 M1: with reduced motion (every property gets a 1 ms transition, scene.css) the trouble block's eye, added
+  // after the write, settles a frame or more later; redraws with a control focused must still not scroll the phone
+  await p.emulateMedia({reducedMotion: 'reduce'}); await p.setViewportSize({width: 412, height: 915}); await known(p, false);
+  await p.goto(BASE + 'argus'); await p.waitForTimeout(1000);
+  const rm = await p.evaluate(async () => {
+    const btn = $$('.card button[data-act="freeze"]').at(-1); if (!btn || !$('#main .tblock')) return {skipped: !btn ? 'no Pause' : 'no trouble block'};
+    btn.scrollIntoView({block: 'center'}); await new Promise(z => setTimeout(z, 150)); btn.focus({preventScroll: true});
+    const y0 = scrollY, ys = [];
+    for (let i = 0; i < 4; i++) { delete written.main; render(); await new Promise(z => setTimeout(z, 250)); ys.push(scrollY - y0); }
+    return {y0, ys, act: document.activeElement.dataset?.act || document.activeElement.tagName};
+  });
+  check(!rm.skipped && rm.y0 > 0 && rm.ys.every(d => Math.abs(d) <= 1) && rm.act === 'freeze', `phone, reduced motion: four redraws with Pause focused, the trouble block's eye settling late, do not scroll the page (${JSON.stringify(rm)})`);
+  await p.emulateMedia({reducedMotion: null});
 
   check(opened.every(x => x.errors.length === 0), 'no page errors ' + opened.flatMap(x => x.errors).join(' | '));
   } finally {

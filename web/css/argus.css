@@ -93,6 +93,10 @@ button[disabled]{opacity:.45;cursor:default}
 /* busy, not disabled: it keeps keyboard focus, and its focus ring stays at full strength (no opacity: round-5 review S5) */
 .knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"]{color:var(--frost);border-color:var(--frost);border-style:dashed;cursor:progress}
 :where(#main) h3:focus-visible{outline:2px solid var(--powder);outline-offset:2px}   /* a heading focus lands on (landing(), keepFocus); :where() leaves e-ink its own ring */
+/* a redraw that keeps focus on a control must not scroll the page: scroll anchoring moved it 41px a redraw on a phone (round-5 M1;
+   off for good, not only while #main is written: a block that settles a frame later crept again, round-5 review 4 M1). The Devices
+   panel keeps the view still itself when it changes above it (devices.js drawPanel()) */
+body:not(.side) #main,body.today #main{overflow-anchor:none}
 details{margin-right:auto}
 details summary{cursor:pointer;color:var(--powder);font-size:var(--fs-sec);min-height:var(--hit);display:flex;align-items:center;gap:var(--s1);list-style:none}
 details summary::before{content:"▸";content:"▸" / "";transition:transform var(--t2)}   /* "/ ''": the arrow is not part of the summary's name; older browsers keep the first */details[open] summary::before{transform:rotate(90deg)}

@@ -134,16 +134,6 @@ function landing() {
    own back). */
 const FOCUSABLE = 'a[href],button:not([disabled]),summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const SCOPE = '[data-job],[data-alert],[data-check],[data-key],[data-trouble],[id]';
-/* writing #main while a control keeps focus must not scroll the page: the browser's scroll anchoring moved it 41 px a redraw
-   on a phone (round-5 M1). So anchoring is off only while #main is written (until the next two frames have laid it out), on
-   the phone and on Today as before; between writes it stays on, and keeps the view still when the Devices panel or "What
-   happened lately" grow above what the reader is looking at (round-5 review 3 S3: a list of 6 devices moved it 247 px) */
-function unanchored(write) {
-  // on the page's scroller, not #main: a change to #main itself would count as something touching it (fresh())
-  const m = document.scrollingElement || document.documentElement, off = !document.body.classList.contains('side') || document.body.classList.contains('today');
-  if (off) m.style.overflowAnchor = 'none';
-  try { write(); } finally { if (off) requestAnimationFrame(() => requestAnimationFrame(() => { m.style.overflowAnchor = ''; })); }
-}
 function keepFocus(root = $('#main')) {
   const a = document.activeElement;
   if (!a || a === root || !root?.contains(a)) return () => {};
@@ -675,7 +665,7 @@ function render() {
   const html = top + (first ? dev + groups : groups + dev) + end, drew = fresh($('#main'), html, top + (first ? devKey + groups : groups + devKey) + endOf(''));
   if (drew) {
     const back = keepFocus();
-    unanchored(() => { $('#main').innerHTML = html; });
+    $('#main').innerHTML = html;
     wireFixes(); back();                  // after wireFixes: a hold button's label is its own until then
     $$('.card.frozen').forEach(addStone);
     if (armed) arm(armed, true);
@@ -808,7 +798,9 @@ async function markKnown(job, on, name = job, undo = false) {
   // undo is true for the toast's Undo, since a click in Safari or Firefox on macOS leaves focus on the body (S2)
   const said = msg => on || !undo ? toast(msg)
     : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name, true)});
-  const free = () => { clearTimeout(slow); knownBusy.delete(job); knownLook(job, false); if (!knownBusy.size) knownSay.textContent = ''; };
+  // once only: the finally below runs after refresh(), when a newer press of the same job may be busy (round-5 review 4 N3)
+  let freed = false;
+  const free = () => { if (freed) return; freed = true; clearTimeout(slow); knownBusy.delete(job); knownLook(job, false); if (!knownBusy.size) knownSay.textContent = ''; };
   try {
     let j = null;
     // a request that hangs gives up after 15 s, so the button (or the toast's Undo) is never busy for good (NICE 5)

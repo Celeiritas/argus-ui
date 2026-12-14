@@ -102,7 +102,7 @@ const home = (() => {
     const gone = seen && !RM.matches ? $$('#main .need[data-key]').filter(li => !keys.has(li.dataset.key)).map(li => [li, [...li.parentNode.children].indexOf(li)]) : [];
     const modeFocus = modeControl?.contains(document.activeElement) ? document.activeElement : null;
     if (modeControl) $('#modeParking').append(modeControl);
-    unanchored(() => { $('#main').innerHTML = html; }); last = html.replace(/ fresh/g, '');
+    $('#main').innerHTML = html; last = html.replace(/ fresh/g, '');
     drawModes();
     if (modeFocus?.isConnected && !modeControl.hidden) modeFocus.focus({preventScroll: true});
     const ul = $('#main .needlist');       // a met need leaves with a short fade where it stood, then is gone
