@@ -515,6 +515,17 @@ run(async browser => {
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an FBX of 900,000 indices rebuilt by 9 morph targets is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', morphed(300000, 9, n => ['D', n + 0.5]));
     check(r.got === 'refused' && /could not be opened/.test(r.said) && r.t < 4000, `the same with BlendShape ids written 10.5 (FBXLoader links them as 10) is refused as damaged in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', morphed(300000, 9, n => ['D', 1e21 + n * 131072]));
+    check(r.got === 'refused' && /could not be opened/.test(r.said) && r.t < 4000, `the same with BlendShape ids of 1e21 and more (String writes 1e+21) is refused as damaged in ${r.t} ms: ${r.said}`);
+    const rebuilt = [geometry([]), model(2), ['Deformer', [['L', 10], ['S', 'B\0\x01Deformer'], ['S', 'BlendShape']], [['Version', [['I', 100]]]]]];
+    const relinks = [[1, 2], [2, 0]];
+    for (let j = 0; j < 150; j++) relinks.push([10, 1]);
+    for (let j = 0; j < 150; j++) {
+      rebuilt.push(['Deformer', [['L', 1000 + j], ['S', 'C\0\x01SubDeformer'], ['S', 'BlendShapeChannel']], [['DeformPercent', [['D', 0]]], ['FullWeights', [['d', [100], false]]]]]);
+      relinks.push([1000 + j, 10]);
+    }
+    r = await serve('fbx', scene(rebuilt, relinks));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an empty FBX geometry rebuilt 22,500 times by its morphs is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', morphed(1000, 5));
     const morphs = await state(q);
     check(r.got !== 'refused' && morphs.counts?.triangles === 1000, `an FBX with 5 morph targets opens (${r.got}, ${JSON.stringify(morphs.counts)}): ${r.said}`);
