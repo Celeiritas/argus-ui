@@ -224,7 +224,8 @@ function cleanGltf(doc, notes) {
   // a count GLTFLoader would coerce ("150000000") is refused, not counted as nothing (review: 281 bytes held it 100 s)
   let total = 0;
   const counted = n => { if (n === undefined) return 0; if (!Number.isSafeInteger(n) || n < 0) throw new Refusal(SAY.broken); return n; };
-  if (Array.isArray(doc.nodes) && doc.nodes.length > MAX_NODES)          // each is drawn on its own (review: 400,000 used 867 MB)
+  const primitives = (Array.isArray(doc.meshes) ? doc.meshes : []).reduce((n, m) => n + (Array.isArray(m?.primitives) ? m.primitives.length : 0), 0);
+  if ((Array.isArray(doc.nodes) && doc.nodes.length > MAX_NODES) || primitives > MAX_NODES)   // each is drawn on its own (review: 400,000 nodes used 867 MB, 600,000 primitives 746 MB)
     throw new Refusal('This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.');
   for (const a of Array.isArray(doc.accessors) ? doc.accessors : []) {
     if (!a || typeof a !== 'object') continue;

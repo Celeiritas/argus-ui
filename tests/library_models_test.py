@@ -446,13 +446,24 @@ class BoundedWorkTest(ModelCase):
         info = self.inspect(gltf(meshes=[dict(name='Box ' + 'a' * (20 * 1024 * 1024))]), 'ascii.gltf')
         self.assertTrue(info['names']['meshes'][0].startswith('Box'))
 
+    def test_long_member_names_and_many_long_mtllib_names_are_cheap(self):
+        # review (4.74.0): names were checked a character at a time in Python: 2000 members of 16,000-character names
+        # took 2.6 s, an OBJ of 8,900 long mtllib names 2.3 s, both together 5.4 s
+        with self.assertRaisesRegex(ValueError, 'not allowed'):
+            self.timed(zip_of({'m.obj': b'v 0 0 0\n', 'a' * 5000 + '.png': b'x'}), 'long.zip', 0.5)
+        libs = b''.join(b'mtllib ' + (b'%05d' % n) * 90 + b'.mtl\n' for n in range(8900))
+        self.timed(libs + b'v 0 0 0\n', 'libs.obj', 0.5)
+        maps = b'newmtl A\n' + b''.join(b'map_Kd ' + (b'%05d' % n) * 90 + b'.png\n' for n in range(2200))
+        info = self.timed(zip_of({'m.obj': b'mtllib a.mtl\nv 0 0 0\n', 'a.mtl': maps}), 'maps.zip', 0.5)
+        self.assertEqual(len(info['missing']), models.LISTED)
+
     def test_required_extensions_that_are_not_names_are_ignored(self):
         info = self.inspect(gltf(extensionsRequired=[{}, ['x'], 'KHR_draco_mesh_compression']), 'ext.gltf')
         self.assertEqual(info['unsupported'], ['Draco-compressed meshes'])
 
     def test_a_gltf_with_very_many_images_is_read_in_bounded_time(self):
         doc = gltf(buffers=[dict(byteLength=4, uri='data:application/octet-stream;base64,AAAAAA==')],
-                   images=[dict(uri=f'https://example.invalid/{n}.png') for n in range(300000)])
+                   images=[dict(uri=f'https://example.invalid/{n}.png') for n in range(200000)])
         info = self.timed(doc, 'many.gltf')
         self.assertEqual(len(info['refused']), models.LISTED)
         self.assertEqual(len(info['names']['textures']), models.NAMES)

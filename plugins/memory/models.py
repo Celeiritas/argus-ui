@@ -23,10 +23,13 @@ CARD_MAX = 4000
 # of a glTF list, references listed, MTL files read
 HITS = 20000
 ITEMS = 10000
-JSON_PARTS = 500000          # objects and arrays a glTF's description may hold before it is parsed (review: 64 MB of {} is gigabytes)
-JSON_VALUES = 2000000        # and its values, counted by their commas
+JSON_PARTS = 250000          # objects and arrays a glTF's description may hold before it is parsed (review: 64 MB of {} is gigabytes)
+JSON_VALUES = 1000000        # and its values, counted by their commas (review: 495k objects and 2M keys built 470 MB)
 LISTED = 100
 MTL_FILES = 16
+MTL_LIBS = 100              # mtllib names looked up, as the previewer's LIBS (review: 8,900 long names took 2.3 s)
+MTL_MAPS_READ = 1000        # map statements looked up in all MTL files together
+CONTROL = re.compile(r'[\x00-\x1f\x7f]')       # found by the regular expression engine, not a Python loop (review)
 # Bytes a review reads for names (review: a 160 KB ZIP of 160 MB of empty lines, scanned whole three times, held the lock
 # 23 s): the start of an OBJ, of all its MTL files together, of a text FBX, and the largest glTF description looked into
 OBJ_SCAN = 4 * 1024 * 1024
@@ -191,9 +194,9 @@ def _classify(uri, base, members):
         return ('data', 'data:' + media, '') if media in DATA_TYPES else ('refused', 'data:' + _clean(media, 60), '')
     shown = _clean(uri)
     if len(uri) > NAME_MAX: return 'refused', shown, ''   # no file in a ZIP has a name this long
-    if any(ord(c) < 32 or ord(c) == 0x7f for c in uri): return 'refused', shown, ''
+    if CONTROL.search(uri): return 'refused', shown, ''
     rel = unquote(uri).replace('\\', '/')
-    if any(ord(c) < 32 or ord(c) == 0x7f for c in rel): return 'refused', shown, ''
+    if CONTROL.search(rel): return 'refused', shown, ''
     if re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', rel) or rel.startswith('/') or '..' in rel.split('/'): return 'refused', shown, ''
     target = posixpath.normpath(posixpath.join(base, rel)) if base else posixpath.normpath(rel)
     return ('found', _clean(target), target) if target in members else ('missing', _clean(target), '')
@@ -230,7 +233,7 @@ def _gltf_doc(raw):
         raise ValueError('This glTF\'s description is too large to look into: it is more than 16 MB and not plain ASCII.')
     # counted before json.loads builds them all: braces and brackets in strings count too, which only errs on the safe side
     if raw.count(b'{') + raw.count(b'[') > JSON_PARTS or raw.count(b',') > JSON_VALUES:
-        raise ValueError('This glTF\'s description is too large to look into: it holds more than 500,000 parts.')
+        raise ValueError('This glTF\'s description is too large to look into: it holds more than 250,000 parts.')
     try: doc = json.loads(raw.decode('utf-8-sig'))
     except (UnicodeError, ValueError, RecursionError): raise ValueError('This glTF\'s description could not be read; it may be damaged.')
     if not isinstance(doc, dict): raise ValueError('This glTF\'s description could not be read; it may be damaged.')
@@ -315,9 +318,9 @@ def _look_obj(info, raw, base, members, read):
     for m in _matches(OBJ_LIBS, raw, OBJ_SCAN):
         for lib in _mtllibs(_text(m.group(1)), base, members):
             libs.setdefault(lib)
-            if len(libs) >= ITEMS: break
-        if len(libs) >= ITEMS: break
-    read_mtl, read_targets, budget = 0, set(), MTL_SCAN
+            if len(libs) >= MTL_LIBS: break
+        if len(libs) >= MTL_LIBS: break
+    read_mtl, read_targets, budget, maps = 0, set(), MTL_SCAN, 0
     for lib in itertools.islice(libs, ITEMS):
         kind, shown, target = _classify(lib, base, members)
         if kind == 'found' and target in read_targets: continue      # a.mtl, ./a.mtl, %61.mtl: one file, read once (review)
@@ -333,6 +336,8 @@ def _look_obj(info, raw, base, members, read):
             key, value = m.group(1).decode('ascii').lower(), _text(m.group(2))
             if key == 'newmtl': _names(info, 'materials', [value])
             elif value:
+                maps += 1
+                if maps > MTL_MAPS_READ: continue
                 name = mtl_map(value)
                 _names(info, 'textures', [posixpath.basename(name.replace('\\', '/'))])
                 _refs(info, [name], mtl_base, members)
@@ -413,9 +418,10 @@ def _blank(fmt, size):
 
 
 def _unsafe(n):
+    if len(n) > NAME_MAX: return True          # 2000 names of 16,000 characters each took 2.6 s (review, 4.74.0)
     parts = n.split('/')
     if n.endswith('/'): parts = parts[:-1]
-    return (not n or any(ord(c) < 32 or ord(c) == 0x7f for c in n) or n.startswith('/') or re.match(r'^[A-Za-z]:', n) is not None
+    return (not n or CONTROL.search(n) is not None or n.startswith('/') or re.match(r'^[A-Za-z]:', n) is not None
             or any(p in ('', '.', '..') for p in parts))
 
 

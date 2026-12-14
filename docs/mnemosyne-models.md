@@ -46,8 +46,8 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   than 2000 files (counted from the ZIP's directory before it is parsed), more than 160 MB unpacked, or a file that
   unpacks to more than it says ("A file in this ZIP unpacks to more than it says"): each file's stream must end
   exactly at its stated size, so a ZIP built to unpack to gigabytes is caught after one byte too many.
-- **Bounded**: one review handles up to 25 items while the Memory plugin waits for it, so reading a model never costs
-  more than a fraction of a second, whatever the file says: names are looked for in at most 20,000 places per kind,
+- **Bounded**: one review handles up to 25 items while the Memory plugin waits for it, so reading a model is bounded
+  whatever the file says, about a second at most for a file built to be slow: names are looked for in at most 20,000 places per kind,
   a glTF's lists are read to 10,000 entries, at most 100 missing or refused names are listed, an OBJ is read for
   names in its first 4 MB and its MTL files (each once, at most 16, never the OBJ itself) in their first 1 MB
   together, a text FBX in its first 64 MB without being decoded whole, and a glTF description over 64 MB (or over
@@ -62,10 +62,11 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
 - A ZIP of at most 2000 files that unpack to at most 160 MB.
 - The previewer opens a model file up to **40 MB**, so a phone stays usable; a larger one is refused with its size,
   before it is downloaded, and **Download the model file** is offered instead.
-- Inside a ZIP, the previewer also refuses an OBJ, MTL or text FBX of more than 40 MB or 4 million lines once
-  unpacked, a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, and a glTF whose accessors would
-  make more than 160 MB of geometry: each would freeze or crash a phone's tab. Any model that would draw more than 6
-  million triangles, a glTF of more than 20,000 nodes, and MTL files of more than 40 MB or 10,000 materials together
+- The previewer also refuses an OBJ, MTL, text FBX or ASCII STL of more than 40 MB or 4 million lines (once
+  unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, and a glTF whose accessors would
+  make more than 160 MB of geometry: each would freeze or crash a phone's tab. An OBJ whose faces, or a binary FBX
+  whose polygons, would draw more than 6 million triangles (counted from the file before it is built; a text FBX is
+  not counted), a glTF of more than 20,000 nodes or primitives, and MTL files of more than 40 MB or 10,000 materials together
   are refused too.
 
 ## The previewer

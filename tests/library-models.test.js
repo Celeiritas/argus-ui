@@ -426,6 +426,9 @@ run(async browser => {
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 4000, `an FBX polygon of 9 million indices is refused in ${r.t} ms: ${r.said}`);
     r = await serve('gltf', JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: Array.from({length: 20001}, () => ({}))}));
     check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `a glTF of 20,001 nodes is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('gltf', JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+      meshes: [{primitives: Array.from({length: 20001}, () => ({attributes: {}}))}]}));
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 4000, `a glTF mesh of 20,001 primitives is refused in ${r.t} ms (review 4): ${r.said}`);
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
