@@ -47,7 +47,9 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   unpacks to more than it says ("A file in this ZIP unpacks to more than it says"): each file's stream must end
   exactly at its stated size, so a ZIP built to unpack to gigabytes is caught after one byte too many.
 - **Bounded**: one review handles up to 25 items while the Memory plugin waits for it, so reading a model is bounded
-  whatever the file says, about a second at most for a file built to be slow: names are looked for in at most 20,000 places per kind,
+  whatever the file says: under a second for every file the reviews built to be slow, and memory under about 2.5
+  times the largest file in a ZIP: names are looked for in at most 20,000 places per kind (5,000 per class in a binary FBX), at most 1000 values and
+  references are looked at per kind,
   a glTF's lists are read to 10,000 entries, at most 100 missing or refused names are listed, an OBJ is read for
   names in its first 4 MB and its MTL files (each once, at most 16, never the OBJ itself) in their first 1 MB
   together, a text FBX in its first 64 MB without being decoded whole, and a glTF description over 64 MB (or over

@@ -23,6 +23,8 @@ CARD_MAX = 4000
 # of a glTF list, references listed, MTL files read
 HITS = 20000
 ITEMS = 10000
+LOOKS = 1000                 # values looked at for names, and references checked, per kind (review: 10,000 long ones took 10.8 s)
+FBX_HITS = 5000              # places a binary FBX's class names are looked for, per class (review: 20,000 took 1.2 s)
 JSON_PARTS = 250000          # objects and arrays a glTF's description may hold before it is parsed (review: 64 MB of {} is gigabytes)
 JSON_VALUES = 1000000        # and its values, counted by their commas (review: 495k objects and 2M keys built 470 MB)
 LISTED = 100
@@ -37,6 +39,7 @@ MTL_SCAN = 1024 * 1024
 FBX_SCAN = 64 * 1024 * 1024
 GLTF_JSON = 64 * 1024 * 1024
 GLTF_TEXT = 16 * 1024 * 1024
+MAIN_READ = {'obj': OBJ_SCAN + 3, 'gltf': GLTF_JSON + 1, 'fbx': FBX_SCAN}    # of a ZIP's model; GLB and STL are read whole
 DATA_TYPES = ('', 'application/octet-stream', 'application/gltf-buffer', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp')
 # glTF extensions three.js opens only with decoders this previewer does not vendor (an owner decision, the plan's open questions)
 UNSUPPORTED = {'KHR_draco_mesh_compression': 'Draco-compressed meshes', 'EXT_meshopt_compression': 'meshopt-compressed meshes',
@@ -54,16 +57,17 @@ BOMB = ('A file in this ZIP unpacks to more than it says ({}): a ZIP made that w
 UNREADABLE = 'This {} file could not be read; it may be damaged.'
 
 
+_SPACE = re.compile(r'\s')
+_UNSHOWN = re.compile('[\x00-\x1f\x7f-\x9f\ufffd\ud800-\udfff\ufdd0-\ufdef' + ''.join(chr(p * 65536 + 65534) + chr(p * 65536 + 65535) for p in range(17)) + ']')
+
+
 def _clean(value, limit=100):
     """Display text: no control characters, replacement characters, surrogates or noncharacters (so the card is
     never "damaged" in library.damaged's sense), spaces collapsed, at most limit characters. Only the start of a long
     value is looked at (review, 4.74.0: a 60 MB name took 13 s and 700 MB, character by character)."""
     raw = str(value); cut = len(raw) > limit * 4 + 64
     if cut: raw = raw[:limit * 4 + 64]
-    s = ''.join(' ' if c.isspace() else c for c in raw)
-    s = ''.join(c for c in s if not (ord(c) < 32 or 0x7f <= ord(c) < 0xa0 or c == '�' or 0xd800 <= ord(c) <= 0xdfff
-                                               or ord(c) % 65536 in (65534, 65535) or 0xfdd0 <= ord(c) <= 0xfdef))
-    s = ' '.join(s.split())
+    s = ' '.join(_UNSHOWN.sub('', _SPACE.sub(' ', raw)).split())      # by the regex engine, not a Python loop (review)
     return s[:limit - 1] + '…' if cut or len(s) > limit else s
 
 
@@ -115,7 +119,8 @@ def sniff(name, head, path=None):
     try:
         n = _zip_count(path)
         if n is None or n > ZIP_FILES: return None     # not looked into: zipfile would parse every entry first
-        with zipfile.ZipFile(path) as z: return 'zip' if models_in([_member_name(i) for i in z.infolist()]) else None
+        with zipfile.ZipFile(path) as z:    # a name too long for inspect() is not looked at (review: 980 of 64 KB took 2.9 s)
+            return 'zip' if models_in([_member_name(i) for i in z.infolist() if len(i.filename) <= NAME_MAX]) else None
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, EOFError, NotImplementedError, struct.error): return None
 
 
@@ -203,7 +208,7 @@ def _classify(uri, base, members):
 
 
 def _refs(info, uris, base, members, fatal=False):
-    for uri in itertools.islice(uris, ITEMS):
+    for uri in itertools.islice(uris, LOOKS):
         kind, shown = classify(uri, base, members)
         if kind in ('missing', 'refused'):
             if fatal:
@@ -217,10 +222,12 @@ def _listed(out, shown):
 
 
 def _names(info, key, values):
-    out = info['names'][key]
-    for v in itertools.islice(values, ITEMS):
+    out, seen = info['names'][key], set()
+    for v in itertools.islice(values, LOOKS):        # 10,000 identical long names cleaned one by one took seconds (review)
         if len(out) >= NAMES: return
-        v = _clean(v) if isinstance(v, str) else ''
+        if not isinstance(v, str) or v in seen: continue
+        seen.add(v)
+        v = _clean(v)
         if v and v not in out: out.append(v)
 
 
@@ -359,7 +366,7 @@ def _fbx_binary_names(raw, cls, then=b''):
     HITS places where the class appears are looked at, each in the 205 bytes before it, so a file full of class names
     costs a fraction of a second, not a minute."""
     out, mark, at = [], b'\x00\x01' + cls, 0
-    for _ in range(HITS):
+    for _ in range(FBX_HITS):
         i = raw.find(mark, at)
         if i < 0: break
         at = i + len(mark)
@@ -462,7 +469,8 @@ def _inspect_zip(path):
             def start(name, limit):            # the start of one other member (each was read whole and checked above)
                 if name not in members or name == main: return b''
                 with z.open(members[name]) as f: return f.read(limit)
-            _look(info, inner, z.read(members[main]), posixpath.dirname(main), frozenset(members), start)
+            with z.open(members[main]) as f: raw = f.read(MAIN_READ.get(inner, -1))   # only as far as it is searched (review)
+            _look(info, inner, raw, posixpath.dirname(main), frozenset(members), start)
             return info
         except (zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, struct.error): raise ValueError(BROKEN_ZIP)
 

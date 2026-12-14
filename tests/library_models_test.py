@@ -457,6 +457,18 @@ class BoundedWorkTest(ModelCase):
         info = self.timed(zip_of({'m.obj': b'mtllib a.mtl\nv 0 0 0\n', 'a.mtl': maps}), 'maps.zip', 0.5)
         self.assertEqual(len(info['missing']), models.LISTED)
 
+    def test_many_long_repeated_names_and_references_are_cheap(self):
+        # review (4.74.0): 10,000 images, meshes, materials and animations of one long name each took 10.8 s, and a
+        # ZIP of 980 names of 64 KB took 2.9 s to recognise at the bin
+        long = 'a' * 470
+        doc = gltf(meshes=[dict(name=long)] * 10000, materials=[dict(name=long)] * 10000, animations=[dict(name=long)] * 10000,
+                   images=[dict(uri='%41' * 1365)] * 10000)
+        self.timed(doc, 'names.gltf', 1.0)
+        raw = zip_of({'m.obj': b'v 0 0 0\n', **{('%03d' % n) + 'a/' * 30000 + 'x.obj': b'' for n in range(300)}})
+        p = self.write(raw, 'slashes.zip')
+        t = time.monotonic(); fmt = models.sniff('slashes.zip', raw[:models.HEAD], p); took = time.monotonic() - t
+        self.assertEqual(fmt, 'zip'); self.assertLess(took, 0.5, f'sniff took {took:.2f} s')
+
     def test_required_extensions_that_are_not_names_are_ignored(self):
         info = self.inspect(gltf(extensionsRequired=[{}, ['x'], 'KHR_draco_mesh_compression']), 'ext.gltf')
         self.assertEqual(info['unsupported'], ['Draco-compressed meshes'])
