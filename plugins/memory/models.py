@@ -2,7 +2,7 @@
 # model names and whether they are inside the same stored file, and write the short "model card" that makes a model
 # searchable. Standard library only; nothing here opens a socket or follows a reference. The previewer
 # (reader/model.js) applies the same rules in the browser: references resolve only inside the one stored file.
-import json, posixpath, re, struct, zipfile, zlib
+import itertools, json, posixpath, re, struct, zipfile, zlib
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -18,6 +18,13 @@ ZIP_FILES = 2000
 ZIP_UNPACKED = 160 * 1024 * 1024
 NAMES = 40                           # names listed per kind on the card
 CARD_MAX = 4000
+# The work one review spends on a file is bounded by these, never by what a hostile file says (review: an FBX full of
+# class names, a glTF with millions of images, an OBJ of one-letter groups): places looked at per kind of name, entries
+# of a glTF list, references listed, MTL files read
+HITS = 20000
+ITEMS = 10000
+LISTED = 100
+MTL_FILES = 16
 DATA_TYPES = ('', 'application/octet-stream', 'application/gltf-buffer', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp')
 # glTF extensions three.js opens only with decoders this previewer does not vendor (an owner decision, the plan's open questions)
 UNSUPPORTED = {'KHR_draco_mesh_compression': 'Draco-compressed meshes', 'EXT_meshopt_compression': 'meshopt-compressed meshes',
@@ -29,6 +36,9 @@ BROKEN_ZIP = 'This ZIP is damaged or incomplete; make it again.'
 NOT_ALLOWED = 'A file in this ZIP has a name that is not allowed: {}.'
 NO_MODEL = 'This ZIP holds no model file (GLB, glTF, FBX, OBJ or STL).'
 MANY_MODELS = 'This ZIP holds more than one model ({}): put one model and its textures in each ZIP.'
+MANY_FILES = f'This ZIP holds more than {ZIP_FILES} files.'
+BOMB = ('A file in this ZIP unpacks to more than it says ({}): a ZIP made that way can overload a phone, so it was not kept. '
+        'Make the ZIP again.')
 UNREADABLE = 'This {} file could not be read; it may be damaged.'
 
 
@@ -88,8 +98,44 @@ def sniff(name, head, path=None):
     if fmt != 'zip': return fmt
     if path is None: return None
     try:
+        if (_zip_count(path) or 0) > ZIP_FILES: return None     # not looked into: zipfile would parse every entry first
         with zipfile.ZipFile(path) as z: return 'zip' if models_in([_member_name(i) for i in z.infolist()]) else None
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, EOFError, NotImplementedError): return None
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, EOFError, NotImplementedError, struct.error): return None
+
+
+def _zip_count(path):
+    """How many entries a ZIP's central directory holds, counted from its own headers and at most ZIP_FILES + 1, before
+    zipfile parses all of it (a 57 MB ZIP of 700,000 entries cost zipfile 5 s and 250 MB). zipfile reads the directory
+    by its stated size, not the stated count, so the headers are counted the same way. None when there is no directory
+    to count (zipfile then says the ZIP is damaged)."""
+    with open(path, 'rb') as f:
+        size = f.seek(0, 2)
+        tail_len = min(size, 22 + 65535)
+        f.seek(size - tail_len); tail = f.read(tail_len)
+        e = tail.rfind(b'PK\x05\x06')
+        if e < 0 or len(tail) - e < 22: return None
+        eocd = size - tail_len + e
+        entries, cd_size, cd_offset = struct.unpack_from('<HLL', tail, e + 10)
+        end = eocd
+        if 0xFFFF in (entries,) or 0xFFFFFFFF in (cd_size, cd_offset):        # ZIP64: the sizes are in its own record
+            if eocd < 76: return None
+            f.seek(eocd - 20); loc = f.read(20)
+            if loc[:4] != b'PK\x06\x07': return None
+            end = eocd - 20 - 56
+            f.seek(end); rec = f.read(56)
+            if len(rec) < 56 or rec[:4] != b'PK\x06\x06': return None
+            cd_size = struct.unpack_from('<Q', rec, 40)[0]
+        start = end - cd_size
+        if start < 0: return None
+        n, pos = 0, start
+        while pos < end:
+            f.seek(pos); h = f.read(46)
+            if len(h) < 46 or h[:4] != b'PK\x01\x02': break
+            n += 1
+            if n > ZIP_FILES: break
+            name, extra, comment = struct.unpack_from('<HHH', h, 28)
+            pos += 46 + name + extra + comment
+        return n
 
 
 def check(fmt, raw):
@@ -121,20 +167,25 @@ def _classify(uri, base, members):
 
 
 def _refs(info, uris, base, members, fatal=False):
-    for uri in uris:
+    for uri in itertools.islice(uris, ITEMS):
         kind, shown = classify(uri, base, members)
         if kind in ('missing', 'refused'):
             if fatal:
                 if kind == 'refused': raise ValueError(f'Its geometry is named as {shown}, outside this file; it was not kept.')
                 raise ValueError(f'Its geometry is in {shown}, which is not in this file: put the model and its files in one ZIP.')
-            if shown not in info[kind]: info[kind].append(shown)
+            _listed(info[kind], shown)
+
+
+def _listed(out, shown):
+    if len(out) < LISTED and shown not in out: out.append(shown)
 
 
 def _names(info, key, values):
     out = info['names'][key]
-    for v in values:
+    for v in itertools.islice(values, ITEMS):
+        if len(out) >= NAMES: return
         v = _clean(v) if isinstance(v, str) else ''
-        if v and v not in out and len(out) < NAMES: out.append(v)
+        if v and v not in out: out.append(v)
 
 
 # --- Each format ----------------------------------------------------------------------------------------------------
@@ -161,26 +212,37 @@ def _glb(raw):
 
 def _list(doc, key):
     v = doc.get(key)
-    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+    return [x for x in v[:ITEMS] if isinstance(x, dict)] if isinstance(v, list) else []
 
 
 def _look_gltf(info, doc, has_bin, base, members):
     _names(info, 'meshes', [m.get('name') for m in _list(doc, 'meshes')])
     _names(info, 'materials', [m.get('name') for m in _list(doc, 'materials')])
     images = _list(doc, 'images')
-    _names(info, 'textures', [i.get('name') or (posixpath.basename(unquote(i['uri']).replace('\\', '/'))
-                                                if isinstance(i.get('uri'), str) and not i['uri'][:5].lower() == 'data:' else '') for i in images])
+    _names(info, 'textures', (i.get('name') or (posixpath.basename(unquote(i['uri']).replace('\\', '/'))
+                                                if isinstance(i.get('uri'), str) and not i['uri'][:5].lower() == 'data:' else '') for i in images))
     _names(info, 'animations', [a.get('name') for a in _list(doc, 'animations')])
     buffers = _list(doc, 'buffers')
-    _refs(info, [b['uri'] for n, b in enumerate(buffers) if 'uri' in b or not (n == 0 and has_bin)], base, members, fatal=True)
-    _refs(info, [i['uri'] for i in images if 'uri' in i], base, members)
+    _refs(info, (b.get('uri') for n, b in enumerate(buffers) if 'uri' in b or not (n == 0 and has_bin)), base, members, fatal=True)
+    _refs(info, (i['uri'] for i in images if 'uri' in i), base, members)
     required = doc.get('extensionsRequired') if isinstance(doc.get('extensionsRequired'), list) else []
     for ext in required:
         if ext in UNSUPPORTED and UNSUPPORTED[ext] not in info['unsupported']: info['unsupported'].append(UNSUPPORTED[ext])
 
 
-def _text_lines(raw):
-    return raw.decode('utf-8-sig', errors='replace').splitlines()
+# The lines an OBJ or MTL is read for, found by the regular expression engine rather than a Python loop over every line;
+# three.js's OBJLoader splits lines at \n the same way.
+OBJ_NAMES = re.compile(rb'^[ \t]*(o|g|usemtl) ([^\r\n]*)', re.M)
+OBJ_LIBS = re.compile(rb'^[ \t]*mtllib ([^\r\n]*)', re.M)
+MTL_LINES = re.compile(rb'^[ \t]*(newmtl|' + '|'.join(MTL_MAPS).encode() + rb') ([^\r\n]*)', re.M | re.I)
+
+
+def _matches(pattern, raw):
+    return itertools.islice(pattern.finditer(raw[3:] if raw.startswith(BOM) else raw), HITS)
+
+
+def _text(b):
+    return b.decode('utf-8', errors='replace').strip()
 
 
 def _mtllibs(rest, base, members):
@@ -201,24 +263,26 @@ def mtl_map(value):
 
 
 def _look_obj(info, raw, base, members, read):
-    libs = []
-    for line in _text_lines(raw):
-        line = line.strip()
-        if line.startswith(('o ', 'g ')): _names(info, 'meshes', [line[2:]])
-        elif line.startswith('usemtl '): _names(info, 'materials', [line[7:]])
-        elif line.startswith('mtllib '): libs += _mtllibs(line[7:], base, members)
-    for lib in libs:
+    libs = {}                                                   # in order, each once (a name repeated is read once)
+    for m in _matches(OBJ_NAMES, raw):
+        if len(info['names']['meshes']) >= NAMES and len(info['names']['materials']) >= NAMES: break
+        _names(info, 'materials' if m.group(1) == b'usemtl' else 'meshes', [_text(m.group(2))])
+    for m in _matches(OBJ_LIBS, raw):
+        for lib in _mtllibs(_text(m.group(1)), base, members): libs.setdefault(lib)
+        if len(libs) >= ITEMS: break
+    read_mtl = 0
+    for lib in itertools.islice(libs, ITEMS):
         kind, shown, target = _classify(lib, base, members)
         if kind in ('missing', 'refused'):
-            if shown not in info[kind]: info[kind].append(shown)
+            _listed(info[kind], shown)
             continue
-        if kind != 'found': continue
+        if kind != 'found' or read_mtl >= MTL_FILES: continue
+        read_mtl += 1
         mtl_base = posixpath.dirname(target)
-        for line in _text_lines(read(target)):
-            line = line.strip(); pos = line.find(' ')
-            key, value = (line[:pos].lower(), line[pos:].strip()) if pos >= 0 else (line.lower(), '')
+        for m in _matches(MTL_LINES, read(target)):
+            key, value = m.group(1).decode('ascii').lower(), _text(m.group(2))
             if key == 'newmtl': _names(info, 'materials', [value])
-            elif key in MTL_MAPS and value:
+            elif value:
                 name = mtl_map(value)
                 _names(info, 'textures', [posixpath.basename(name.replace('\\', '/'))])
                 _refs(info, [name], mtl_base, members)
@@ -231,19 +295,26 @@ def _look_stl(info, raw):
     _names(info, 'meshes', [first[5:].strip()])
 
 
+# A string property's start: 'S' and a 4-byte length; a name of at most 200 bytes and its class make the length one byte
+FBX_STRING = re.compile(rb'(?=S([\x00-\xff])\x00\x00\x00)', re.S)
+
+
 def _fbx_binary_names(raw, cls, then=b''):
-    """Object names in a binary FBX: each is a string property "Name\\x00\\x01Class" (type 'S', a 4-byte length)."""
+    """Object names in a binary FBX: each is a string property "Name\\x00\\x01Class" (type 'S', a 4-byte length). At most
+    HITS places where the class appears are looked at, each in the 205 bytes before it, so a file full of class names
+    costs a fraction of a second, not a minute."""
     out, mark, at = [], b'\x00\x01' + cls, 0
-    while len(out) < 2000:
+    for _ in range(HITS):
         i = raw.find(mark, at)
         if i < 0: break
         at = i + len(mark)
         if then and raw[at:at + len(then)] != then: continue
-        for n in range(0, 201):
-            s = i - n
-            if s < 5: break
-            if raw[s - 5] == 0x53 and struct.unpack_from('<I', raw, s - 4)[0] == n + len(mark):
-                out.append(raw[s:i].decode('utf-8', errors='replace')); break
+        start = None
+        for m in FBX_STRING.finditer(raw, max(0, i - 205), i):
+            if m.group(1)[0] == i - m.start() - 5 + len(mark): start = m.start()      # the nearest one wins, as before
+        if start is not None:
+            out.append(raw[start + 5:i].decode('utf-8', errors='replace'))
+            if len(out) >= NAMES * 4: break
     return out
 
 
@@ -296,11 +367,14 @@ def _unsafe(n):
 
 
 def _inspect_zip(path):
+    try: many = (_zip_count(path) or 0) > ZIP_FILES
+    except (OSError, struct.error): raise ValueError(BROKEN_ZIP)
+    if many: raise ValueError(MANY_FILES)
     try: z = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, ValueError, EOFError): raise ValueError(BROKEN_ZIP)
     with z:
         infos = z.infolist()
-        if len(infos) > ZIP_FILES: raise ValueError(f'This ZIP holds more than {ZIP_FILES} files.')
+        if len(infos) > ZIP_FILES: raise ValueError(MANY_FILES)
         members, folded, declared = {}, set(), 0
         for i in infos:
             n = _member_name(i)
@@ -318,12 +392,10 @@ def _inspect_zip(path):
         if not models: raise ValueError(NO_MODEL)
         if len(models) > 1: raise ValueError(MANY_MODELS.format(', '.join(_clean(m) for m in models[:3]) + (', …' if len(models) > 3 else '')))
         main = models[0]; read = 0
-        try:                                   # every file once, bounded by its declared size, its checksum checked
+        try:                                   # every file once, exactly its stated size, its checksum checked
             for i in members.values():
-                with z.open(i) as f:
-                    for block in iter(lambda: f.read(1 << 20), b''):
-                        read += len(block)
-                        if read > ZIP_UNPACKED: raise ValueError('This ZIP would unpack to more than 160 MB.')
+                read += _exact(z, i)
+                if read > ZIP_UNPACKED: raise ValueError('This ZIP would unpack to more than 160 MB.')
             inner = Path(main).suffix.lower()[1:]
             info = _blank('zip', Path(path).stat().st_size)
             info.update(inner=inner, main=_clean(main, 300), files=len(members), unpacked=read)
@@ -331,6 +403,41 @@ def _inspect_zip(path):
                   lambda name: z.read(members[name]) if name in members else b'')
             return info
         except (zipfile.BadZipFile, zlib.error, EOFError, OSError, NotImplementedError, RuntimeError, struct.error): raise ValueError(BROKEN_ZIP)
+
+
+def _exact(z, info):
+    """One member, read from its stored bytes and held to what the central directory says, so the work is bounded by
+    the stated sizes: a deflate stream must end exactly at the stated size (a ZIP bomb states a small size and the
+    checksum of its first bytes, then inflates to gigabytes; zipfile stops at the stated size and would believe it), a
+    stored member must be its size, and the checksum must match. The bytes it unpacks to."""
+    f = z.fp
+    f.seek(info.header_offset); h = f.read(30)
+    if len(h) < 30 or h[:4] != b'PK\x03\x04': raise ValueError(BROKEN_ZIP)
+    f.seek(info.header_offset + 30 + sum(struct.unpack_from('<HH', h, 26)))
+    want, left, out, crc = info.file_size, info.compress_size, 0, 0
+    if info.compress_type == zipfile.ZIP_STORED:
+        if left != want: raise ValueError(BROKEN_ZIP)
+        while left:
+            block = f.read(min(left, 1 << 20))
+            if not block: raise ValueError(BROKEN_ZIP)
+            left -= len(block); out += len(block); crc = zlib.crc32(block, crc)
+    else:
+        d = zlib.decompressobj(-15)
+        while not d.eof:
+            if d.unconsumed_tail: data_in = d.unconsumed_tail
+            elif left:
+                data_in = f.read(min(left, 1 << 16))
+                if not data_in: raise ValueError(BROKEN_ZIP)
+                left -= len(data_in)
+            else: raise ValueError(BROKEN_ZIP)                       # the stream does not end inside its stored bytes
+            data = d.decompress(data_in, want - out + 1)              # never more than one byte past the stated size
+            out += len(data)
+            if out > want: raise ValueError(BOMB.format(_clean(_member_name(info), 200)))
+            crc = zlib.crc32(data, crc)
+            if not data and d.unconsumed_tail == data_in: raise ValueError(BROKEN_ZIP)
+        if out != want: raise ValueError(BROKEN_ZIP)
+    if crc != info.CRC: raise ValueError(BROKEN_ZIP)
+    return out
 
 
 def inspect(path, fmt):

@@ -15,10 +15,12 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from urllib.parse import quote
 import zipfile
+import zlib
 
 R = Path(__file__).resolve().parents[1]
 FIX = R / 'tests' / 'fixtures' / 'models'
@@ -43,6 +45,25 @@ def zip_of(files, compress=zipfile.ZIP_DEFLATED):
             info = zipfile.ZipInfo(name, date_time=(2026, 12, 14, 0, 0, 0)); info.compress_type = compress
             z.writestr(info, data)
     return buf.getvalue()
+
+
+def patch_member(raw, name, **fields):
+    """Change one member's checksum, stored size or stated size in its local header and in the central directory."""
+    raw = bytearray(raw); n = name.encode()
+    for sig, at in ((b'PK\x03\x04', dict(crc=14, stored=18, size=22, name=30)), (b'PK\x01\x02', dict(crc=16, stored=20, size=24, name=46))):
+        i = raw.find(sig)
+        while i >= 0 and raw[i + at['name']:i + at['name'] + len(n)] != n: i = raw.find(sig, i + 1)
+        assert i >= 0, name
+        for key, value in fields.items(): struct.pack_into('<I', raw, i + at[key], value)
+    return bytes(raw)
+
+
+def bomb(real, said, extra=None):
+    """A ZIP with the cube and a member a.png that says it is `said` bytes, with the checksum of its first `said` bytes,
+    while its deflate stream unpacks to `real` bytes: zipfile stops at the stated size and believes it."""
+    data = b'\0' * real
+    raw = zip_of({'cube.glb': (FIX / 'cube.glb').read_bytes(), 'a.png': data, **(extra or {})})
+    return patch_member(raw, 'a.png', crc=zlib.crc32(data[:said]), size=said)
 
 
 def gltf(**extra):
@@ -227,7 +248,85 @@ class UnsafeZipTest(ModelCase):
             i = raw.find(sig, raw.find(b'a.png') - 60 if sig == b'PK\x03\x04' else 0)
             while i >= 0 and raw[i + (30 if sig == b'PK\x03\x04' else 46):][:5] != b'a.png': i = raw.find(sig, i + 1)
             struct.pack_into('<I', raw, i + at, 100)
-        self.held(bytes(raw), 'damaged or incomplete')
+        self.held(bytes(raw), 'unpacks to more than it says')
+
+    def test_a_zip_bomb_with_an_honest_looking_size_and_checksum_is_held(self):
+        """Review (4.74.0): a member that states 1000 bytes and the checksum of its first 1000 bytes, while its stream
+        unpacks to 32 MB. zipfile reads it without a word; the bin holds it, after unpacking at most one byte too many."""
+        raw = bomb(32 * 1024 * 1024, 1000)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z: self.assertEqual(len(z.read('a.png')), 1000)     # the attack is real
+        seen = []
+        real = zlib.decompressobj
+        def counting(*a):
+            d = real(*a)
+            class Counted:
+                eof = property(lambda _: d.eof); unconsumed_tail = property(lambda _: d.unconsumed_tail)
+                def decompress(self, data, limit=0): out = d.decompress(data, limit); seen.append(len(out)); return out
+            return Counted()
+        with mock.patch.object(models.zlib, 'decompressobj', counting):
+            self.held(raw, r'unpacks to more than it says \(a\.png\)')
+        self.assertLessEqual(sum(seen), 1000 + 1 + (FIX / 'cube.glb').stat().st_size)
+
+    def test_a_member_must_be_exactly_its_stated_size(self):
+        glb = (FIX / 'cube.glb').read_bytes()
+        short = patch_member(zip_of({'cube.glb': glb, 'a.png': b'\1' * 5000}), 'a.png', size=6000)       # the stream ends early
+        self.held(short, 'damaged or incomplete')
+        stored = patch_member(zip_of({'cube.glb': glb, 'a.png': b'\1' * 50}, zipfile.ZIP_STORED), 'a.png', size=40)
+        self.held(stored, 'damaged or incomplete')
+        crc = patch_member(zip_of({'cube.glb': glb, 'a.png': b'\1' * 50}), 'a.png', crc=1)
+        self.held(crc, 'damaged or incomplete')
+
+    def test_a_central_directory_past_2000_entries_is_counted_before_zipfile_reads_it(self):
+        """Review (4.74.0): zipfile parses every entry before the 2000-file rule could be applied (700,000 entries:
+        5 s, +250 MB). The entries are counted from their headers first, even when the end record says fewer."""
+        many = {f'tex/{n}.png': b'' for n in range(models.ZIP_FILES + 500)}; many['cube.glb'] = (FIX / 'cube.glb').read_bytes()
+        raw = bytearray(zip_of(many, zipfile.ZIP_STORED))
+        e = raw.rfind(b'PK\x05\x06'); struct.pack_into('<HH', raw, e + 8, 1, 1)       # the end record says one entry
+        p = self.write(bytes(raw), 'many.zip')
+        self.assertEqual(models._zip_count(p), models.ZIP_FILES + 1)
+        with mock.patch.object(models.zipfile, 'ZipFile', side_effect=AssertionError('zipfile parsed it')):
+            with self.assertRaisesRegex(ValueError, 'more than 2000 files'): models.inspect(p, 'zip')
+            self.assertIsNone(models.sniff('many.zip', bytes(raw[:models.HEAD]), p))
+        self.assertEqual(models._zip_count(self.write(zip_of({'cube.glb': b'glTF'}), 'one.zip')), 1)
+        self.assertIsNone(models._zip_count(self.write(b'PK\x03\x04' + b'\0' * 40, 'broken.zip')))
+
+
+class BoundedWorkTest(ModelCase):
+    """Review (4.74.0): one review runs up to 25 items under the Memory plugin's lock, so no file may hold it for long."""
+    def timed(self, data, name, limit=2.0):
+        t = time.monotonic(); info = self.inspect(data, name); took = time.monotonic() - t
+        self.assertLess(took, limit, f'{name} took {took:.2f} s')
+        return info
+
+    def test_an_fbx_full_of_class_names_is_read_in_bounded_time(self):
+        head = b'Kaydara FBX Binary  \x00\x1a\x00' + struct.pack('<I', 7500) + b'\0' * 8
+        filler = head + b'\x00\x01Material' * (8 * 1024 * 1024 // 10)                 # 8 MB: 9.5 s before
+        self.timed(filler, 'full.fbx')
+        strings = head + (b'S\x0b\x00\x00\x00' * 40 + b'\x00\x01Material') * 40000     # a length byte before every hit
+        self.timed(strings, 'strings.fbx')
+        def prop(s): return b'S' + struct.pack('<I', len(s)) + s
+        named = head + b'\x00\x01Material' * 100000 + prop(b'Late\x00\x01Texture')
+        self.assertEqual(self.timed(named, 'named.fbx')['names']['textures'], ['Late'])
+
+    def test_an_obj_of_many_lines_is_read_in_bounded_time_and_each_mtl_once(self):
+        raw = b'mtllib a.mtl\n' * 50000 + b'g x\n' * (4 * 1024 * 1024) + b'usemtl Wood\n'
+        reads = []
+        p = self.write(zip_of({'m/box.obj': raw, 'm/a.mtl': b'newmtl Wood\nmap_Kd wood.png\n', 'm/wood.png': b'png'}), 'box.zip')
+        real = models._look_obj
+        def spy(info, raw, base, members, read): return real(info, raw, base, members, lambda n: reads.append(n) or read(n))
+        t = time.monotonic()
+        with mock.patch.object(models, '_look_obj', spy): info = models.inspect(p, 'zip')
+        self.assertLess(time.monotonic() - t, 3.0)
+        self.assertEqual(reads, ['m/a.mtl'])
+        self.assertEqual(info['names']['meshes'], ['x']); self.assertIn('Wood', info['names']['materials'])
+        self.assertEqual(info['names']['textures'], ['wood.png'])
+
+    def test_a_gltf_with_very_many_images_is_read_in_bounded_time(self):
+        doc = gltf(buffers=[dict(byteLength=4, uri='data:application/octet-stream;base64,AAAAAA==')],
+                   images=[dict(uri=f'https://example.invalid/{n}.png') for n in range(300000)])
+        info = self.timed(doc, 'many.gltf')
+        self.assertEqual(len(info['refused']), models.LISTED)
+        self.assertEqual(len(info['names']['textures']), models.NAMES)
 
 
 class CardTest(ModelCase):
