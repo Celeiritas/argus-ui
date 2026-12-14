@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.73.1 — 2026-12-14
+
+- Test fix: the long X-Forwarded-For check in `tests/identity_test.py` builds its 40 other devices only from example addresses (192.0.2.x, 198.51.100.x, 203.0.113.x) that are not this machine's own. Before, it took 192.0.2.1 to 192.0.2.40, and on a machine that is 192.0.2.2 (a Claude Code cloud container) one of them was this machine, so "buried in the middle: not looked at" failed. It also checks that the 40 alone are not this machine. The server did not change.
+
 ## 4.73.0 — 2026-12-03
 
 - Mnemosyne's bin: one door into the library. Files from anywhere (the phone, the e-ink tablet, another PC, an agent's report) wait in a bin until someone says where each one belongs. Nothing reaches the library until the owner approves it and holds to publish. How it works, for people and for AI sorters: docs/mnemosyne-bin.md.

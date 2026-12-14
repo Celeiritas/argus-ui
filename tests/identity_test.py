@@ -4,7 +4,7 @@
 
 The tables are canned text in the shape of /proc/net/tcp and /proc/net/tcp6 on a little-endian machine. One test reads this
 machine's real tables for a real connection: it runs on Linux and says it is skipped elsewhere (no /proc)."""
-import importlib.util, json, os, shutil, socket, sys, tempfile, time, unittest
+import importlib.util, itertools, json, os, shutil, socket, sys, tempfile, time, unittest
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location('argus_identity', os.path.join(R, 'server', 'identity.py'))
@@ -117,7 +117,12 @@ class Tables(unittest.TestCase):
         many = [f'2001:db8::{i:x}' for i in range(idn.OWN_CACHE_MAX + 50)]
         for ip in many: idn.is_own_address(ip)
         self.assertLessEqual(len(idn._own), idn.OWN_CACHE_MAX)
-        others = [f'192.0.2.{i}' for i in range(1, 41)]
+        # 40 other devices (more than 2 * XFF_LOOK), from the ranges kept for examples; an address that is this machine's own
+        # is left out, or it would be "this machine" wherever it sits (a cloud container can be 192.0.2.2)
+        examples = (f'{net}.{i}' for net in ('192.0.2', '198.51.100', '203.0.113') for i in range(1, 255))
+        others = list(itertools.islice((ip for ip in examples if not idn.is_own_address(ip)), 40))
+        self.assertEqual(len(others), 40); self.assertGreater(len(others), 2 * idn.XFF_LOOK)
+        self.assertFalse(idn.from_this_machine(', '.join(others)), 'the others alone: not this machine')
         self.assertTrue(idn.from_this_machine(', '.join(others + ['127.0.0.1'])), 'appended at the end: seen')
         self.assertTrue(idn.from_this_machine(', '.join(['127.0.0.1'] + others)), 'set at the start: seen')
         self.assertFalse(idn.from_this_machine(', '.join(others[:20] + ['127.0.0.1'] + others[20:])), 'buried in the middle: not looked at')
