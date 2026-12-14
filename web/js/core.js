@@ -783,14 +783,15 @@ const knownLook = (job, on) => $$(`button[data-known="${CSS.escape(job)}"]`).for
 // The answer's toast says how it went, so the busy words go quietly when it comes. One polite region, never redrawn (as
 // devices.js #devsay: render() rebuilds #main every 15 s, and a region made anew is often not read)
 const knownSay = document.createElement('p'); knownSay.className = 'sr'; knownSay.id = 'knownSay'; knownSay.setAttribute('aria-live', 'polite'); document.body.append(knownSay);
-async function markKnown(job, on, name = job) {
+async function markKnown(job, on, name = job, undo = false) {
   if (knownBusy.has(job)) return false;
   knownBusy.add(job); knownLook(job, true);
   const slow = setTimeout(() => { knownSay.textContent = 'Saving…'; }, 400);
   const from = document.activeElement, y0 = scrollY;   // the button pressed, or where the toast's Undo gave focus back
-  // a refused or lost Undo keeps its Undo, focused, so it can be tried again from here (Today has no Unmark; round-5 S6)
-  const said = msg => on || from?.id !== 'toastAct' ? toast(msg)
-    : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name)});
+  // a refused or lost Undo keeps its Undo, focused, so it can be tried again from here (Today has no Unmark; round-5 S6);
+  // undo is true for the toast's Undo, since a click in Safari or Firefox on macOS leaves focus on the body (S2)
+  const said = msg => on || !undo ? toast(msg)
+    : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name, true)});
   const free = () => { clearTimeout(slow); knownBusy.delete(job); knownLook(job, false); if (!knownBusy.size) knownSay.textContent = ''; };
   try {
     let j = null;
@@ -812,7 +813,7 @@ async function markKnown(job, on, name = job) {
     // Undo stays in the toast until its answer comes: "counts again" then gives focus straight to the button that came back
     // (NICE 4)
     const group = (S.jobs || []).find(x => x.job === job)?.persona;
-    if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name)});
+    if (on) { toast(`${name} is marked as known, low priority. It comes back if it fails another way.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name, true)});
       if (waited) { $('#toastAct')?.focus(); toastFrom = () => $(`button[data-known="${CSS.escape(job)}"][data-on="0"]`) || (here !== 'home' && group ? $(`#h-${CSS.escape(group)}`)?.closest('a.ph') : null); } }
     await refresh();
     // on Argus's page a known card sorts below the others (rank): the view follows it, so the reader sees it turn grey; not

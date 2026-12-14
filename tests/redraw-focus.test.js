@@ -278,6 +278,21 @@ run(async b => {
   await p.waitForFunction(j => document.activeElement?.dataset?.known === j, JOB, {timeout: 6000}).catch(() => {});
   f6 = await focus(p);
   check(f6.known === JOB && !(await jobNow(p)).known, `S6: tried again, Undo works and focus goes to the button that came back (${JSON.stringify(f6)})`);
+  // S2: a click that does not focus the button (Safari, Firefox on macOS): a refused Undo still keeps a working Undo
+  await p.setViewportSize({width: 412, height: 900}); await p.goto(BASE); await settled(p); await p.waitForTimeout(400);
+  await p.evaluate(j => { document.activeElement?.blur(); document.querySelector(`#main .need:not(.leaving) button.knownbtn[data-known="${j}"]`).click(); }, JOB);
+  await p.waitForFunction(() => /is marked as known/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 6000}).catch(() => {});
+  await p.waitForTimeout(800);
+  await p.route('**/api/known', r => r.fulfill({status: 500, json: {ok: false, msg: 'Could not save that (test).'}}));
+  await p.evaluate(() => { document.activeElement?.blur(); document.querySelector('#toastAct').click(); });
+  await p.waitForFunction(() => /still marked as known/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
+  await p.waitForTimeout(300);
+  check(/still marked as known/.test(await p.locator('#toastText').textContent()) && await p.locator('#toastAct').isVisible() && !!(await jobNow(p)).known,
+    `S2: phone, Today: a refused Undo clicked without focus keeps an Undo in the toast ("${await p.locator('#toastText').textContent()}")`);
+  await p.unroute('**/api/known');
+  await p.evaluate(() => { document.activeElement?.blur(); document.querySelector('#toastAct').click(); });
+  await p.waitForFunction(() => /counts again/.test(document.getElementById('toastText')?.textContent || ''), null, {timeout: 6000}).catch(() => {});
+  check(!(await jobNow(p)).known, `S2: tried again by a click without focus, Undo unmarks it ("${await p.locator('#toastText').textContent()}")`);
 
   check(opened.every(x => x.errors.length === 0), 'no page errors ' + opened.flatMap(x => x.errors).join(' | '));
   } finally {
