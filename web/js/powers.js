@@ -81,7 +81,7 @@ async function medusaCast(c, act, fromDrag) {
   if (busy) return;
   const job = c.dataset.job;
   if (act === 'freeze' && isRunning(c) && !(await confirmInterrupt('freeze', job))) { if (fromDrag) sendHome('medusa'); return; }
-  busy = true;
+  busy = true; strikes++;
   const M = TOOLS.medusa.el, r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = Math.max(70, r.top - 14);
   if (!fromDrag) liftOff('medusa');
   M.classList.add('awake'); await flyTo(M, x, y, 150, 200);
@@ -207,7 +207,7 @@ function groundStrike(b, x) {
 }
 // Medusa turns a tree to stone, or a stone tree back to wood and leaves
 async function stoneTree(t, fromDrag) {
-  if (busy) return; busy = true;
+  if (busy) return; busy = true; strikes++;
   const M = TOOLS.medusa.el, r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = Math.max(70, r.top - 20), back = t.classList.contains('statue');
   if (!fromDrag) liftOff('medusa');
   M.classList.add('awake'); await flyTo(M, x, y, 130, 200);
@@ -219,7 +219,7 @@ async function stoneTree(t, fromDrag) {
   }
   await wait(RM.matches ? 0 : 500); t.classList.toggle('statue', !back); await wait(RM.matches ? 0 : 600);
   toast(back ? 'The tree is wood and leaves again.' : 'Medusa turned the tree to stone. Drag her onto it again to bring it back.');
-  busy = false; sendHome('medusa');
+  busy = false; sendHome('medusa'); refresh();   // a refresh dropped during the strike is made up now
 }
 // Poseidon washes debris away with a wave; charred trees in its path grow back
 let actxW = null;
@@ -237,7 +237,7 @@ async function zeusStrike(c, fromDrag) {
   const job = c.dataset.job;
   const held = fromDrag ? shot : null; if (held) shot = null;
   if (isRunning(c) && !(await confirmInterrupt('bolt', job))) { fizzle(held); return; }
-  busy = true;
+  busy = true; strikes++;
   const B = held || newShot(...homeOf('bolt')), r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   await flyTo(B, x, Math.max(50, r.top - 30), 56, 150);
   play('bolt'); haptic.snap();
