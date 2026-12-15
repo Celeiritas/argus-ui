@@ -222,12 +222,13 @@ class Pictures extends THREE.Loader {
       const sum = (e.tga ? 'tga ' : 'img ') + await digest(d), same = ctx.contents.get(sum);
       if (same) { e.apply = await same; return; }                  // the same bytes at another address: decoded once
       ctx.contents.set(sum, new Promise(ok => { made = ok; }));
-      const share = fill => { let source = null; return t => { fill(t); if (source) t.source = source; else source = t.source; t.needsUpdate = true; }; };
+      // every texture of the picture shares the first one's Source, which is labelled (onePerPicture: its size and name)
+      const share = (fill, w, h) => { let source = null; return t => { fill(t); if (source) t.source = source; else { source = t.source; ctx.labels.set(source, {said: said(w, h), w, h}); } t.needsUpdate = true; }; };
       const head = pictureSize(d, e.tga);
       if (e.tga) {
         if (!head || !fits(...head)) return;
         const tga = new this.TGALoader(), data = tga.parse(d.buffer);
-        e.apply = share(t => { tga._applyTexData(t, data); });
+        e.apply = share(t => { tga._applyTexData(t, data); }, ...head);
         return;
       }
       d = null;                                                    // the image reads the picture from its address, not this copy
@@ -238,7 +239,7 @@ class Pictures extends THREE.Loader {
       if (head && (w > MAX_SIDE || h > MAX_SIDE || w * h > head[0] * head[1])) { ctx.unlike.add(said(w, h)); return; }  // larger than its header says
       if (!head && !fits(w, h)) return;
       await img.decode().catch(() => {});                          // decoded off this page's thread, once
-      e.apply = share(t => { t.image = img; });
+      e.apply = share(t => { t.image = img; }, w, h);
     } catch (_) { /* not a picture the browser reads: the texture stays empty, as before */ } finally {
       made?.(e.apply);
       this.finish(e);
@@ -259,6 +260,37 @@ function gltfPictures(pictures, ctx) {
     };
     return {name: 'mnemosyne_pictures'};
   };
+}
+// three.js puts a picture on the GPU once for every way a texture of it is set up (its wrap, filters, flipY, mipmaps,
+// colour space...: WebGLTextures' cache key), so one picture shared by many textures set up in many ways is uploaded as
+// many times (review 3, 4.74.2: one 4096 × 4096 picture under 108 glTF samplers made 109 GPU textures and held the page
+// 22.7 s from 90 KB; an FBX of one picture under 64 wrap settings, 64 textures and 13 s). Before the first frame, every
+// texture of one picture takes the set-up of the first that uses it, all but its colour space (a colour map and a data
+// map of one picture are drawn differently); a picture used in two colour spaces is uploaded twice, so it counts twice
+// against the pixels a model may show (MAX_PIXELS), and past that its uses in the second are left out and listed. An
+// honest model sets up a picture one way, or near enough (a tiling and a clamped use of one map: both now tile alike).
+const UPLOAD = ['wrapS', 'wrapT', 'wrapR', 'magFilter', 'minFilter', 'anisotropy', 'internalFormat', 'format', 'type', 'generateMipmaps',
+  'mipmapsAutoUpdate', 'premultiplyAlpha', 'flipY', 'unpackAlignment'];
+function onePerPicture(root, ctx) {
+  const first = new Map(), spaces = new Map();
+  root.traverse(o => {
+    for (const m of materialsOf(o)) for (const k of Object.keys(m)) {
+      const t = m[k];
+      if (!t?.isTexture || !t.source?.data) continue;
+      const f = first.get(t.source);
+      if (!f) { first.set(t.source, t); spaces.set(t.source, new Map()); } else for (const p of UPLOAD) t[p] = f[p];
+      const uses = spaces.get(t.source);
+      if (!uses.has(t.colorSpace)) uses.set(t.colorSpace, []);
+      uses.get(t.colorSpace).push([m, k]);
+    }
+  });
+  for (const [source, uses] of spaces) {
+    if (uses.size < 2) continue;
+    const label = ctx.labels.get(source), cost = (uses.size - 1) * (label ? label.w * label.h : 0);
+    if (ctx.pixels + cost <= MAX_PIXELS) { ctx.pixels += cost; continue; }
+    for (const list of [...uses.values()].slice(1)) for (const [m, k] of list) { m[k] = null; m.needsUpdate = true; }
+    ctx.over.add(label ? label.said : 'a picture of this model');
+  }
 }
 // FBX: only the pictures of Textures a material uses, once FBXLoader has built them all (ctx.deferred)
 function fbxPictures(ctx, root, pictures) {
@@ -767,7 +799,7 @@ async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
   const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(),
-    pictures: new Map(), contents: new Map(), large: new Set(), over: new Set(), unlike: new Set(), pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
+    pictures: new Map(), contents: new Map(), labels: new Map(), large: new Set(), over: new Set(), unlike: new Set(), pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
   model.refs = ctx;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
@@ -846,6 +878,7 @@ async function parse(bytes, fmt) {
   const lit = []; root.traverse(o => { if (o.isLight) lit.push(o); });
   if (lit.length > MAX_LIGHTS) { for (const l of lit) l.removeFromParent(); ctx.lights = lit.length; }
   if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
+  onePerPicture(root, ctx);
   return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
 }
 
