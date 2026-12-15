@@ -78,8 +78,12 @@ const materialGroups = triangles => scene([
   modelNode(2), ['Material', [['L', 5], ['S', 'A\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]],
   ['Material', [['L', 6], ['S', 'B\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]]],
   [[1, 2], [2, 0], [5, 2], [6, 2]]);
+// a Skin Cluster of `n` vertex weights (all on vertex 0), packed
+const skinWeights = n => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), modelNode(3, 'LimbNode', 'B'), skin(10),
+  ['Deformer', [['L', 11], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']], [['Indexes', [['i', new Array(n).fill(0), true]]], ['Weights', [['d', new Array(n).fill(1), true]]],
+    ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]]], [[1, 2], [2, 0], [10, 1], [11, 10], [3, 11]]);
 // an honest rigged model: a quad skinned to two bones, the second moved by a 30-key animation
 const rigged = () => scene([geometry(1, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 1, 2, -4]), modelNode(2), modelNode(3, 'LimbNode', 'Hip'), modelNode(4, 'LimbNode', 'Knee'),
   skin(10), cluster(11, [0, 1], [1, 1]), cluster(12, [2, 3], [1, 1]), ...animation(30)],
   [[1, 2], [2, 0], [3, 0], [4, 3], [10, 1], [11, 10], [12, 10], [3, 11], [4, 12], [31, 30], [40, 4, 'Lcl Translation'], [50, 40, 'd|X'], [40, 31]]);
-module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, rigged};
+module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, skinWeights, rigged};

@@ -298,10 +298,11 @@ const TOO_MANY = 'This model would draw more than 6 million triangles, too many 
 // channels on a million quads took 49 s and 2.4 GB from 44 KB); Models (each is drawn on its own); NURBS curves, whose
 // cost grows with their order squared and their points (an order of 1001 took 10 s from 20 KB, 2 million points 3.5 GB)
 const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
+const TOO_HEAVY = 'This model binds more than 8 million vertex weights to its bones, too many for the previewer. Download the model file to open it in a 3D program.';
 const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
 function fbxShape() {
   const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), links = [];
-  let total = 0, models = 0, points = 0;
+  let total = 0, models = 0, points = 0, weights = 0;
   return {
     polygons(geometry, n) {
       if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
@@ -314,7 +315,12 @@ function fbxShape() {
       if (name === 'Model' && ++models > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
       if (name === 'Deformer') { const k = String(id); if (!types.has(k)) types.set(k, new Set()); types.get(k).add(type); }
     },
-    shape(geometry, n) {                                  // a morph shape's Indexes: walked again by each channel that uses it
+    // Indexes: a morph shape's (in a Geometry), walked again by each channel that uses it; or a Skin Cluster's (in a
+    // Deformer), which FBXLoader turns into a weight for each, kept in a table per vertex. Those are held to a count of
+    // their own (4.74.1 added them to the polygons', so a large honest skinned model read as too many triangles): the
+    // probe's clock bounds their time, but not what the tables hold
+    shape(geometry, n) {
+      if (geometry === undefined) { if ((weights += n) > MAX_INDICES) throw new Refusal(TOO_HEAVY); return; }
       if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
       const g = String(geometry); morphs.set(g, (morphs.get(g) || 0) + n);
     },

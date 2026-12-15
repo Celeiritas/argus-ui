@@ -574,6 +574,13 @@ run(async browser => {
     const rig = await state(q);
     check(r.got !== 'refused' && rig.counts?.triangles === 2 && rig.counts.bones === 2 && rig.counts.animations === 1 && rig.probe?.tracks === 1,
       `an honest FBX skinned to two bones with a 30-key animation opens (${JSON.stringify(rig.counts)}, probe ${JSON.stringify(rig.probe)}): ${r.said}`);
+    // a Skin Cluster's weights are counted on their own now, not as polygon indices: 8 million at most
+    const {skinWeights} = require('./fbx-binary');
+    r = await serve('fbx', skinWeights(8000001));
+    check(r.got === 'refused' && /more than 8 million vertex weights/.test(r.said) && r.t < 4000, `an FBX Skin Cluster of 8,000,001 weights is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', skinWeights(1000));
+    const weighed = await state(q);
+    check(r.got !== 'refused' && weighed.counts?.bones === 1, `one of 1,000 weights opens (${JSON.stringify(weighed.counts)}): ${r.said}`);
     r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
     const line = await state(q);
     check(r.got !== 'refused' && line.counts?.triangles === 1, `an ASCII STL written on one line opens (${JSON.stringify(line.counts)})`);
