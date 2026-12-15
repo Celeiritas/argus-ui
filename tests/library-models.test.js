@@ -560,9 +560,9 @@ run(async browser => {
     // (4.74.2, review 2: each repeated link names another property, as an exact repeat is now refused at once, below)
     for (const [what, body] of [['Skin Clusters each compared with 60,000 links of a Model', skinLinks(60000, 60000)]]) {
       r = await serve('fbx', body);
-      const tick = await ticking();
+      const tick = await ticking(), timing = (await state(q)).timing;   // timing: the page's own checks, and the worker's start
       check(r.got === 'refused' && /takes too long to read/.test(r.said) && r.t < 8000 + 6000 && tick.gap < 1500,
-        `an FBX of ${what} (${Math.round(body.length / 1024)} KB) is refused in ${r.t} ms, the page ticking all the while (${tick.n} ticks, longest gap ${tick.gap} ms): ${r.said}`);
+        `an FBX of ${what} (${Math.round(body.length / 1024)} KB) is refused in ${r.t} ms, the page ticking all the while (${tick.n} ticks, longest gap ${tick.gap} ms; ${JSON.stringify(timing)}): ${r.said}`);
     }
     // review 3 (4.74.2): an animation's keys are counted per link before it is read (FBXLoader makes a track of every link
     // of a curve node into its layer, and matches each track's keys one by one): an animation curve of 20,000 keys

@@ -784,6 +784,7 @@ const TOO_SLOW = 'This model takes too long to read: the previewer stopped after
 function probe(buffer) {
   let worker;
   try { worker = new Worker(new URL('fbx-probe.js', import.meta.url), {type: 'module'}); } catch (_) { return Promise.resolve(null); }
+  const made = performance.now();
   return new Promise((ok, fail) => {
     let timer = 0, still = 0, started = 0;
     const end = () => { clearTimeout(timer); clearTimeout(still); worker.terminate(); };
@@ -792,7 +793,7 @@ function probe(buffer) {
     worker.onmessageerror = () => { end(); fail(new Refusal(SAY.broken)); };
     worker.onmessage = ({data: m}) => {
       if (m?.ready && !started) {
-        started = performance.now(); clearTimeout(timer);
+        started = performance.now(); clearTimeout(timer); if (model.timing) model.timing.ready = Math.round(started - made);
         worker.postMessage(buffer, [buffer]);
         timer = setTimeout(() => { end(); fail(new Refusal(TOO_SLOW)); }, PROBE_MS);
         still = setTimeout(() => loading('Still reading the model. The previewer stops after 8 seconds.', 1, 1), 2000);
@@ -813,7 +814,7 @@ async function parse(bytes, fmt) {
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
   const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(),
     pictures: new Map(), contents: new Map(), labels: new Map(), handed: new Set(), unnamed: 0, large: new Set(), over: new Set(), unlike: new Set(), pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
-  model.refs = ctx;
+  model.refs = ctx; model.timing = null;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
   manager.setURLModifier(resolver(ctx));
@@ -838,8 +839,10 @@ async function parse(bytes, fmt) {
     root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || []; associations = gltf.parser?.associations || null;
   } else if (inner === 'fbx') {
     const {FBXLoader} = await import('./vendor/three/examples/jsm/loaders/FBXLoader.js');
+    const begun = performance.now();
     if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxText(plainText(data, 'FBX'));
     fbxArrays(data);
+    model.timing = {checks: Math.round(performance.now() - begun)};   // where an FBX's time went, for the tests (state())
     const probed = await probe(own(data));
     model.probe = probed;
     if (probed && probed.draws > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
@@ -955,7 +958,7 @@ function count(root, animations, associations = null) {
 }
 
 // ---- the view ------------------------------------------------------------------------------------------------------
-const model = {bytes: null, fmt: '', info: null, refs: null, counts: null, materials: [], textures: [], fromDevice: false, kept: false, probe: null};
+const model = {bytes: null, fmt: '', info: null, refs: null, counts: null, materials: [], textures: [], fromDevice: false, kept: false, probe: null, timing: null};
 const canvas = $('#view');
 let renderer = null, scene = null, camera = null, controls = null, root = null, studio = null, plain = null;
 let frames = 0, pending = false, dirty = false, wireframe = false, plainLight = false, disposed = false, lastGpu = null, ro = null;
@@ -1301,7 +1304,7 @@ window.mnemosyneModel = {                     // for tests and the curious: what
     counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
     swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
     missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
-    gpu: renderer ? {...renderer.info.memory} : lastGpu, probe: model.probe, slots: slotsOf(root)}),
+    gpu: renderer ? {...renderer.info.memory} : lastGpu, probe: model.probe, timing: model.timing, slots: slotsOf(root)}),
   sample(x = 0.5, y = 0.5, r = 12) {           // the average colour of a square of the view, drawn now
     if (!renderer || disposed) return null;
     draw();
