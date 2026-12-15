@@ -167,7 +167,9 @@ export function fbxText(source) {
       if (name === 'a') array(value);
       else if (name === 'C' && stack[indent - 1]?.name === 'Connections') {
         const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]);
-        if (!(Math.abs(child) < 1e21 && Math.abs(parent) < 1e21)) throw new Refusal(BROKEN);
+        // a property's link ("PO", "PP") names the property third, which FBXLoader reads as NaN: linked to nothing
+        const named = /^\s*"?P[OP]"?\s*$/.test(c[0]) && /^\s*"/.test(c[2] ?? '');
+        if (!(Math.abs(child) < 1e21 && (Math.abs(parent) < 1e21 || named))) throw new Refusal(BROKEN);
         shape.link(child, parent);
       }
       else if (name === 'Order') shape.order(value);
@@ -275,9 +277,13 @@ export function fbxArrays(d) {
       // an id of an object FBXLoader links, and each end of a link, is a whole number in every file an exporter writes;
       // any other let ids that read alike stand for many objects (review, 4.74.1: 10.000001, 10.000002, ... all linked
       // as 10 made the work grow with their square), or hid a link from the count
+      // A link of a property ("PO", "PP": Maya writes them for camera and light attributes) names that property third,
+      // where FBXLoader takes the parent's id: it files the link under the name, where no lookup by id finds it, as it
+      // does here (the name is no whole number), so the file opens (maya_node_attribute_zoo_7500_binary.fbx from ufbx)
       const whole = x => Number.isInteger(x) && Math.abs(x) < 1e21;      // from 1e21 String() writes 1e+21, which parseInt reads as 1
+      const named = name === 'C' && (vals[0] === 'PO' || vals[0] === 'PP') && typeof vals[2] === 'string';
       if ((parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !whole(vals[0]))
-        || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && whole(vals[2])))) throw broken();
+        || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && (whole(vals[2]) || named)))) throw broken();
       if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2]); }
       else if (name === 'Order') shape.order(vals[0]);
       else if (keep) shape.object(name, parent, vals[0], vals[2] ?? '');
