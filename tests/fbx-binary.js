@@ -45,7 +45,7 @@ const triangle = (packed = true) => fbx([
   ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]]]]]);
 // 4.74.2: what FBXLoader takes long to read, which the previewer's worker times (model-worker.js). One skin whose one
 // cluster is linked to it n times, and one Model linked to the scene m times: FBXLoader looks for each of a Model's
-// parents among all of a skin's clusters, n x m times (50,000 each, 4 MB, took 23 s in Node on a cloud runner)
+// parents among all of a skin's clusters, n x m times (50,000 each, 4 MB, took 23 s in Node here but under 6 s on one CI runner; 150,000 each, 12 MB, is 9 times that)
 const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const objectsOf = (objects, links) => fbx([
   ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]], ['Objects', [], objects],

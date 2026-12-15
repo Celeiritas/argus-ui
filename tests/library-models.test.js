@@ -553,9 +553,9 @@ run(async browser => {
     const {skinned, striped} = require('./fbx-binary');
     await q.addInitScript(() => { let last = performance.now(); window.longestPause = 0;          // the page's longest pause while it waits
       setInterval(() => { const now = performance.now(); window.longestPause = Math.max(window.longestPause, now - last); last = now; }, 20); });
-    r = await serve('fbx', skinned(50000, 50000));
+    r = await serve('fbx', skinned(150000, 150000));
     check(r.got === 'refused' && /takes too long to read \(more than 6 seconds on this device\)/.test(r.said) && r.t < 12000,
-      `an FBX whose skin FBXLoader takes about 20 s to bind is stopped and refused in ${r.t} ms: ${r.said}`);
+      `an FBX whose skin FBXLoader takes 9 times what 50,000 links took (under 6 s on a fast CI runner, 23 s here) is stopped and refused in ${r.t} ms: ${r.said}`);
     const pause = await q.evaluate(() => window.longestPause);
     check(pause < 1000, `and the page itself never paused for 1 s while the worker read it (longest ${Math.round(pause)} ms)`);
     check(await q.locator('#say').isVisible() && await q.locator('#say a[download]').count() === 1, 'the refusal is said on the page, with the download link');
