@@ -1,10 +1,11 @@
 // A binary FBX 7400 writer for the previewer checks (library-models.test.js): nodes of [name, props, children]; props are
-// ['I', n] | ['L', n] | ['S', 'text'] | ['D', x] | ['d'|'i', [..], packed] (packed: true, or the encoding flag to write)
+// ['I', n] | ['L', n] | ['S', 'text'] | ['D', x] | ['R', bytes] | ['d'|'i', [..], packed] (packed: true, or the encoding flag to write)
 const zlib = require('zlib');
 function prop([t, v, packed]) {
   if (t === 'I') { const b = Buffer.alloc(5); b.write('I'); b.writeInt32LE(v, 1); return b; }
   if (t === 'L') { const b = Buffer.alloc(9); b.write('L'); b.writeBigInt64LE(BigInt(v), 1); return b; }
   if (t === 'D') { const b = Buffer.alloc(9); b.write('D'); b.writeDoubleLE(v, 1); return b; }
+  if (t === 'R') { const b = Buffer.alloc(5); b.write('R'); b.writeUInt32LE(v.length, 1); return Buffer.concat([b, v]); }
   if (t === 'S') { const s = Buffer.from(v, 'latin1'), b = Buffer.alloc(5); b.write('S'); b.writeUInt32LE(s.length, 1); return Buffer.concat([b, s]); }
   const raw = t === 'd' ? Buffer.from(new Float64Array(v).buffer) : Buffer.from(new Int32Array(v).buffer), data = packed ? zlib.deflateSync(raw) : raw;
   const b = Buffer.alloc(13); b.write(t); b.writeUInt32LE(v.length, 1); b.writeUInt32LE(packed === true ? 1 : packed || 0, 5); b.writeUInt32LE(data.length, 9);
@@ -55,13 +56,16 @@ const skin = id => ['Deformer', [['L', id], ['S', 'Skin\0\x01Deformer'], ['S', '
 const cluster = (id, indexes = [], weights = []) => ['Deformer', [['L', id], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']],
   [...(indexes.length ? [['Indexes', [['i', indexes, false]]], ['Weights', [['d', weights, false]]]] : []), ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]];
 const TRI = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+// n links of the same child to the same parent, each naming another property, so that none repeats another exactly
+// (4.74.2 refuses an exact repeat: `twice`); FBXLoader keeps each
+const relinked = (child, parent, n) => Array.from({length: n}, (_, i) => [child, parent, 'p' + i]);
 // buildSkeleton compares each parent link of each Model with each Cluster of each Skin: a Model linked to the root
 // `parents` times, a Cluster linked to its Skin `clusters` times
 const skinLinks = (parents, clusters) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), skin(10), cluster(11)],
-  [[1, 2], [10, 1], ...Array(parents).fill([2, 0]), ...Array(clusters).fill([11, 10])]);
+  [[1, 2], [10, 1], ...relinked(2, 0, parents), ...relinked(11, 10, clusters)]);
 // bindSkeleton binds a Skeleton for every pair of a Skin's links to a geometry and that geometry's links to a Model
 const bindLinks = n => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), modelNode(3, 'LimbNode', 'B'), skin(10), cluster(11)],
-  [[2, 0], [3, 11], ...Array.from({length: n}, () => [[1, 2], [10, 1], [11, 10]]).flat()]);
+  [[2, 0], [3, 11], ...relinked(1, 2, n), ...relinked(10, 1, n), ...relinked(11, 10, n)]);
 // an animation curve of `keys` keys on one curve node, linked into its layer `times` times: each link is a track of its own
 const animation = (keys, curveNode = 40) => [
   ['AnimationStack', [['L', 30], ['S', 'Take\0\x01AnimStack'], ['S', '']], []],
@@ -70,7 +74,7 @@ const animation = (keys, curveNode = 40) => [
   ['AnimationCurve', [['L', 50], ['S', '\0\x01AnimCurve'], ['S', '']], [['KeyTime', [['d', Array.from({length: keys}, (_, i) => i * 46186158000 / 30), true]]],
     ['KeyValueFloat', [['d', Array.from({length: keys}, (_, i) => Math.sin(i)), true]]]]]];
 const animLinks = (keys, times) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), ...animation(keys)],
-  [[1, 2], [2, 0], [31, 30], [40, 2, 'Lcl Translation'], [50, 40, 'd|X'], ...Array(times).fill([40, 31])]);
+  [[1, 2], [2, 0], [31, 30], [40, 2, 'Lcl Translation'], [50, 40, 'd|X'], ...relinked(40, 31, times)]);
 // `triangles` triangles whose material alternates between two: FBXLoader makes a geometry group (a draw) of each
 const materialGroups = triangles => scene([
   geometry(1, TRI, Array.from({length: triangles}, () => [0, 1, -3]).flat(), [['LayerElementMaterial', [['I', 0]], [['MappingInformationType', [['S', 'ByPolygon']]],
@@ -83,7 +87,40 @@ const skinWeights = n => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), mode
   ['Deformer', [['L', 11], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']], [['Indexes', [['i', new Array(n).fill(0), true]]], ['Weights', [['d', new Array(n).fill(1), true]]],
     ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]]], [[1, 2], [2, 0], [10, 1], [11, 10], [3, 11]]);
 // an honest rigged model: a quad skinned to two bones, the second moved by a 30-key animation
-const rigged = () => scene([geometry(1, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 1, 2, -4]), modelNode(2), modelNode(3, 'LimbNode', 'Hip'), modelNode(4, 'LimbNode', 'Knee'),
+const rigged = (more = []) => scene([geometry(1, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 1, 2, -4]), modelNode(2), modelNode(3, 'LimbNode', 'Hip'), modelNode(4, 'LimbNode', 'Knee'),
   skin(10), cluster(11, [0, 1], [1, 1]), cluster(12, [2, 3], [1, 1]), ...animation(30)],
-  [[1, 2], [2, 0], [3, 0], [4, 3], [10, 1], [11, 10], [12, 10], [3, 11], [4, 12], [31, 30], [40, 4, 'Lcl Translation'], [50, 40, 'd|X'], [40, 31]]);
-module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, skinWeights, rigged};
+  [[1, 2], [2, 0], [3, 0], [4, 3], [10, 1], [11, 10], [12, 10], [3, 11], [4, 12], [31, 30], [40, 4, 'Lcl Translation'], [50, 40, 'd|X'], [40, 31], ...more]);
+// 4.74.2, what it takes to draw once built. `meshes` Models sharing one geometry skinned to `bones` bones: FBXLoader
+// binds a skeleton of every bone to each (bone slots: meshes × bones)
+const sharedSkin = (meshes, bones) => {
+  const objects = [geometry(1, TRI, [0, 1, -3]), skin(10)], links = [[10, 1]];
+  for (let i = 0; i < meshes; i++) { objects.push(modelNode(100000 + i)); links.push([1, 100000 + i], [100000 + i, 0]); }
+  for (let j = 0; j < bones; j++) { objects.push(modelNode(200000 + j, 'LimbNode', 'B'), cluster(300000 + j, [0], [1])); links.push([300000 + j, 10], [200000 + j, 300000 + j], [200000 + j, 0]); }
+  return scene(objects, links);
+};
+// one geometry of `triangles` triangles drawn by `meshes` Models
+const reused = (meshes, triangles) => scene([geometry(1, TRI, Array.from({length: triangles}, () => [0, 1, -3]).flat()),
+  ...Array.from({length: meshes}, (_, i) => modelNode(100 + i))], Array.from({length: meshes}, (_, i) => [[1, 100 + i], [100 + i, 0]]).flat());
+// `lights` light Models, all of one light attribute, next to a triangle
+const lit = lights => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), ['NodeAttribute', [['L', 3], ['S', 'L\0\x01NodeAttribute'], ['S', 'Light']], [['TypeFlags', [['S', 'Light']]]]],
+  ...Array.from({length: lights}, (_, i) => modelNode(100 + i, 'Light', 'L'))], [[1, 2], [2, 0], ...Array.from({length: lights}, (_, i) => [[3, 100 + i], [100 + i, 0]]).flat()]);
+// a Skin Cluster of `n` weights (packed) linked into its Skin `times` times, each link naming another property
+const relinkedWeights = (n, times) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), modelNode(3, 'LimbNode', 'B'), skin(10),
+  ['Deformer', [['L', 11], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']], [['Indexes', [['i', new Array(n).fill(0), true]]], ['Weights', [['d', new Array(n).fill(1), true]]],
+    ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]]], [[1, 2], [2, 0], [10, 1], [3, 11], [3, 0], ...relinked(11, 10, times)]);
+// a link written twice, exactly: the honest rigged model with its first Cluster linked into its Skin again
+const twice = () => rigged([[11, 10]]);
+// pictures inside an FBX: `uses` Textures (each of its own Material and Model) of one embedded picture (a Video's
+// Content) named `file`, or `pictures` Videos of the same bytes, each used once
+const pictured = (bytes, file, uses = 1, pictures = 1) => {
+  const uv = ['LayerElementUV', [['I', 0]], [['MappingInformationType', [['S', 'ByPolygonVertex']]], ['ReferenceInformationType', [['S', 'Direct']]], ['UV', [['d', [0, 0, 1, 0, 0, 1], true]]]]];
+  const objects = [geometry(1, TRI, [0, 1, -3], [uv])], links = [];
+  for (let v = 0; v < pictures; v++) objects.push(['Video', [['L', 7000 + v], ['S', 'V\0\x01Video'], ['S', 'Clip']], [['RelativeFilename', [['S', v + file]]], ['Content', [['R', bytes]]]]]);
+  for (let i = 0; i < Math.max(uses, pictures); i++) {
+    objects.push(modelNode(1000 + i), ['Material', [['L', 2000 + i], ['S', 'A\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]],
+      ['Texture', [['L', 3000 + i], ['S', 'T\0\x01Texture'], ['S', '']], [['FileName', [['S', (i % pictures) + file]]], ['RelativeFilename', [['S', (i % pictures) + file]]]]]);
+    links.push([1, 1000 + i], [1000 + i, 0], [2000 + i, 1000 + i], [3000 + i, 2000 + i, 'DiffuseColor'], [7000 + i % pictures, 3000 + i]);
+  }
+  return scene(objects, links);
+};
+module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, skinWeights, rigged, twice, sharedSkin, reused, lit, relinkedWeights, pictured};
