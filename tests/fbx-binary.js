@@ -44,10 +44,10 @@ const triangle = (packed = true) => fbx([
     ['Model', [['L', 2], ['S', 'Tri\0\x01Model'], ['S', 'Mesh']], [['Version', [['I', 232]]]]]]],
   ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]]]]]);
 // 4.74.2: what FBXLoader builds from links, not bytes (fbx-probe.js). A scene of these objects and links (child, parent,
-// and the property an OP link names)
+// the property an OP link names, and the link's type if not OO or OP)
 const ROOT = ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]];
 const scene = (objects, links) => fbx([ROOT, ['Objects', [], objects],
-  ['Connections', [], links.map(([c, p, prop]) => ['C', prop ? [['S', 'OP'], ['L', c], ['L', p], ['S', prop]] : [['S', 'OO'], ['L', c], ['L', p]]])]]);
+  ['Connections', [], links.map(([c, p, prop, type]) => ['C', prop ? [['S', type || 'OP'], ['L', c], ['L', p], ['S', prop]] : [['S', type || 'OO'], ['L', c], ['L', p]]])]]);
 const ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const geometry = (id, vertices, indices, extra = []) => ['Geometry', [['L', id], ['S', 'G\0\x01Geometry'], ['S', 'Mesh']],
   [['Vertices', [['d', vertices, true]]], ['PolygonVertexIndex', [['i', indices, true]]], ...extra]];
@@ -56,8 +56,8 @@ const skin = id => ['Deformer', [['L', id], ['S', 'Skin\0\x01Deformer'], ['S', '
 const cluster = (id, indexes = [], weights = []) => ['Deformer', [['L', id], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']],
   [...(indexes.length ? [['Indexes', [['i', indexes, false]]], ['Weights', [['d', weights, false]]]] : []), ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]];
 const TRI = [0, 0, 0, 1, 0, 0, 0, 1, 0];
-// n links of the same child to the same parent, each naming another property, so that none repeats another exactly
-// (4.74.2 refuses an exact repeat: `twice`); FBXLoader keeps each
+// n links of the same child to the same parent, each naming another property, so that none repeats another as FBXLoader
+// reads them (4.74.2 allows 64 repeats of one link and 1,000 in all: `repeats`); FBXLoader keeps each
 const relinked = (child, parent, n) => Array.from({length: n}, (_, i) => [child, parent, 'p' + i]);
 // buildSkeleton compares each parent link of each Model with each Cluster of each Skin: a Model linked to the root
 // `parents` times, a Cluster linked to its Skin `clusters` times
@@ -104,23 +104,44 @@ const reused = (meshes, triangles) => scene([geometry(1, TRI, Array.from({length
 // `lights` light Models, all of one light attribute, next to a triangle
 const lit = lights => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), ['NodeAttribute', [['L', 3], ['S', 'L\0\x01NodeAttribute'], ['S', 'Light']], [['TypeFlags', [['S', 'Light']]]]],
   ...Array.from({length: lights}, (_, i) => modelNode(100 + i, 'Light', 'L'))], [[1, 2], [2, 0], ...Array.from({length: lights}, (_, i) => [[3, 100 + i], [100 + i, 0]]).flat()]);
-// a Skin Cluster of `n` weights (packed) linked into its Skin `times` times, each link naming another property
-const relinkedWeights = (n, times) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), modelNode(3, 'LimbNode', 'B'), skin(10),
+// a Skin Cluster of `n` weights (packed) linked into its Skin `times` times, each link naming another property (or, with
+// `same`, written alike)
+const relinkedWeights = (n, times, same = false) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), modelNode(3, 'LimbNode', 'B'), skin(10),
   ['Deformer', [['L', 11], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']], [['Indexes', [['i', new Array(n).fill(0), true]]], ['Weights', [['d', new Array(n).fill(1), true]]],
-    ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]]], [[1, 2], [2, 0], [10, 1], [3, 11], [3, 0], ...relinked(11, 10, times)]);
+    ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]]], [[1, 2], [2, 0], [10, 1], [3, 11], [3, 0], ...(same ? Array(times).fill([11, 10]) : relinked(11, 10, times))]);
 // a link written twice, exactly: the honest rigged model with its first Cluster linked into its Skin again
 const twice = () => rigged([[11, 10]]);
 // pictures inside an FBX: `uses` Textures (each of its own Material and Model) of one embedded picture (a Video's
-// Content) named `file`, or `pictures` Videos of the same bytes, each used once
-const pictured = (bytes, file, uses = 1, pictures = 1) => {
+// Content) named `file`, or `pictures` Videos of the same bytes (or of bytes[v] named file[v], given lists), each used
+// once; with `unused`, the Textures are linked to no Material
+const pictured = (bytes, file, uses = 1, pictures = 1, unused = false) => {
   const uv = ['LayerElementUV', [['I', 0]], [['MappingInformationType', [['S', 'ByPolygonVertex']]], ['ReferenceInformationType', [['S', 'Direct']]], ['UV', [['d', [0, 0, 1, 0, 0, 1], true]]]]];
-  const objects = [geometry(1, TRI, [0, 1, -3], [uv])], links = [];
-  for (let v = 0; v < pictures; v++) objects.push(['Video', [['L', 7000 + v], ['S', 'V\0\x01Video'], ['S', 'Clip']], [['RelativeFilename', [['S', v + file]]], ['Content', [['R', bytes]]]]]);
+  const objects = [geometry(1, TRI, [0, 1, -3], [uv])], links = [], nameOf = v => Array.isArray(file) ? file[v] : v + file;
+  for (let v = 0; v < pictures; v++) objects.push(['Video', [['L', 7000 + v], ['S', 'V\0\x01Video'], ['S', 'Clip']], [['RelativeFilename', [['S', nameOf(v)]]], ['Content', [['R', Array.isArray(bytes) ? bytes[v] : bytes]]]]]);
   for (let i = 0; i < Math.max(uses, pictures); i++) {
     objects.push(modelNode(1000 + i), ['Material', [['L', 2000 + i], ['S', 'A\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]],
-      ['Texture', [['L', 3000 + i], ['S', 'T\0\x01Texture'], ['S', '']], [['FileName', [['S', (i % pictures) + file]]], ['RelativeFilename', [['S', (i % pictures) + file]]]]]);
-    links.push([1, 1000 + i], [1000 + i, 0], [2000 + i, 1000 + i], [3000 + i, 2000 + i, 'DiffuseColor'], [7000 + i % pictures, 3000 + i]);
+      ['Texture', [['L', 3000 + i], ['S', 'T\0\x01Texture'], ['S', '']], [['FileName', [['S', nameOf(i % pictures)]]], ['RelativeFilename', [['S', nameOf(i % pictures)]]]]]);
+    links.push([1, 1000 + i], [1000 + i, 0], [2000 + i, 1000 + i], [7000 + i % pictures, 3000 + i]);
+    if (!unused) links.push([3000 + i, 2000 + i, 'DiffuseColor']);
   }
   return scene(objects, links);
 };
-module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, skinWeights, rigged, twice, sharedSkin, reused, lit, relinkedWeights, pictured};
+// repeated links (4.74.2, review 2), as FBXLoader reads them: by both ends and the first property, the type dropped.
+// An animation curve node linked into its layer `times` times, each link of another type ('O0', 'O1', …)
+const typedLinks = (keys, times) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), ...animation(keys)],
+  [[1, 2], [2, 0], [31, 30], [40, 2, 'Lcl Translation'], [50, 40, 'd|X'], ...Array.from({length: times}, (_, i) => [40, 31, null, 'O' + i])]);
+// `pairs` Materials each linked to one Model `times` times: each is `times` slots of the Model (FBXLoader builds its
+// slots from its links in order)
+const repeats = (pairs, times) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2),
+  ...Array.from({length: pairs}, (_, i) => ['Material', [['L', 100 + i], ['S', 'M' + i + '\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]])],
+  [[1, 2], [2, 0], ...Array.from({length: pairs}, (_, i) => Array(times).fill([100 + i, 2])).flat()]);
+// an honest model of three triangles in a row whose materials are A, B and A again: A is linked to the Model twice, so
+// that it fills its first and third slots (an exporter writes it so)
+const twoSlots = () => scene([
+  geometry(1, [0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 3, 0, 0, 2, 1, 0, 4, 0, 0, 5, 0, 0, 4, 1, 0], [0, 1, -3, 3, 4, -6, 6, 7, -9], [['LayerElementMaterial', [['I', 0]],
+    [['MappingInformationType', [['S', 'ByPolygon']]], ['ReferenceInformationType', [['S', 'IndexToDirect']]], ['Materials', [['i', [0, 1, 2], false]]]]]]),
+  modelNode(2), ['Material', [['L', 5], ['S', 'A\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]],
+  ['Material', [['L', 6], ['S', 'B\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]]],
+  [[1, 2], [2, 0], [5, 2], [6, 2], [5, 2]]);
+module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, skinWeights, rigged, twice, sharedSkin, reused, lit, relinkedWeights, pictured,
+  typedLinks, repeats, twoSlots};

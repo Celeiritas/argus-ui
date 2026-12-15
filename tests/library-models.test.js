@@ -192,7 +192,7 @@ run(async browser => {
     await p.waitForTimeout(100);
 
     // ---- swap a texture (another of the model's, then a picture from this device) and put it back; nothing is sent
-    const sent = []; p.on('request', q => sent.push(q.url()));
+    const sent = []; p.on('request', q => { if (!/^blob:/.test(q.url())) sent.push(q.url()); });     // a blob: is this page's own, read here
     const before = await p.evaluate(() => window.mnemosyneModel.sample());
     check(red(before), 'the cube shows its red brick texture: ' + before);
     const brick = p.locator('#texture-list .tex').first();
@@ -585,15 +585,34 @@ run(async browser => {
     const weighed = await state(q);
     check(r.got !== 'refused' && weighed.counts?.bones === 1, `one of 1,000 weights opens (${JSON.stringify(weighed.counts)}): ${r.said}`);
     // review 2 (4.74.2): costs that come after FBXLoader returns, or from links it walks again, counted in every format.
-    // A link written twice exactly (no exporter writes one) is refused at once, in a binary and a text FBX; a Cluster
-    // linked into its Skin three times (each naming another property) has its weights counted three times
-    const {twice, relinkedWeights, sharedSkin, reused, lit} = require('./fbx-binary');
+    // A link repeated as FBXLoader reads it (both ends and its first property; the type dropped) is allowed 64 times,
+    // 1,000 in all (review 2 of round 2: an exporter repeats a Material's link for each slot it fills), and refused past
+    // that at once; what repeats multiply is counted per link: a Cluster linked into its Skin three times has its weights
+    // counted three times, written alike or naming another property each time
+    const {twice, relinkedWeights, sharedSkin, reused, lit, typedLinks, repeats, twoSlots} = require('./fbx-binary');
     r = await serve('fbx', twice());
-    check(r.got === 'refused' && /links the same two objects in the same way more than once/.test(r.said) && r.t < 4000, `a binary FBX with a link written twice is refused in ${r.t} ms: ${r.said}`);
+    const twiceCounts = (await state(q)).counts;
+    check(r.got !== 'refused' && twiceCounts?.triangles === 2, `a binary FBX with a link written twice opens (${JSON.stringify(twiceCounts)}): ${r.said}`);
     r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', '$&$&'));
-    check(r.got === 'refused' && /links the same two objects in the same way more than once/.test(r.said) && r.t < 4000, `a text FBX with a link written twice is refused in ${r.t} ms: ${r.said}`);
+    check(r.got !== 'refused', `a text FBX with a link written twice opens: ${r.said}`);
+    r = await serve('fbx', twoSlots());
+    const slots = await state(q);
+    check(r.got !== 'refused' && JSON.stringify(slots.slots) === '[["A","B","A"]]' && slots.counts?.materials === 2,
+      `a material in two slots (linked to its Model twice) opens with the right material on each face: ${JSON.stringify(slots.slots)} (${r.said})`);
+    r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', m => m.repeat(66)));
+    check(r.got === 'refused' && /repeats the same link between two objects/.test(r.said) && r.t < 4000, `a text FBX with a link written 66 times is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', () => Array.from({length: 66}, (_, i) => `\tC: "O${i}",1,2,"a","x${i}"\n`).join('')));
+    check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `so is one written 66 times, each of another type and last property, as FBXLoader drops both: ${r.said}`);
+    r = await serve('fbx', typedLinks(1000, 30000));
+    check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `a binary FBX of an animation curve node linked into its layer 30,000 times, each of another type, is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', repeats(17, 61));
+    check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `an FBX of 17 links each repeated 60 times (1,020 in all) is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', repeats(2, 65));
+    check(r.got !== 'refused' && (await state(q)).counts?.materials === 2, `one of 2 links each repeated 64 times opens: ${r.said}`);
     r = await serve('fbx', relinkedWeights(3000000, 3));
     check(r.got === 'refused' && /more than 8 million vertex weights/.test(r.said) && r.t < 4000, `an FBX Cluster of 3 million weights linked into its Skin 3 times is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', relinkedWeights(4000000, 12, true));
+    check(r.got === 'refused' && /more than 8 million vertex weights/.test(r.said) && r.t < 4000, `and one of 4 million linked 12 times alike (round 1's 64 KB) in ${r.t} ms: ${r.said}`);
     // bone slots: FBXLoader binds a skeleton of all of a Skin's bones to each Model of its geometry (meshes × bones)
     r = await serve('fbx', sharedSkin(501, 1000));
     check(r.got === 'refused' && /more than 500,000 bones/.test(r.said) && r.t < 4000, `an FBX of 501 Models sharing one geometry skinned to 1,000 bones (501,000 bone slots) is refused in ${r.t} ms: ${r.said}`);
@@ -676,10 +695,49 @@ run(async browser => {
     r = await serve('fbx', pictured(sized(4097, 1), 'a.png'));
     let big = await state(q), bigNote = await notesNow();
     check(r.got !== 'refused' && big.counts?.textures === 0 && /too large for the previewer.*4,097 × 1 pixels/.test(bigNote), `an FBX picture of 4097 pixels a side is listed, not decoded, and the model opens: ${bigNote}`);
-    r = await serve('fbx', pictured(sized(4096, 4096, false), 'a.png', 9, 9));
+    const apart = (b, i) => Buffer.concat([b.subarray(0, b.length - 12), chunk('tEXt', Buffer.from('n\0' + i)), b.subarray(b.length - 12)]);   // other bytes, the same picture
+    r = await serve('fbx', pictured(Array.from({length: 9}, (_, i) => apart(sized(4096, 4096, false), i)), 'a.png', 9, 9));
     bigNote = await notesNow();
-    check(r.got !== 'refused' && /too large for the previewer.*\(4,096 × 4,096 pixels\)\.$/.test(bigNote) && !/, /.test(bigNote.split(': ').pop()),
-      `of nine pictures of 4096 × 4096 in an FBX, the ninth is past what one model may hold, and listed: ${bigNote}`);
+    check(r.got !== 'refused' && /^Pictures past what one model may show.*\(4,096 × 4,096 pixels\)\.$/.test(bigNote) && !/, /.test(bigNote.split(': ').pop()) && !/too large/.test(bigNote),
+      `of nine pictures of 4096 × 4096 in an FBX, the ninth is past what one model may show, and listed so: ${bigNote}`);
+    // review 2 of round 2 (4.74.2): a TGA counts twice (TGALoader keeps its pixels in the page as well): seven pictures
+    // of 4096 × 4096 and a TGA of 3000 × 3000 are past the eight pictures' pixels a model may show; counted once, they fit
+    r = await serve('fbx', pictured([...Array.from({length: 7}, (_, i) => apart(sized(4096, 4096, false), i)), tga(3000)], [...Array.from({length: 7}, (_, i) => i + '.png'), 't.tga'], 8, 8));
+    bigNote = await notesNow();
+    check(r.got !== 'refused' && /^Pictures past what one model may show/.test(bigNote), `seven pictures of 4096 × 4096 and a TGA of 3000 × 3000 are past what one model may show: ${bigNote}`);
+    // more than 512 pictures: the rest are not fetched, and that is said (20,000 in 7.6 MB never finished opening)
+    r = await serve('fbx', pictured(png, 'a.png', 513, 513));
+    const many = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && many.counts?.textures === 1 && /names more than 512 pictures, so the previewer shows the first 512 and not the other 1\./.test(bigNote),
+      `an FBX of 513 pictures shows 512 (${JSON.stringify(many.counts)}, ${r.t} ms): ${bigNote}`);
+    // an FBX Texture no material uses is never fetched (FBXLoader loads every Texture): its picture too large is not listed
+    r = await serve('fbx', pictured(sized(4097, 1), 'a.png', 1, 1, true));
+    check(r.got !== 'refused' && !(await notesNow()), `an FBX Texture no material uses is never fetched: ${await notesNow() || 'no notes'}`);
+    // glTF pictures inside the file (a buffer view's image) go through the same checks (GLTFLoader's own loader decoded
+    // a 16384 × 16384 picture unlisted, and 150 images of one picture's bytes crashed the tab): listed past 4096 a side;
+    // images of buffer views of the same bytes decoded once
+    const glbOf = (pngs, aliases = 1) => {
+      const views = [{buffer: 0, byteLength: 36}, {buffer: 0, byteOffset: 36, byteLength: 24}], parts = [tri5], images = [];
+      let off = tri5.length;
+      for (const b of pngs) { const pad = (4 - b.length % 4) % 4; views.push({buffer: 0, byteOffset: off, byteLength: b.length}); parts.push(b, Buffer.alloc(pad)); off += b.length + pad; }
+      pngs.forEach((_, i) => { for (let k = 0; k < aliases; k++) { if (k) views.push({...views[2 + i]}); images.push({bufferView: k ? views.length - 1 : 2 + i, mimeType: 'image/png'}); } });
+      const bin = Buffer.concat(parts), doc = {asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+        meshes: [{primitives: images.map((_, i) => ({attributes: {POSITION: 0, TEXCOORD_0: 1}, material: i}))}],
+        materials: images.map((_, i) => ({pbrMetallicRoughness: {baseColorTexture: {index: i}}})), textures: images.map((_, i) => ({source: i})), images,
+        accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'}],
+        bufferViews: views, buffers: [{byteLength: bin.length}]};
+      let js = Buffer.from(JSON.stringify(doc)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+      const part = (type, d) => { const h = Buffer.alloc(8); h.writeUInt32LE(d.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, d]); };
+      const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
+      return Buffer.concat([head, part(0x4e4f534a, js), part(0x004e4942, bin)]);
+    };
+    r = await serve('glb', glbOf([sized(4097, 1)]));
+    big = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && big.counts?.textures === 0 && /too large for the previewer.*: image 1 \(4,097 × 1 pixels\)/.test(bigNote), `a GLB picture inside the file of 4097 pixels a side is listed, not decoded: ${bigNote}`);
+    r = await serve('glb', glbOf([sized(64, 64)], 40));
+    const aliased = await state(q);
+    check(r.got !== 'refused' && aliased.counts?.materials === 40 && aliased.counts.textures === 1 && aliased.gpu?.textures <= 2 && !(await notesNow()),
+      `a GLB of 40 images of buffer views of the same bytes decodes the picture once (${JSON.stringify(aliased.counts)}, GPU ${JSON.stringify(aliased.gpu)}): ${r.said}`);
     const mapped = (n, map) => tri4 + 'vt 0 0\nvt 1 0\nvt 0 1\nmtllib m.mtl\n' + Array.from({length: n}, (_, i) => `usemtl m${i}\nf 1/1 2/2 3/3\n`).join('');
     const mtl = (n, map) => Array.from({length: n}, (_, i) => `newmtl m${i}\nmap_Kd ${map}\n`).join('');
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from(mapped(5))}, {name: 'm.mtl', data: Buffer.from(mtl(5, 'p.png'))}, {name: 'p.png', data: png}]));
