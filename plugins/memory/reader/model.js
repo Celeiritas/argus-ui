@@ -125,6 +125,89 @@ function resolver(ctx) {
 }
 const pathFor = (ctx, dir) => { let n = ctx.bases.indexOf(dir); if (n < 0) n = ctx.bases.push(dir) - 1; return `${ZIPREF}${n}/`; };
 
+// ---- pictures: each decoded once, its size read first (4.74.2) ------------------------------------------------------
+// Every picture a model names (a glTF image, an MTL map, an FBX texture, inside the file or the ZIP) is loaded here, not
+// by three's TextureLoader or TGALoader. Those decode a picture again for every texture that names it (review, 4.74.2:
+// one TGA inside a 677 KB FBX, named by 40 Textures, was decoded 40 times and held the page 11.4 s and 2.76 GB) and
+// believe any size (a 4096 × 4096 TGA of one colour is 640 KB; eight PNGs of 8192 × 8192 hardly more). Here a picture,
+// by the address it resolves to, is decoded once and shared by every texture that names it, and its size is read
+// before it is decoded: from its header (PNG, JPEG, GIF, BMP, WebP, TGA), then as the browser reads it, before any
+// pixel is decoded. A picture of more than 4096 pixels a side (the largest an honest model's maps usually are, and
+// 64 MB once decoded), or past eight such pictures' pixels for the whole model (134 million: one set of 4K PBR maps is
+// four or five pictures; 512 MB decoded), is not decoded but listed, and the model opens without it.
+const MAX_SIDE = 4096, MAX_PIXELS = 8 * 4096 * 4096;
+function pictureSize(d, tga) {
+  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), n = d.length;
+  if (tga) return n >= 18 ? [v.getUint16(12, true), v.getUint16(14, true)] : null;
+  if (n >= 24 && v.getUint32(0) === 0x89504e47 && v.getUint32(12) === 0x49484452) return [v.getUint32(16), v.getUint32(20)];
+  if (n >= 10 && v.getUint32(0) === 0x47494638) return [v.getUint16(6, true), v.getUint16(8, true)];
+  if (n >= 26 && d[0] === 0x42 && d[1] === 0x4d) return [Math.abs(v.getInt32(18, true)), Math.abs(v.getInt32(22, true))];
+  if (n >= 30 && v.getUint32(0) === 0x52494646 && v.getUint32(8) === 0x57454250) {
+    const kind = text(d.subarray(12, 16));
+    if (kind === 'VP8 ') return [v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff];
+    if (kind === 'VP8L') { const b = v.getUint32(21, true); return [(b & 0x3fff) + 1, ((b >>> 14) & 0x3fff) + 1]; }
+    if (kind === 'VP8X') return [(d[24] | d[25] << 8 | d[26] << 16) + 1, (d[27] | d[28] << 8 | d[29] << 16) + 1];
+    return null;
+  }
+  if (n >= 4 && d[0] === 0xff && d[1] === 0xd8) {                      // a JPEG: its first frame header
+    for (let p = 2; p + 9 < n;) {
+      if (d[p] !== 0xff) return null;
+      const m = d[p + 1];
+      if (m === 0xff) { p++; continue; }
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { p += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [v.getUint16(p + 7), v.getUint16(p + 5)];
+      p += 2 + v.getUint16(p + 2);
+    }
+  }
+  return null;
+}
+// The loader for every picture (manager.addHandler): a texture at once, as three's loaders give, filled when its picture
+// is decoded; a texture of a picture already asked for shares its source (one decode, one copy in memory)
+class Pictures extends THREE.Loader {
+  constructor(manager, ctx, TGALoader, tga) { super(manager); this.ctx = ctx; this.TGALoader = TGALoader; this.tga = tga; }
+  load(url, onLoad, onProgress, onError) {
+    if (this.path !== undefined) url = this.path + url;
+    const full = this.manager.resolveURL(url), key = (this.tga ? 'tga ' : 'img ') + full, ctx = this.ctx;
+    let e = ctx.pictures.get(key);
+    const texture = e ? e.texture.clone() : this.tga ? new THREE.DataTexture() : new THREE.Texture();
+    if (!e) { e = {texture, waiting: [], done: false, apply: null}; ctx.pictures.set(key, e); this.decode(e, full, url); }
+    const settle = () => { if (e.apply) { e.apply(texture); onLoad?.(texture); } else onError?.(new Error('picture not loaded')); };
+    if (e.done) queueMicrotask(settle); else e.waiting.push(settle);
+    return texture;
+  }
+  async decode(e, full, url) {
+    const ctx = this.ctx, manager = this.manager;
+    manager.itemStart(full);
+    const name = ctx.names.get(full) || (/^(blob|data):/i.test(url) ? 'a picture inside the model' : url.split('/').pop().slice(0, 200));
+    const fits = (w, h) => {
+      if (!(w > 0 && h > 0)) return false;
+      if (w > MAX_SIDE || h > MAX_SIDE || ctx.pixels + w * h > MAX_PIXELS) { ctx.large.add(`${name} (${number(w)} × ${number(h)} pixels)`); return false; }
+      ctx.pixels += w * h; return true;
+    };
+    try {
+      if (full === EMPTY) return;                               // a refused or missing name: listed already, nothing to load
+      const d = new Uint8Array(await (await fetch(full)).arrayBuffer()), head = pictureSize(d, this.tga);
+      if (this.tga) {
+        if (!head || !fits(...head)) return;
+        const tga = new this.TGALoader(), data = tga.parse(d.buffer);
+        e.apply = t => { tga._applyTexData(t, data); };
+        return;
+      }
+      if (head && !fits(...head)) return;                          // counted from its header, before it is loaded
+      const img = new Image();
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = full; });
+      const w = img.naturalWidth, h = img.naturalHeight;            // as the browser reads it: nothing decoded yet
+      if (head ? w > MAX_SIDE || h > MAX_SIDE || w * h > head[0] * head[1] : !fits(w, h)) return;
+      await img.decode().catch(() => {});                          // decoded off this page's thread, once
+      e.apply = t => { t.image = img; t.needsUpdate = true; };
+    } catch (_) { /* not a picture the browser reads: the texture stays empty, as before */ } finally {
+      e.done = true;
+      for (const settle of e.waiting.splice(0)) settle();
+      if (e.apply) manager.itemEnd(full); else { manager.itemError(full); manager.itemEnd(full); }
+    }
+  }
+}
+
 // ---- reading the file --------------------------------------------------------------------------------------------
 // A ZIP is read here, not by fflate's unzipSync: unzipSync believes each file's stated size and inflates its whole stream
 // anyway, so a 1 MB ZIP stating small files that unpack to 1 GB froze the page for 7 s (review, 4.74.0). The central
@@ -572,7 +655,8 @@ const MAX_LIGHTS = 16;
 async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
-  const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(), lights: 0};
+  const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(),
+    pictures: new Map(), large: new Set(), pixels: 0, lights: 0};
   model.refs = ctx;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
@@ -582,6 +666,11 @@ async function parse(bytes, fmt) {
   const settled = new Promise(ok => { settle = ok; });
   manager.onStart = () => { busy = true; };
   manager.onLoad = () => { busy = false; settle(); };
+  if (inner !== 'stl') {                                    // every picture, in every format: Pictures (above)
+    const {TGALoader} = await import('./vendor/three/examples/jsm/loaders/TGALoader.js');
+    manager.addHandler(/\.tga$/i, new Pictures(manager, ctx, TGALoader, true));
+    manager.addHandler(/[\s\S]*/, new Pictures(manager, ctx, TGALoader, false));
+  }
   let root, animations = [], associations = null;
   if (inner === 'glb' || inner === 'gltf') {
     const input = gltfInput(data, inner, ctx.unsupported);
@@ -590,8 +679,7 @@ async function parse(bytes, fmt) {
     const gltf = await new Promise((ok, fail) => new GLTFLoader(manager).parse(input, pathFor(ctx, dir), ok, fail));
     root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || []; associations = gltf.parser?.associations || null;
   } else if (inner === 'fbx') {
-    const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
-    manager.addHandler(/\.tga$/i, new TGALoader(manager));
+    const {FBXLoader} = await import('./vendor/three/examples/jsm/loaders/FBXLoader.js');
     if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxText(plainText(data, 'FBX'));
     fbxArrays(data);
     const probed = await probe(own(data));
@@ -599,9 +687,8 @@ async function parse(bytes, fmt) {
     if (probed && probed.draws > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
     root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
   } else if (inner === 'obj') {
-    const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
-      import('./vendor/three/examples/jsm/loaders/MTLLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
-    manager.addHandler(/\.tga$/i, new TGALoader(manager));
+    const [{OBJLoader}, {MTLLoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
+      import('./vendor/three/examples/jsm/loaders/MTLLoader.js')]);
     const source = plainText(data, 'OBJ'), creators = [], read = new Set();
     let named = 0, mtlBytes = 0, materials = 0;
     objShape(source);
@@ -837,6 +924,7 @@ function notesList() {
   const r = model.refs, items = [];
   if (r?.missing.size) items.push('Missing from its file, so not shown: ' + some(r.missing) + '.');
   if (r?.refused.size) items.push('Refused, never fetched (outside this file): ' + some(r.refused) + '.');
+  if (r?.large.size) items.push(`Pictures too large for the previewer, so not shown (it shows pictures of up to ${number(MAX_SIDE)} × ${number(MAX_SIDE)} pixels, and as many pixels in all as eight of those): ${some(r.large)}.`);
   if (r?.lights) items.push(`This model has ${number(r.lights)} lights of its own, more than the previewer draws (${MAX_LIGHTS}), so it is shown in the previewer's light.`);
   if (r?.unsupported.size) items.push(`The previewer cannot open ${[...r.unsupported].join(', ')}. Download the model file to open it in a 3D program.`);
   const ul = $('#note-list'); ul.replaceChildren(...items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
