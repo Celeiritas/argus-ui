@@ -82,7 +82,8 @@ def _sniff(fmt, head, size=None):
     if fmt == 'obj': return bool(head) and b'\x00' not in head[:HEAD]           # a Windows COFF .obj has NULs at once
     if fmt == 'stl':
         if size is not None and len(head) >= 84 and size == 84 + 50 * struct.unpack_from('<I', head, 80)[0]: return True
-        return head.lstrip(b' \t\r\n')[:5].lower() == b'solid' and b'\x00' not in head[:HEAD]
+        text = head[3:] if head.startswith(BOM) else head          # as the previewer decides (reader/model.js asciiStl)
+        return text.lstrip(b' \t\r\n\x0b\x0c')[:5].lower() == b'solid' and b'\x00' not in head[:HEAD]
     if fmt == 'zip': return head[:4] == b'PK\x03\x04'
     return False
 
@@ -353,7 +354,7 @@ def _look_obj(info, raw, base, members, read):
 def _look_stl(info, raw):
     if not _sniff('stl', raw[:HEAD], len(raw)): raise ValueError(UNREADABLE.format('STL'))
     if len(raw) >= 84 and len(raw) == 84 + 50 * struct.unpack_from('<I', raw, 80)[0]: return
-    first = raw.lstrip()[:200].split(b'\n', 1)[0].decode('utf-8', errors='replace')
+    first = (raw[3:] if raw.startswith(BOM) else raw).lstrip()[:200].split(b'\n', 1)[0].decode('utf-8', errors='replace')
     _names(info, 'meshes', [first[5:].strip()])
 
 

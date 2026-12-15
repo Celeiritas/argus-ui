@@ -1,7 +1,7 @@
 // Argus UI - core: helpers, routing, sound, toasts, confirm dialog, rendering the task cards, Argus's eyes.
 // Load order matters (classic scripts share one global scope): core, fx, hold, wallpapers (data), wallpaper,
 // wallpaper-panel, scene, powers, olympus, plugins, alerts, devices, home, today-edit, main.
-let S = INIT, busy = false;
+let S = INIT, busy = false, strikes = 0;   // strikes: powers begun so far; a refresh fetched before one began is stale
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const wait = ms => new Promise(z => setTimeout(z, ms));
@@ -779,7 +779,7 @@ function addStone(c) {
   c.prepend(s);
 }
 const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
-async function refresh() { if (busy || holding()) return; try { const r = await fetch(url('api/state'), {cache: 'no-store'}); S = await r.json(); if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; loadLog(d); } }); settled('main'); } catch (e) {} }   /* reopened only if it was drawn again (render() writes only a change), and that is not a change of its own */
+async function refresh() { if (busy || holding()) return; const n = strikes; try { const r = await fetch(url('api/state'), {cache: 'no-store'}), next = await r.json(); if (busy || strikes !== n) return;   /* a strike began while the fetch was out (it may have ended already): its own refresh follows */ S = next; if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; loadLog(d); } }); settled('main'); } catch (e) {} }   /* reopened only if it was drawn again (render() writes only a change), and that is not a change of its own */
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo
 // right after marking, and the keyboard goes to it (the row it was on has left Today); after Undo, back to the button.
 // One request per task at a time. While it is on its way the task's button is busy, not disabled: a disabled button drops
