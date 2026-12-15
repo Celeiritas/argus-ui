@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.74.3 — 2026-12-15
+
+Two fragile readers found in a tech-debt sweep, each with a test that fails on 4.74.0.
+
+- **Medusa's record can no longer be lost.** `frozen.json` (what each paused task had on, so Resume can put it back) was read as "nothing frozen" when it could not be parsed, and the next Pause wrote the whole file back with only that one task in it: every other paused task's way back was gone, and those tasks stayed stopped and disabled with nothing on the page saying so. A file that is `null` stopped the Watch page from loading at all. Now a missing file is still nothing frozen; a file that can't be read, or isn't `{task: record}`, shows as nothing frozen (the page keeps working) with one log line, and Pause, Resume and Run refuse with *Medusa's record of paused tasks (frozen.json) can't be read, so nothing was changed. Fix it or move it aside, then try again.* and leave the file exactly as it was.
+- **A damaged weather cache no longer breaks the scene's weather for good.** A `~/.cache/argus-ui/sky.json` whose `at` was not a number (or `null`) made every `api/sky` request fail until the file was deleted by hand. It is now ignored and fetched again. Each answer is also a copy, so a refresh in another request can't change a reading while it is being sent, and the cache file is closed before it replaces the old one.
+- Tests: `tests/frozen_test.py` and `tests/sky_test.py` (no browser; `bash tests/run.sh frozen`, `bash tests/run.sh sky`, and in CI's models job).
+
 ## 4.74.0 — 2026-12-14
 
 - Mnemosyne keeps 3D models, and previews them on the phone. GLB, glTF, FBX, OBJ with its MTL, and STL come in through the bin like every other file (a model whose textures are separate files comes as one ZIP with them), a sorter proposes them as kind **3D model**, and the owner approves and holds to publish. The library keeps the original, served bound to its revision as other originals are. How it works, for the owner and for sorters: docs/mnemosyne-models.md.
