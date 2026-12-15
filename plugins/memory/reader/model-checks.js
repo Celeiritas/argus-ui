@@ -1,11 +1,25 @@
-// What the model previewer (model.js) shares with other scripts (4.74.2): a refusal's plain sentence, the parts a model
-// may be drawn in, and FBXLoader's polygon cutting watched as it runs.
+// What the model previewer (model.js) and its FBX probe (fbx-probe.js, a worker: 4.74.2) check alike: a refusal's plain
+// sentence, the parts a model may be drawn in, and FBXLoader's polygon cutting watched as it runs.
 import { ShapeUtils } from './vendor/three/build/three.module.js';
 
 export class Refusal extends Error { constructor(msg, link) { super(msg); this.link = link; } }     // a plain sentence for the owner
 
 export const MAX_NODES = 20000;
 export const TOO_MANY_PARTS = 'This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.';
+// What drawing it takes, once it is built: three.js draws each mesh, line or point cloud once, and a mesh of several
+// materials once for each group of its geometry. FBXLoader starts a group wherever a polygon's material differs from the
+// one before it, so a million triangles alternating two materials are a million draws (review, 4.74.1: about 0.9 s a
+// frame on a desktop). Counted as the renderer counts them, held to the parts a glTF or OBJ may have.
+export function drawCalls(root) {
+  let n = 0;
+  root.traverse(o => {
+    if (!o.isMesh && !o.isLine && !o.isPoints) return;
+    const groups = o.geometry?.groups?.length || 0;
+    n += Array.isArray(o.material) && groups ? groups : 1;
+  });
+  return n;
+}
+
 // FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
 // a polygon's corners when they repeat or crowd together, and with their cube when its edges cross (reviews, 4.74.0
 // and 4.74.1: 20,000 repeated corners took 14 s from an 874-byte file, a star of 4,096 corners 84 s). Its calls are

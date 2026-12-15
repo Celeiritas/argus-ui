@@ -42,4 +42,44 @@ const triangle = (packed = true) => fbx([
       ['Vertices', [['d', [0, 0, 0, 1, 0, 0, 0, 1, 0], packed]]], ['PolygonVertexIndex', [['i', [0, 1, -3], packed]]]]],
     ['Model', [['L', 2], ['S', 'Tri\0\x01Model'], ['S', 'Mesh']], [['Version', [['I', 232]]]]]]],
   ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]]]]]);
-module.exports = {fbx, mesh, triangle};
+// 4.74.2: what FBXLoader builds from links, not bytes (fbx-probe.js). A scene of these objects and links (child, parent,
+// and the property an OP link names)
+const ROOT = ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]];
+const scene = (objects, links) => fbx([ROOT, ['Objects', [], objects],
+  ['Connections', [], links.map(([c, p, prop]) => ['C', prop ? [['S', 'OP'], ['L', c], ['L', p], ['S', prop]] : [['S', 'OO'], ['L', c], ['L', p]]])]]);
+const ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const geometry = (id, vertices, indices, extra = []) => ['Geometry', [['L', id], ['S', 'G\0\x01Geometry'], ['S', 'Mesh']],
+  [['Vertices', [['d', vertices, true]]], ['PolygonVertexIndex', [['i', indices, true]]], ...extra]];
+const modelNode = (id, type = 'Mesh', name = 'M') => ['Model', [['L', id], ['S', name + '\0\x01Model'], ['S', type]], [['Version', [['I', 232]]]]];
+const skin = id => ['Deformer', [['L', id], ['S', 'Skin\0\x01Deformer'], ['S', 'Skin']], [['Version', [['I', 101]]]]];
+const cluster = (id, indexes = [], weights = []) => ['Deformer', [['L', id], ['S', 'Cl\0\x01SubDeformer'], ['S', 'Cluster']],
+  [...(indexes.length ? [['Indexes', [['i', indexes, false]]], ['Weights', [['d', weights, false]]]] : []), ['Transform', [['d', ONE, false]]], ['TransformLink', [['d', ONE, false]]]]];
+const TRI = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+// buildSkeleton compares each parent link of each Model with each Cluster of each Skin: a Model linked to the root
+// `parents` times, a Cluster linked to its Skin `clusters` times
+const skinLinks = (parents, clusters) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), skin(10), cluster(11)],
+  [[1, 2], [10, 1], ...Array(parents).fill([2, 0]), ...Array(clusters).fill([11, 10])]);
+// bindSkeleton binds a Skeleton for every pair of a Skin's links to a geometry and that geometry's links to a Model
+const bindLinks = n => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), modelNode(3, 'LimbNode', 'B'), skin(10), cluster(11)],
+  [[2, 0], [3, 11], ...Array.from({length: n}, () => [[1, 2], [10, 1], [11, 10]]).flat()]);
+// an animation curve of `keys` keys on one curve node, linked into its layer `times` times: each link is a track of its own
+const animation = (keys, curveNode = 40) => [
+  ['AnimationStack', [['L', 30], ['S', 'Take\0\x01AnimStack'], ['S', '']], []],
+  ['AnimationLayer', [['L', 31], ['S', 'Base\0\x01AnimLayer'], ['S', '']], []],
+  ['AnimationCurveNode', [['L', curveNode], ['S', 'T\0\x01AnimCurveNode'], ['S', '']], []],
+  ['AnimationCurve', [['L', 50], ['S', '\0\x01AnimCurve'], ['S', '']], [['KeyTime', [['d', Array.from({length: keys}, (_, i) => i * 46186158000 / 30), true]]],
+    ['KeyValueFloat', [['d', Array.from({length: keys}, (_, i) => Math.sin(i)), true]]]]]];
+const animLinks = (keys, times) => scene([geometry(1, TRI, [0, 1, -3]), modelNode(2), ...animation(keys)],
+  [[1, 2], [2, 0], [31, 30], [40, 2, 'Lcl Translation'], [50, 40, 'd|X'], ...Array(times).fill([40, 31])]);
+// `triangles` triangles whose material alternates between two: FBXLoader makes a geometry group (a draw) of each
+const materialGroups = triangles => scene([
+  geometry(1, TRI, Array.from({length: triangles}, () => [0, 1, -3]).flat(), [['LayerElementMaterial', [['I', 0]], [['MappingInformationType', [['S', 'ByPolygon']]],
+    ['ReferenceInformationType', [['S', 'IndexToDirect']]], ['Materials', [['i', Array.from({length: triangles}, (_, i) => i % 2), true]]]]]]),
+  modelNode(2), ['Material', [['L', 5], ['S', 'A\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]],
+  ['Material', [['L', 6], ['S', 'B\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]]],
+  [[1, 2], [2, 0], [5, 2], [6, 2]]);
+// an honest rigged model: a quad skinned to two bones, the second moved by a 30-key animation
+const rigged = () => scene([geometry(1, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], [0, 1, 2, -4]), modelNode(2), modelNode(3, 'LimbNode', 'Hip'), modelNode(4, 'LimbNode', 'Knee'),
+  skin(10), cluster(11, [0, 1], [1, 1]), cluster(12, [2, 3], [1, 1]), ...animation(30)],
+  [[1, 2], [2, 0], [3, 0], [4, 3], [10, 1], [11, 10], [12, 10], [3, 11], [4, 12], [31, 30], [40, 4, 'Lcl Translation'], [50, 40, 'd|X'], [40, 31]]);
+module.exports = {fbx, mesh, triangle, scene, skinLinks, bindLinks, animLinks, materialGroups, rigged};

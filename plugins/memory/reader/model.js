@@ -7,7 +7,7 @@
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
 import { Inflate, Unzlib, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
-import { Refusal, MAX_NODES, TOO_MANY_PARTS, cutting } from './model-checks.js';
+import { Refusal, MAX_NODES, TOO_MANY_PARTS, drawCalls, cutting } from './model-checks.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
@@ -494,6 +494,39 @@ function fbxArrays(d) {
   shape.end();
 }
 
+// FBXLoader's own work can grow with how an FBX's objects are linked rather than with its size (fbx-probe.js says how),
+// past anything counted above. So an FBX is first read by a worker, off this page's thread, and the worker is stopped
+// when it takes more than PROBE_MS; only a file it read in time is read here (the page then waits about as long as the
+// worker took, once). Where this browser cannot start a module worker, the FBX is read here as before 4.74.2: every
+// check above and cutting() still apply, but a file built this way can hold the page.
+const PROBE_MS = 8000, PROBE_START_MS = 30000;
+const TOO_SLOW = 'This model takes too long to read: the previewer stopped after 8 seconds so that this page stays usable. Download the model file to open it in a 3D program.';
+function probe(buffer) {
+  let worker;
+  try { worker = new Worker(new URL('fbx-probe.js', import.meta.url), {type: 'module'}); } catch (_) { return Promise.resolve(null); }
+  return new Promise((ok, fail) => {
+    let timer = 0, still = 0, started = 0;
+    const end = () => { clearTimeout(timer); clearTimeout(still); worker.terminate(); };
+    timer = setTimeout(() => { end(); ok(null); }, PROBE_START_MS);         // the worker's own files did not load: as before
+    worker.onerror = ev => { ev.preventDefault(); end(); if (started) fail(new Refusal(SAY.broken)); else ok(null); };
+    worker.onmessageerror = () => { end(); fail(new Refusal(SAY.broken)); };
+    worker.onmessage = ({data: m}) => {
+      if (m?.ready && !started) {
+        started = performance.now(); clearTimeout(timer);
+        worker.postMessage(buffer, [buffer]);
+        timer = setTimeout(() => { end(); fail(new Refusal(TOO_SLOW)); }, PROBE_MS);
+        still = setTimeout(() => loading('Still reading the model. The previewer stops after 8 seconds.', 1, 1), 2000);
+        loading('Reading the model', 1, 1);
+        return;
+      }
+      end();
+      if (m?.ok) ok({...m, waited: Math.round(performance.now() - started)});
+      else if (m?.refusal) fail(new Refusal(m.refusal, m.link || undefined));
+      else { console.warn('model previewer: the FBX probe said', m?.error); fail(new Refusal(SAY.broken)); }
+    };
+  });
+}
+
 async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
@@ -519,6 +552,9 @@ async function parse(bytes, fmt) {
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
     if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxText(plainText(data, 'FBX'));
     fbxArrays(data);
+    const probed = await probe(own(data));
+    model.probe = probed;
+    if (probed && probed.draws > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
     root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
@@ -554,6 +590,7 @@ async function parse(bytes, fmt) {
     root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({name: 'STL surface', color: 0xb9b2a6, roughness: 0.8, metalness: 0,
       vertexColors: Boolean(geometry.hasColors)})));
   } else throw new Refusal(SAY.broken);
+  if (drawCalls(root) > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
   if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
   return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
 }
@@ -618,7 +655,7 @@ function count(root, animations, associations = null) {
 }
 
 // ---- the view ------------------------------------------------------------------------------------------------------
-const model = {bytes: null, fmt: '', info: null, refs: null, counts: null, materials: [], textures: [], fromDevice: false, kept: false};
+const model = {bytes: null, fmt: '', info: null, refs: null, counts: null, materials: [], textures: [], fromDevice: false, kept: false, probe: null};
 const canvas = $('#view');
 let renderer = null, scene = null, camera = null, controls = null, root = null, studio = null, plain = null;
 let frames = 0, pending = false, dirty = false, wireframe = false, plainLight = false, disposed = false, lastGpu = null, ro = null;
@@ -957,7 +994,7 @@ window.mnemosyneModel = {                     // for tests and the curious: what
     counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
     swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
     missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
-    gpu: renderer ? {...renderer.info.memory} : lastGpu}),
+    gpu: renderer ? {...renderer.info.memory} : lastGpu, probe: model.probe}),
   sample(x = 0.5, y = 0.5, r = 12) {           // the average colour of a square of the view, drawn now
     if (!renderer || disposed) return null;
     draw();

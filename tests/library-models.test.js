@@ -10,6 +10,7 @@
 // 44 px targets, no sideways scroll, no page errors. When this browser has no WebGL even with SwiftShader, it says so and
 // runs every check that needs no pixels. From the review of 4.74.0: a ZIP whose file unpacks past its stated size, a kept
 // copy that changed or cannot be checked, a refusal with a long name at 375 px, and counts that mean the same in every format.
+// 4.74.2: an FBX is read first by a worker that is stopped after 8 s (fbx-probe.js); crafted links are refused in time.
 const {BASE, check, page, noOverflow, shot, run} = require('./lib');
 const {chromium} = require('playwright');
 const fs = require('fs'), path = require('path'), os = require('os'), zlib = require('zlib'), {execFileSync} = require('child_process');
@@ -548,6 +549,31 @@ run(async browser => {
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
     const five = await state(q);
     check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);
+    check(five.probe?.ok && five.probe.draws === 1, `and was read first by the FBX probe, off the page's thread (${JSON.stringify(five.probe)})`);
+    // 4.74.2: what FBXLoader builds from how the objects are linked is read by a worker that is stopped after 8 s. Each of
+    // these took far longer on the page's own thread (desktop: about 22 s, 25 s and 16 s), freezing it; now each is refused
+    // within the limit while a timer on the page keeps firing. A million alternating material groups (0.9 s a frame) are
+    // refused for their draws.
+    const {skinLinks, bindLinks, animLinks, materialGroups, rigged} = require('./fbx-binary');
+    const ticking = () => q.evaluate(() => { const t = window.__ticks || []; let gap = 0; for (let i = 1; i < t.length; i++) gap = Math.max(gap, t[i] - t[i - 1]); return {n: t.length, gap: Math.round(gap)}; });
+    await q.addInitScript(() => { window.__ticks = []; setInterval(() => window.__ticks.push(performance.now()), 50); });
+    for (const [what, body] of [['Skin Clusters each compared with 60,000 links of a Model', skinLinks(60000, 60000)],
+                                ['a skeleton bound for 1,300 × 1,300 pairs of links', bindLinks(1300)],
+                                ['an animation curve of 20,000 keys linked 700 times into its layer', animLinks(20000, 700)]]) {
+      r = await serve('fbx', body);
+      const tick = await ticking();
+      check(r.got === 'refused' && /takes too long to read/.test(r.said) && r.t < 8000 + 6000 && tick.gap < 1500,
+        `an FBX of ${what} (${Math.round(body.length / 1024)} KB) is refused in ${r.t} ms, the page ticking all the while (${tick.n} ticks, longest gap ${tick.gap} ms): ${r.said}`);
+    }
+    r = await serve('fbx', materialGroups(100000));
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 6000, `an FBX of 100,000 triangles alternating two materials (100,000 draws) is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', materialGroups(1000));
+    const grouped = await state(q);
+    check(r.got !== 'refused' && grouped.counts?.triangles === 1000 && grouped.probe?.draws === 1000, `the same of 1,000 triangles opens (${JSON.stringify(grouped.counts)}, probe ${JSON.stringify(grouped.probe)}): ${r.said}`);
+    r = await serve('fbx', rigged());
+    const rig = await state(q);
+    check(r.got !== 'refused' && rig.counts?.triangles === 2 && rig.counts.bones === 2 && rig.counts.animations === 1 && rig.probe?.tracks === 1,
+      `an honest FBX skinned to two bones with a 30-key animation opens (${JSON.stringify(rig.counts)}, probe ${JSON.stringify(rig.probe)}): ${r.said}`);
     r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
     const line = await state(q);
     check(r.got !== 'refused' && line.counts?.triangles === 1, `an ASCII STL written on one line opens (${JSON.stringify(line.counts)})`);
@@ -573,6 +599,10 @@ run(async browser => {
     check(r.got !== 'refused' && labelled.textures.join() === 'Base Color.png', `a glTF texture named by its uri is labelled as the card names it: ${labelled.textures.join(', ')} (${r.said})`);
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
+    await q.addInitScript(() => { delete window.Worker; });                      // a browser without workers reads it on the page
+    r = await serve('fbx', triangle());
+    const unprobed = await state(q);
+    check(r.got !== 'refused' && unprobed.counts?.triangles === 1 && unprobed.probe === null, `without workers an FBX is read on the page as before (${JSON.stringify(unprobed.counts)}, probe ${unprobed.probe})`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }
