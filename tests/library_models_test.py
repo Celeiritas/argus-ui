@@ -95,6 +95,15 @@ class ModelCase(unittest.TestCase):
 
 
 class SniffTest(ModelCase):
+    def test_an_ascii_stl_is_recognised_as_the_previewer_recognises_it(self):
+        # 4.74.1: a byte order mark, leading spaces and capitals, as reader/model.js asciiStl accepts them
+        facet = b'facet normal 0 0 1\n outer loop\n vertex 0 0 0\n vertex 1 0 0\n vertex 0 1 0\n endloop\nendfacet\n'
+        for start in (b'solid Leaf\n', models.BOM + b'solid Leaf\n', b'        solid Leaf\n', b'SOLID Leaf\n', models.BOM + b'  Solid Leaf\n'):
+            body = start + facet + b'endsolid\n'
+            self.assertEqual(models.sniff('leaf.stl', body[:models.HEAD], self.write(body, 'leaf.stl')), 'stl', start)
+            self.assertEqual(self.inspect(body, 'leaf.stl')['names']['meshes'], ['Leaf'], start)
+        self.assertIsNone(models.sniff('x.stl', b'xsolid\n' + facet, self.write(b'xsolid\n' + facet, 'x.stl')))
+
     def test_sniff_believes_the_suffix_only_when_the_bytes_agree(self):
         stl = (FIX / 'cube.stl').read_bytes()
         table = [
