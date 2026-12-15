@@ -25,5 +25,19 @@ run(async b => {
   check(await p.evaluate(() => window.rhDone) === 1, 'the hold completes and sends once');
   await p.evaluate(() => refresh()); await p.waitForTimeout(300);
   check(await p.evaluate(() => !document.getElementById('rh')), 'after the hold, the next refresh draws the page again');
+  // a power that begins and ends while a refresh is out (a quick strike, a slow phone link): the old answer is dropped,
+  // even though busy is false again by the time it lands (#96 review 5)
+  let open2, asked2 = false; const gate2 = new Promise(r => { open2 = r; });
+  await p.unroute(/api\/state/);
+  await p.route(/api\/state/, async route => { asked2 = true; await gate2; await route.continue(); });
+  await p.evaluate(() => { window.rhRefresh = refresh(); });
+  for (let i = 0; i < 50 && !asked2; i++) await p.waitForTimeout(100);
+  check(asked2, 'a second refresh() has a state request out');
+  await p.evaluate(() => { busy = true; strikes++; S = {...S, rhMark: 1}; busy = false; });   // the strike and its own refresh, done
+  open2(); await p.evaluate(() => window.rhRefresh);
+  check(await p.evaluate(() => S.rhMark === 1), 'the answer fetched before the strike began does not replace the newer state');
+  await p.unroute(/api\/state/);
+  await p.evaluate(() => refresh()); await p.waitForTimeout(300);
+  check(await p.evaluate(() => S.rhMark === undefined), 'the next refresh takes the state again');
   check(p.errors.length === 0, 'no page errors ' + p.errors.join(' | '));
 });
