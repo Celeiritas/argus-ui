@@ -7,6 +7,7 @@
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
 import { Inflate, Unzlib, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
+import { Refusal, MAX_NODES, TOO_MANY_PARTS, cutting } from './model-checks.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
@@ -33,7 +34,6 @@ const libraryLink = new URL('memory', base).href;
 const size = n => n < 1024 ? `${n} bytes` : n < MB ? `${Math.round(n / 1024)} KB` : `${(n / MB).toFixed(1)} MB`;
 const number = n => Number(n).toLocaleString('en');
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}); };
-class Refusal extends Error { constructor(msg, link) { super(msg); this.link = link; } }     // a plain sentence for the owner
 
 const SAY = {
   link: 'This link to a model is not complete. Open the model from the library.',
@@ -236,7 +236,7 @@ function cleanGltf(doc, notes) {
   return doc;
 }
 const GLTF_ITEMS = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16}, GLTF_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4};
-const MAX_NODES = 20000, MAX_NAMES = 100000, TOO_MANY_PARTS = 'This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.';
+const MAX_NAMES = 100000;
 // The glTF the loader parses: its images' declared types limited to pictures (a blob it makes is never HTML or script)
 function gltfInput(data, inner, notes) {
   const json = bytes => { try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^﻿/, '')); } catch (_) { throw new Refusal(SAY.broken); } };
@@ -293,65 +293,6 @@ function inflatesTo(src, size) {
 // triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
 const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
 const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
-// FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
-// a polygon's corners when they repeat or crowd together, and with their cube when its edges cross (reviews, 4.74.0
-// and 4.74.1: 20,000 repeated corners took 14 s from an 874-byte file, a star of 4,096 corners 84 s). Its calls are
-// watched while the FBX is read (cutting()): a convex polygon of more than 16 corners is cut as a fan, in time that
-// grows with its corners (up to 200,000); another goes to earcut only up to 512 corners (0.15 s at worst on a
-// desktop), and polygons that take more than 3 s in all are refused.
-const CONVEX_CORNERS = 200000, ODD_CORNERS = 512, CUTTING_MS = 3000;
-const TOO_ODD = 'This FBX has polygons with too many corners for the previewer to cut into triangles. Download the model file to open it in a 3D program.';
-// 1 or -1 when the polygon turns the same way at every corner where it turns (a repeated corner or a straight one,
-// within rounding, is passed, a turn straight back is not), once round (x and y each change direction at most twice); otherwise 0
-function convex(c) {
-  const k = c.length; let first = null, px = 0, py = 0, turn = 0, sx = 0, sy = 0, fx = 0, fy = 0, m = 0;
-  for (let i = 0; i < k; i++) m = Math.max(m, Math.abs(c[i].x), Math.abs(c[i].y));
-  const step = (ex, ey) => {
-    if (first) {                                           // straight within rounding: points placed along a slanted edge
-      const z = px * ey - py * ex, near = 1e-12 * m * (Math.hypot(px, py) + Math.hypot(ex, ey));
-      if (!Number.isFinite(z)) return false;
-      if (Math.abs(z) > near) { const t = Math.sign(z); if (turn && t !== turn) return false; turn = t; }
-      else if (px * ex + py * ey <= 0) return false;
-    } else first = [ex, ey];
-    px = ex; py = ey; return true;
-  };
-  for (let i = 0; i < k; i++) {
-    const a = c[i], b = c[(i + 1) % k], ex = b.x - a.x, ey = b.y - a.y;
-    if (!Number.isFinite(ex) || !Number.isFinite(ey)) return 0;
-    if (!ex && !ey) continue;
-    if (!step(ex, ey)) return 0;
-    if (ex) { const u = Math.sign(ex); if (sx && u !== sx) fx++; sx = u; }
-    if (ey) { const u = Math.sign(ey); if (sy && u !== sy) fy++; sy = u; }
-  }
-  if (!first || !step(first[0], first[1])) return 0;                  // and round the corner where it started
-  return fx <= 2 && fy <= 2 ? turn : 0;
-}
-function cutting(read) {
-  const shapes = THREE.ShapeUtils, cut = shapes.triangulateShape;
-  let spent = 0;
-  shapes.triangulateShape = function (contour, holes) {
-    let k = contour.length;
-    if (k <= 16) return cut.call(this, contour, holes);
-    if (k > CONVEX_CORNERS) throw new Refusal(TOO_ODD);
-    if (contour[k - 1].equals(contour[0])) { contour.pop(); k--; }        // as ShapeUtils does
-    const turn = holes?.length ? 0 : convex(contour);
-    if (turn) {                                            // a fan, wound as earcut winds its triangles (counter-clockwise),
-      const faces = [], o = contour[0];                    // kept only when every triangle of it turns that way, within
-      let ok = true, m = 0;                                // rounding (a straight run gives triangles of no area)
-      for (let i = 0; i < k; i++) m = Math.max(m, Math.abs(contour[i].x), Math.abs(contour[i].y));
-      for (let i = 1; i < k - 1 && ok; i++) {
-        const a = contour[i], b = contour[i + 1], ax = a.x - o.x, ay = a.y - o.y, bx = b.x - o.x, by = b.y - o.y, z = ax * by - ay * bx;
-        if (z * turn < -1e-12 * m * (Math.hypot(ax, ay) + Math.hypot(bx, by))) ok = false;
-        faces.push(turn > 0 ? [0, i, i + 1] : [0, i + 1, i]);
-      }
-      if (ok) return faces;
-    }
-    if (k > ODD_CORNERS) throw new Refusal(TOO_ODD);
-    const t = performance.now();
-    try { return cut.call(this, contour, holes); } finally { if ((spent += performance.now() - t) > CUTTING_MS) throw new Refusal(TOO_ODD); }
-  };
-  try { return read(); } finally { shapes.triangulateShape = cut; }
-}
 // What FBXLoader builds from an FBX's objects, binary or text, before it builds any of it: each geometry's polygon
 // indices, and again for every morph channel of a BlendShape on it (each rebuilds the geometry: review, 4.74.1: 30
 // channels on a million quads took 49 s and 2.4 GB from 44 KB); Models (each is drawn on its own); NURBS curves, whose
