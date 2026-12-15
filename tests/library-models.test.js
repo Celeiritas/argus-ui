@@ -558,13 +558,24 @@ run(async browser => {
     const ticking = () => q.evaluate(() => { const t = window.__ticks || []; let gap = 0; for (let i = 1; i < t.length; i++) gap = Math.max(gap, t[i] - t[i - 1]); return {n: t.length, gap: Math.round(gap)}; });
     await q.addInitScript(() => { window.__ticks = []; setInterval(() => window.__ticks.push(performance.now()), 50); });
     // (4.74.2, review 2: each repeated link names another property, as an exact repeat is now refused at once, below)
-    for (const [what, body] of [['Skin Clusters each compared with 60,000 links of a Model', skinLinks(60000, 60000)],
-                                ['an animation curve of 20,000 keys linked 700 times into its layer', animLinks(20000, 700)]]) {
+    for (const [what, body] of [['Skin Clusters each compared with 60,000 links of a Model', skinLinks(60000, 60000)]]) {
       r = await serve('fbx', body);
       const tick = await ticking();
       check(r.got === 'refused' && /takes too long to read/.test(r.said) && r.t < 8000 + 6000 && tick.gap < 1500,
         `an FBX of ${what} (${Math.round(body.length / 1024)} KB) is refused in ${r.t} ms, the page ticking all the while (${tick.n} ticks, longest gap ${tick.gap} ms): ${r.said}`);
     }
+    // review 3 (4.74.2): an animation's keys are counted per link before it is read (FBXLoader makes a track of every link
+    // of a curve node into its layer, and matches each track's keys one by one): an animation curve of 20,000 keys
+    // linked 700 times (the probe stopped it at 8 s) or 30 times (each a track: 12 billion keys squared) is refused at
+    // once, and so is one of 1,000 keys linked 4,001 times (4 million keys); 20,000 keys linked once open
+    for (const [what, body] of [['20,000 keys linked 700 times', animLinks(20000, 700)], ['20,000 keys linked 30 times', animLinks(20000, 30)],
+                                ['1,000 keys linked 4,001 times', animLinks(1000, 4001)]]) {
+      r = await serve('fbx', body);
+      check(r.got === 'refused' && /more animation than the previewer can build/.test(r.said) && r.t < 4000, `an FBX of an animation curve of ${what} into its layer is refused in ${r.t} ms: ${r.said}`);
+    }
+    r = await serve('fbx', animLinks(20000, 1));
+    const longCurve = await state(q);
+    check(r.got !== 'refused' && longCurve.counts?.animations === 1 && longCurve.probe?.keys === 20000, `one of 20,000 keys linked once opens (probe ${JSON.stringify(longCurve.probe)}): ${r.said}`);
     // review 2 (4.74.2): a skeleton bound for every pair of links is counted as its bone slots before it is read
     r = await serve('fbx', bindLinks(1300));
     check(r.got === 'refused' && /more than 500,000 bones/.test(r.said) && r.t < 4000, `an FBX binding a skeleton for 1,300 × 1,300 pairs of links is refused for its bones in ${r.t} ms: ${r.said}`);
@@ -603,6 +614,15 @@ run(async browser => {
     check(r.got === 'refused' && /repeats the same link between two objects/.test(r.said) && r.t < 4000, `a text FBX with a link written 66 times is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', () => Array.from({length: 66}, (_, i) => `\tC: "O${i}",1,2,"a","x${i}"\n`).join('')));
     check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `so is one written 66 times, each of another type and last property, as FBXLoader drops both: ${r.said}`);
+    const textAnim = (keys, times) => textFbx([0, 1, -3]).replace('}\nConnections:  {\n', '\tAnimationStack: 30, "AnimStack::Take", "" {\n\t}\n' +
+      '\tAnimationLayer: 31, "AnimLayer::Base", "" {\n\t}\n\tAnimationCurveNode: 40, "AnimCurveNode::T", "" {\n\t}\n\tAnimationCurve: 50, "AnimCurve::", "" {\n' +
+      `\t\tKeyTime: *${keys} {\n\t\t\ta: ${Array.from({length: keys}, (_, i) => i * 1539538600).join(',')}\n\t\t}\n` +
+      `\t\tKeyValueFloat: *${keys} {\n\t\t\ta: ${Array.from({length: keys}, (_, i) => i % 7).join(',')}\n\t\t}\n\t}\n}\nConnections:  {\n` +
+      '\tC: "OO",31,30\n\tC: "OP",40,2,"Lcl Translation"\n\tC: "OP",50,40,"d|X"\n' + Array.from({length: times}, (_, i) => `\tC: "OP",40,31,"p${i}"\n`).join(''));
+    r = await serve('fbx', textAnim(20000, 30));
+    check(r.got === 'refused' && /more animation than the previewer can build/.test(r.said) && r.t < 4000, `so is a text FBX of an animation curve of 20,000 keys linked 30 times into its layer, in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', textAnim(30, 1));
+    check(r.got !== 'refused' && (await state(q)).counts?.animations === 1, `a text FBX of an animation curve of 30 keys opens: ${r.said}`);
     r = await serve('fbx', typedLinks(1000, 30000));
     check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `a binary FBX of an animation curve node linked into its layer 30,000 times, each of another type, is refused in ${r.t} ms: ${r.said}`);
     r = await serve('fbx', repeats(17, 61));
@@ -738,6 +758,57 @@ run(async browser => {
     const aliased = await state(q);
     check(r.got !== 'refused' && aliased.counts?.materials === 40 && aliased.counts.textures === 1 && aliased.gpu?.textures <= 2 && !(await notesNow()),
       `a GLB of 40 images of buffer views of the same bytes decodes the picture once (${JSON.stringify(aliased.counts)}, GPU ${JSON.stringify(aliased.gpu)}): ${r.said}`);
+    // review 3 (4.74.2): three.js puts a picture on the GPU once for each way its textures are set up (108 glTF samplers
+    // of one 4096 × 4096 picture made 109 GPU textures and held the page 22.7 s): every texture of a picture now takes the
+    // first one's set-up, all but its colour space. 108 samplers of one picture, each material using it as a colour
+    // (sRGB) and a data (linear) map, are two GPU textures; so are an FBX's 8 Textures of one picture in 4 wrap modes.
+    const glbWith = (pngs, materials, textures, samplers = []) => {
+      const views = [{buffer: 0, byteLength: 36}, {buffer: 0, byteOffset: 36, byteLength: 24}], parts = [tri5];
+      let off = tri5.length;
+      for (const b of pngs) { const pad = (4 - b.length % 4) % 4; views.push({buffer: 0, byteOffset: off, byteLength: b.length}); parts.push(b, Buffer.alloc(pad)); off += b.length + pad; }
+      const bin = Buffer.concat(parts), doc = {asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+        meshes: [{primitives: materials.map((_, i) => ({attributes: {POSITION: 0, TEXCOORD_0: 1}, material: i}))}], materials, textures,
+        images: pngs.map((_, i) => ({bufferView: 2 + i, mimeType: 'image/png'})), ...(samplers.length ? {samplers} : {}),
+        accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'}],
+        bufferViews: views, buffers: [{byteLength: bin.length}]};
+      let js = Buffer.from(JSON.stringify(doc)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+      const part = (type, d) => { const h = Buffer.alloc(8); h.writeUInt32LE(d.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, d]); };
+      const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
+      return Buffer.concat([head, part(0x4e4f534a, js), part(0x004e4942, bin)]);
+    };
+    const samplers = [];
+    for (const s of [33071, 33648, 10497]) for (const t of [33071, 33648, 10497]) for (const mag of [9728, 9729]) for (const min of [9728, 9729, 9984, 9985, 9986, 9987]) samplers.push({wrapS: s, wrapT: t, magFilter: mag, minFilter: min});
+    r = await serve('glb', glbWith([sized(64, 64)], samplers.map((_, i) => ({pbrMetallicRoughness: {baseColorTexture: {index: i}, metallicRoughnessTexture: {index: (i + 1) % 108}}})),
+      samplers.map((_, i) => ({source: 0, sampler: i})), samplers));
+    const sampled = await state(q);
+    check(r.got !== 'refused' && sampled.counts?.materials === 108 && sampled.counts.textures === 1 && sampled.gpu?.textures <= 2 && !(await notesNow()),
+      `a GLB of one picture under 108 samplers is put on the GPU once per colour space (${JSON.stringify(sampled.counts)}, GPU ${JSON.stringify(sampled.gpu)}, ${r.t} ms): ${r.said}`);
+    r = await serve('fbx', pictured(png, 'a.png', 8, 1, false, true));
+    const wrapped = await state(q);
+    check(r.got !== 'refused' && wrapped.counts?.materials === 8 && wrapped.counts.textures === 1 && wrapped.gpu?.textures <= 2,
+      `an FBX of 8 Textures of one picture in 4 wrap modes is put on the GPU once (${JSON.stringify(wrapped.counts)}, GPU ${JSON.stringify(wrapped.gpu)}): ${r.said}`);
+    // a picture used in two colour spaces is two GPU textures, so it counts twice: seven pictures of 4096 × 4096 and an
+    // eighth used as a colour and a data map are past what one model may show, and its data map is left out and listed
+    const eight = [...Array.from({length: 7}, (_, i) => apart(sized(4096, 4096, false), i)), sized(4096, 4096)];
+    r = await serve('glb', glbWith(eight, [...Array.from({length: 7}, (_, i) => ({pbrMetallicRoughness: {baseColorTexture: {index: i}}})),
+      {pbrMetallicRoughness: {baseColorTexture: {index: 7}, metallicRoughnessTexture: {index: 8}}}], [...Array.from({length: 8}, (_, i) => ({source: i})), {source: 7, sampler: 0}], [{}]));   // (GLTFLoader keeps one texture per picture and sampler)
+    const spaces = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && spaces.counts?.textures === 1 && spaces.gpu?.textures <= 2 && /^Pictures past what one model may show.*: image 8 \(4,096 × 4,096 pixels\)\.$/.test(bigNote),
+      `a picture of 4096 × 4096 in two colour spaces counts twice against the model's pixels (${JSON.stringify(spaces.counts)}, GPU ${JSON.stringify(spaces.gpu)}): ${bigNote}`);
+    // review 3 (4.74.2): GLTFLoader copies out each buffer view it reads, so views over the same bytes are each a copy (400
+    // over one 30 MB region crashed the tab): views that add up to more than 160 MB are refused at once
+    const region = Buffer.alloc(4 * MB); sized(64, 64).copy(region);
+    const fatDoc = {asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}], meshes: [{primitives: [{attributes: {POSITION: 0}, material: 0}]}],
+      materials: [{pbrMetallicRoughness: {baseColorTexture: {index: 0}}}], textures: Array.from({length: 41}, (_, i) => ({source: i})),
+      images: Array.from({length: 41}, (_, i) => ({bufferView: 1 + i, mimeType: 'image/png'})),
+      accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}],
+      bufferViews: [{buffer: 0, byteLength: 36}, ...Array.from({length: 41}, () => ({buffer: 0, byteOffset: 36, byteLength: region.length}))], buffers: [{byteLength: 36 + region.length}]};
+    const fatBin = Buffer.concat([tri5.subarray(0, 36), region]);
+    let fatJs = Buffer.from(JSON.stringify(fatDoc)); fatJs = Buffer.concat([fatJs, Buffer.alloc((4 - fatJs.length % 4) % 4, 0x20)]);
+    const fatPart = (type, d) => { const h = Buffer.alloc(8); h.writeUInt32LE(d.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, d]); };
+    const fatHead = Buffer.alloc(12); fatHead.writeUInt32LE(0x46546c67, 0); fatHead.writeUInt32LE(2, 4); fatHead.writeUInt32LE(12 + 8 + fatJs.length + 8 + fatBin.length, 8);
+    r = await serve('glb', Buffer.concat([fatHead, fatPart(0x4e4f534a, fatJs), fatPart(0x004e4942, fatBin)]));
+    check(r.got === 'refused' && /buffer views add up to more than 160 MB/.test(r.said) && r.t < 4000, `a GLB of 41 picture views over one 4 MB region (164 MB of copies) is refused in ${r.t} ms: ${r.said}`);
     const mapped = (n, map) => tri4 + 'vt 0 0\nvt 1 0\nvt 0 1\nmtllib m.mtl\n' + Array.from({length: n}, (_, i) => `usemtl m${i}\nf 1/1 2/2 3/3\n`).join('');
     const mtl = (n, map) => Array.from({length: n}, (_, i) => `newmtl m${i}\nmap_Kd ${map}\n`).join('');
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from(mapped(5))}, {name: 'm.mtl', data: Buffer.from(mtl(5, 'p.png'))}, {name: 'p.png', data: png}]));
@@ -758,6 +829,10 @@ run(async browser => {
     check(r.got !== 'refused' && unprobed.counts?.triangles === 1 && unprobed.probe === null, `without workers an FBX is read on the page as before (${JSON.stringify(unprobed.counts)}, probe ${unprobed.probe})`);
     r = await serve('fbx', require('./fbx-binary').reused(200, 30001));
     check(r.got === 'refused' && /more than 6 million triangles/.test(r.said), `and what it draws is counted there too, before the first frame (4.74.2): ${r.said}`);
+    // review 3 (4.74.2): an animation curve linked into its layer again and again is counted there too (100,000 keys
+    // linked 65 times held the page over 10 minutes without a worker)
+    r = await serve('fbx', animLinks(20000, 30));
+    check(r.got === 'refused' && /more animation than the previewer can build/.test(r.said) && r.t < 4000, `and so are an animation's keys, linked 30 times (${r.t} ms): ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
     await q.close();
   }

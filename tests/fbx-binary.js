@@ -113,14 +113,16 @@ const relinkedWeights = (n, times, same = false) => scene([geometry(1, TRI, [0, 
 const twice = () => rigged([[11, 10]]);
 // pictures inside an FBX: `uses` Textures (each of its own Material and Model) of one embedded picture (a Video's
 // Content) named `file`, or `pictures` Videos of the same bytes (or of bytes[v] named file[v], given lists), each used
-// once; with `unused`, the Textures are linked to no Material
-const pictured = (bytes, file, uses = 1, pictures = 1, unused = false) => {
+// once; with `unused`, the Textures are linked to no Material; with `wrapped`, Texture i is set to wrap (or clamp) its
+// picture as the two low bits of i say (WrapModeU, WrapModeV: four set-ups of one picture)
+const pictured = (bytes, file, uses = 1, pictures = 1, unused = false, wrapped = false) => {
   const uv = ['LayerElementUV', [['I', 0]], [['MappingInformationType', [['S', 'ByPolygonVertex']]], ['ReferenceInformationType', [['S', 'Direct']]], ['UV', [['d', [0, 0, 1, 0, 0, 1], true]]]]];
   const objects = [geometry(1, TRI, [0, 1, -3], [uv])], links = [], nameOf = v => Array.isArray(file) ? file[v] : v + file;
   for (let v = 0; v < pictures; v++) objects.push(['Video', [['L', 7000 + v], ['S', 'V\0\x01Video'], ['S', 'Clip']], [['RelativeFilename', [['S', nameOf(v)]]], ['Content', [['R', Array.isArray(bytes) ? bytes[v] : bytes]]]]]);
   for (let i = 0; i < Math.max(uses, pictures); i++) {
     objects.push(modelNode(1000 + i), ['Material', [['L', 2000 + i], ['S', 'A\0\x01Material'], ['S', '']], [['ShadingModel', [['S', 'phong']]]]],
-      ['Texture', [['L', 3000 + i], ['S', 'T\0\x01Texture'], ['S', '']], [['FileName', [['S', nameOf(i % pictures)]]], ['RelativeFilename', [['S', nameOf(i % pictures)]]]]]);
+      ['Texture', [['L', 3000 + i], ['S', 'T\0\x01Texture'], ['S', '']], [['FileName', [['S', nameOf(i % pictures)]]], ['RelativeFilename', [['S', nameOf(i % pictures)]]],
+        ...(wrapped ? [['Properties70', [], [['P', [['S', 'WrapModeU'], ['S', 'enum'], ['S', ''], ['S', ''], ['I', i & 1]]], ['P', [['S', 'WrapModeV'], ['S', 'enum'], ['S', ''], ['S', ''], ['I', (i >> 1) & 1]]]]]] : [])]]);
     links.push([1, 1000 + i], [1000 + i, 0], [2000 + i, 1000 + i], [7000 + i % pictures, 3000 + i]);
     if (!unused) links.push([3000 + i, 2000 + i, 'DiffuseColor']);
   }
