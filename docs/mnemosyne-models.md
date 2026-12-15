@@ -76,7 +76,7 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   it starts with "solid" (after one byte order mark and ASCII spaces only, in any case, with no NUL in its first 4096
   bytes), on the server and in the previewer alike.
 - An FBX is read twice (4.74.2): first in a worker (`reader/model-worker.js`) by the same checks and loader (its
-  packed arrays are unpacked there to be checked), with no picture loaded, which the page stops once it has taken **6 seconds on this device**; only then by the page, to be drawn.
+  packed arrays are unpacked there to be checked), with no picture loaded, which the page stops once it has taken **20 seconds on this device**; only then by the page, to be drawn.
   FBXLoader has costs that small crafted files multiply (skin clusters, skeleton binding, animation curves and
   layers), and a page cannot stop a loader it runs itself, so the page is held at most about as long as the worker
   took. The worker also counts draws: an FBX of more than 20,000 (a mesh is drawn once for each run of polygons

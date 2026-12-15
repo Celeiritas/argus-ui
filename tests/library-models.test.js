@@ -548,14 +548,14 @@ run(async browser => {
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
     const five = await state(q);
     check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);
-    // 4.74.2: an FBX is read first in a worker that is stopped after 6 s on this device (FBXLoader's own cost paths:
+    // 4.74.2: an FBX is read first in a worker that is stopped after 20 s on this device (FBXLoader's own cost paths:
     // skin clusters, skeleton binding, animation curves), and a model of more than 20,000 draws (material groups) is refused
     const {skinned, striped} = require('./fbx-binary');
     await q.addInitScript(() => { let last = performance.now(); window.longestPause = 0;          // the page's longest pause while it waits
       setInterval(() => { const now = performance.now(); window.longestPause = Math.max(window.longestPause, now - last); last = now; }, 20); });
-    r = await serve('fbx', skinned(150000, 150000));
-    check(r.got === 'refused' && /takes too long to read \(more than 6 seconds on this device\)/.test(r.said) && r.t < 12000,
-      `an FBX whose skin FBXLoader takes 9 times what 50,000 links took (under 6 s on a fast CI runner, 23 s here) is stopped and refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', skinned(200000, 200000), 60000);
+    check(r.got === 'refused' && /takes too long to read \(more than 20 seconds on this device\)/.test(r.said) && r.t < 26000,
+      `an FBX whose skin FBXLoader takes 16 times what 50,000 links took (under 6 s on a fast CI runner, 23 s here) is stopped and refused in ${r.t} ms: ${r.said}`);
     const pause = await q.evaluate(() => window.longestPause);
     check(pause < 1000, `and the page itself never paused for 1 s while the worker read it (longest ${Math.round(pause)} ms)`);
     check(await q.locator('#say').isVisible() && await q.locator('#say a[download]').count() === 1, 'the refusal is said on the page, with the download link');
