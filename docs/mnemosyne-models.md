@@ -77,7 +77,8 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
 - **An FBX is read first by a worker** (`fbx-probe.js`, 4.74.2), off the page's thread, after the checks above: some of
   FBXLoader's work grows with how the file's objects are linked rather than with its size (Skin Clusters compared with
   every link of every Model, a skeleton bound for every pair of links, an animation curve linked into its layer again
-  and again: crafted files of 150 KB to 4.6 MB held a desktop tab 16 s to more than 30 s). The worker is stopped after
+  and again: crafted files of 150 KB to 4.6 MB held a desktop tab 16 s to more than 30 s; the skeleton bound for every
+  pair is now refused first, for its bone slots, below). The worker is stopped after
   **8 seconds** and the model refused: "This model takes too long to read: the previewer stopped after 8 seconds so that
   this page stays usable. …"; the page keeps answering all the while ("Still reading the model" after 2 s). Only a file
   the worker read in time is read again on the page, so the page waits about as long as the worker took, once. An
@@ -91,6 +92,31 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
 - **Skin weights**: an FBX whose Skin Clusters bind more than 8 million vertex weights is refused. They are counted on
   their own, no longer with the polygon indices as in 4.74.1 (which made a large honest skinned model read as too
   many triangles): the worker's clock bounds the time they take, but not the tables FBXLoader keeps for them.
+  Each link of a Cluster into its Skin, and of the Skin to a geometry, counts its weights again, as FBXLoader builds
+  them (4.74.2).
+- **Repeated links**: an FBX that writes the same link twice (the same type, both ends and the property it names) is
+  refused ("This FBX links the same two objects in the same way more than once, which 3D programs do not write …"):
+  FBXLoader walks each copy (a Cluster linked into its Skin 12 times from 64 KB made 48 million weights). Links of the
+  same two objects that name different properties (a texture used as both colour and transparency) are honest and open.
+- **What it draws, counted once it is built** (4.74.2), in every format, in the FBX worker and again on the page before
+  the first frame: the corners each mesh, line or point cloud draws, once for every instance and for every Model that
+  shares its geometry, at most 6 million triangles (one 2-million-triangle geometry on 19,000 FBX Models never
+  finished its first frame; a glTF mesh with `EXT_mesh_gpu_instancing` the same); and **bone slots**, the bones of
+  every skinned mesh's skeleton, at most **500,000** ("This model binds its meshes to more than 500,000 bones in all,
+  too many for the previewer to move."). FBXLoader binds a skeleton of all of a Skin's bones to each Model of its
+  geometry, and three.js updates each bone of each every frame: 8,000 meshes × 12,000 bones (9.6 MB) took 14 s to the
+  first frame, 5 s a frame and 7 GB. 500,000 is about 25 ms of a desktop frame and 32 MB of matrices; an honest
+  rigged character is a few meshes × 50 to 300 bones, a crowd of a hundred of them under 100,000. Bone slots are also
+  counted from an FBX's links and a glTF's skins before either is read.
+- **Pictures** (4.74.2): every picture a model names (glTF, MTL, FBX, inside the file or the ZIP) is decoded once,
+  however many textures name it, and shared by them (one TGA inside a 677 KB FBX, named by 40 Textures, was decoded
+  40 times: the page held 11 to 16 s and 2.8 to 3.2 GB). Its size is read from its header (PNG, JPEG, GIF, BMP, WebP,
+  TGA) or as the browser reads it, before it is decoded; a picture of more than **4096 pixels a side**, or past
+  **eight such pictures' pixels for the whole model** (134 million: one set of 4K PBR maps is four or five pictures;
+  512 MB decoded), is not decoded, the model opens without it, and the notes list it ("Pictures too large for the
+  previewer, so not shown …").
+- **Lights**: a model with more than 16 lights of its own (3,000 FBX point lights blanked the view) is shown in the
+  previewer's light alone, and the notes say so.
 
 ## The previewer
 
@@ -178,7 +204,7 @@ worker keeps no pages (`web/sw.js`). Making the previewer itself work offline is
 
 - `plugins/memory/models.py`: recognising and inspecting models (standard library only).
 - `plugins/memory/reader/model.html`, `model.css`, `model.js`: the previewer; `model-checks.js`: what it and the FBX
-  probe check alike (refusals, draws, polygon cutting); `fbx-probe.js`: the worker that reads an FBX first (4.74.2).
+  probe check alike (refusals, draws, corners and bone slots drawn, polygon cutting); `fbx-probe.js`: the worker that reads an FBX first (4.74.2).
 - three.js r187 (npm `three@0.187.0`, MIT) draws the model: its core, OrbitControls, the GLTF, FBX, OBJ, MTL, STL and
   TGA loaders and the fflate it bundles (MIT). `scripts/vendor-three.sh` downloads it, checks the pinned sha512 and
   sha256, copies only those files and points their `three` import at the copied build (the strict folder allows no
