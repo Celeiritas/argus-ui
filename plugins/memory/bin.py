@@ -286,6 +286,7 @@ def _decide(root, item_id, verdict, seen):
 CHUNK = 524288                       # raw bytes per chunk; plugin.json's max_body leaves room for base64 and JSON
 UPLOAD_TTL = 3600                    # an unfinished upload is removed after an hour
 UPLOAD_ID = re.compile(r'^[0-9a-f]{32}$')
+UPLOADS_OPEN = 8                     # unfinished uploads kept at once (4.74.5): a ninth makes room by dropping the oldest
 AGAIN = 'Send the file again from the start.'
 
 
@@ -329,7 +330,14 @@ def upload_chunk(root, body, known, now=None):
     except (ValueError, binascii.Error): raise Again(AGAIN)
     if not raw or len(raw) > CHUNK: raise Again(AGAIN)
     if index == 0 and not upload:
-        if usage(root)['full']: raise ValueError(FULL)
+        # the parts on disk count against the bin's room too, and at most UPLOADS_OPEN are kept (4.74.5): new uploads that
+        # were never finished had each been allowed 64 MB for an hour, however many, past the bin's 10 GB
+        opened = sorted(((m, f) for f in up.glob('*.json') for m in [_read_json(f)] if m), key=lambda x: float(x[0].get('at') or x[0].get('started') or 0))
+        cut = max(0, len(opened) - UPLOADS_OPEN + 1)
+        u = usage(root)
+        if u['full'] or u['bytes'] + sum(int(m.get('size') or 0) for m, _ in opened[cut:]) + size > MAX_TOTAL: raise ValueError(FULL)
+        for _, f in opened[:cut]:                  # only once this one is taken: that upload is asked to start again
+            f.with_suffix('.part').unlink(missing_ok=True); f.unlink(missing_ok=True)
         upload = secrets.token_hex(16)
         meta = dict(name=clean_name(b.get('name')), size=size, device=_text(b.get('device'), 60), next=0, received=0, started=now)
     else:

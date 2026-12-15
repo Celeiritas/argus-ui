@@ -750,7 +750,10 @@ def page(st):
 # Only answer to this machine's own names, IP addresses and Tailscale names (blocks DNS-rebinding attacks),
 # plus anything listed in ARGUS_ALLOWED_HOSTS (comma separated).
 _hn = socket.gethostname().lower()
-ALLOWED = {'localhost', _hn, _hn.split('.')[0]} | {h.strip().lower() for h in os.environ.get('ARGUS_ALLOWED_HOSTS', '').split(',') if h.strip()}
+# A .local name is this machine's own only (4.74.5): any other one is answered by whoever on the network says it is theirs
+# (mDNS), so a neighbour could point evil.local at 127.0.0.1 after the owner's browser loaded its page, then read and post here.
+ALLOWED = {'localhost', _hn, _hn.split('.')[0], _hn.split('.')[0] + '.local'} | \
+          {h.strip().lower() for h in os.environ.get('ARGUS_ALLOWED_HOSTS', '').split(',') if h.strip()}
 def host_name(host):
     # a Host header without its port, lower case ('[::1]:8080' -> '::1')
     h = (host or '').strip().lower()
@@ -759,7 +762,7 @@ def host_name(host):
 
 def host_ok(host):
     h = host_name(host)
-    if h in ALLOWED or h.endswith('.ts.net') or h.endswith('.local'): return True
+    if h in ALLOWED or h.endswith('.ts.net'): return True
     try: ipaddress.ip_address(h); return True
     except ValueError: return False
 
@@ -804,6 +807,10 @@ class NoCookies:
             if not line: return line                                                  # the connection ended
 
 class H(BaseHTTPRequestHandler):
+    # A connection that sends nothing for this many seconds is closed (4.74.5): each one holds a thread, and without a limit
+    # a few thousand idle connections (from this machine or the tailnet) used up the service's threads and its systemctl calls.
+    timeout = 30
+
     def log_message(self, *a): pass
 
     def parse_request(self):
@@ -1221,12 +1228,31 @@ class OwnH(H):
 
     do_HEAD = do_GET
 
+MAX_CONNECTIONS = 128
+
+class Server(ThreadingHTTPServer):
+    """ThreadingHTTPServer with at most MAX_CONNECTIONS connections at once (4.74.5): one more is closed at once, unanswered,
+    so a flood of connections costs threads only up to the limit (H.timeout ends the idle ones). A page makes a few at a time."""
+    def __init__(self, *a, limit=None, **kw):
+        self.slots = threading.BoundedSemaphore(limit or MAX_CONNECTIONS)
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False): return self.shutdown_request(request)
+        try: super().process_request(request, client_address)
+        except BaseException:                      # the thread did not start: its slot and socket are freed here
+            self.slots.release(); self.shutdown_request(request); raise
+
+    def process_request_thread(self, request, client_address):
+        try: super().process_request_thread(request, client_address)
+        finally: self.slots.release()
+
 def start_own_origins(path=None):
     """One listener on 127.0.0.1 for each plugin in own-origin.json. One that cannot start is logged and skipped, and LeafyGrove
     keeps the sandboxed frame for it. Returns {id: server} (the tests stop them)."""
     started, busy, left = {}, [], []
     for pid, c in load_own_origin(path, left).items():
-        try: srv = ThreadingHTTPServer(('127.0.0.1', c['port']), type('OwnH_' + pid.replace('-', '_'), (OwnH,), {'pid': pid}))
+        try: srv = Server(('127.0.0.1', c['port']), type('OwnH_' + pid.replace('-', '_'), (OwnH,), {'pid': pid}))
         except OSError as e:
             print(f'argus-ui: {pid} gets no own address: its port cannot be used ({e.strerror or e})', file=sys.stderr, flush=True)
             busy.append((pid, c)); continue
@@ -1283,4 +1309,4 @@ if __name__ == '__main__':
                lambda e: hushed_now()(e))                                   # never for a quiet section or a task marked known
     summary.start(lambda: watch.snapshot(WATCH_INTERVAL or 60), backups=backups_line, quiet=hushed_now)   # the daily summary, its own small thread
     threading.Thread(target=known_loop, name='argus-known', daemon=True).start()   # a known task that works again loses its mark
-    ThreadingHTTPServer((BIND, PORT), H).serve_forever()
+    Server((BIND, PORT), H).serve_forever()
