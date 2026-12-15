@@ -94,13 +94,19 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   many triangles): the worker's clock bounds the time they take, but not the tables FBXLoader keeps for them.
   Each link of a Cluster into its Skin, and of the Skin to a geometry, counts its weights again, as FBXLoader builds
   them (4.74.2).
-- **Repeated links**: an FBX that writes the same link twice (the same type, both ends and the property it names) is
-  refused ("This FBX links the same two objects in the same way more than once, which 3D programs do not write …"):
-  FBXLoader walks each copy (a Cluster linked into its Skin 12 times from 64 KB made 48 million weights). Links of the
-  same two objects that name different properties (a texture used as both colour and transparency) are honest and open.
+- **Repeated links**: FBXLoader keeps every link it reads and walks each copy (a Cluster linked into its Skin 12 times
+  from 64 KB made 48 million weights; an animation curve node linked into its layer 30,000 times, each of another
+  type, took more than 15 s). A link is the same as another, as FBXLoader reads it, when both ends and its first
+  property are (it drops the link's type and any property after the first). An exporter may repeat one (a Material
+  linked to its Model again for each slot it fills: FBXLoader builds the slots from the links in order), so up to
+  **64 repeats of one link and 1,000 in all** are allowed and counted one by one like any other link (weights, bones,
+  rebuilds); past that an FBX is refused ("This FBX repeats the same link between two objects far more often than 3D
+  programs do …"). Links of the same two objects that name different properties (a texture used as both colour and
+  transparency) are not repeats.
 - **What it draws, counted once it is built** (4.74.2), in every format, in the FBX worker and again on the page before
   the first frame: the corners each mesh, line or point cloud draws, once for every instance and for every Model that
-  shares its geometry, at most 6 million triangles (one 2-million-triangle geometry on 19,000 FBX Models never
+  shares its geometry, at most 6 million triangles, or 18 million corners where points and lines are drawn (each point
+  or end of a line counts as one; one 2-million-triangle geometry on 19,000 FBX Models never
   finished its first frame; a glTF mesh with `EXT_mesh_gpu_instancing` the same); and **bone slots**, the bones of
   every skinned mesh's skeleton, at most **500,000** ("This model binds its meshes to more than 500,000 bones in all,
   too many for the previewer to move."). FBXLoader binds a skeleton of all of a Skin's bones to each Model of its
@@ -108,13 +114,21 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   first frame, 5 s a frame and 7 GB. 500,000 is about 25 ms of a desktop frame and 32 MB of matrices; an honest
   rigged character is a few meshes × 50 to 300 bones, a crowd of a hundred of them under 100,000. Bone slots are also
   counted from an FBX's links and a glTF's skins before either is read.
-- **Pictures** (4.74.2): every picture a model names (glTF, MTL, FBX, inside the file or the ZIP) is decoded once,
-  however many textures name it, and shared by them (one TGA inside a 677 KB FBX, named by 40 Textures, was decoded
-  40 times: the page held 11 to 16 s and 2.8 to 3.2 GB). Its size is read from its header (PNG, JPEG, GIF, BMP, WebP,
-  TGA) or as the browser reads it, before it is decoded; a picture of more than **4096 pixels a side**, or past
-  **eight such pictures' pixels for the whole model** (134 million: one set of 4K PBR maps is four or five pictures;
-  512 MB decoded), is not decoded, the model opens without it, and the notes list it ("Pictures too large for the
-  previewer, so not shown …").
+- **Pictures** (4.74.2): every picture a model names goes through the previewer's own loader: a glTF image by its
+  uri or inside the file's buffers (GLTFLoader's own picture loader is replaced, `EXT_texture_webp` and `_avif` too),
+  an MTL map, an FBX texture, inside the file or the ZIP. Each is decoded once, however many textures name it, and
+  shared by them, by its address and then by its bytes (one TGA inside a 677 KB FBX, named by 40 Textures, was decoded
+  40 times: the page held 11 to 16 s and 2.8 to 3.2 GB; 150 glTF images of buffer views of one 4096 × 4096 picture's
+  bytes, 92 KB, crashed the tab). Its size is read from its header (PNG, JPEG, GIF, BMP, WebP, TGA) or as the browser
+  reads it, before it is decoded. A picture of more than **4096 pixels a side** ("Pictures too large for the
+  previewer, so not shown …"), or past **eight such pictures' pixels for the whole model** (134 million: one set of
+  4K PBR maps is four or five pictures; 512 MB decoded; "Pictures past what one model may show …"), is not decoded,
+  the model opens without it, and the notes list it; so is one the browser reads larger than its header said
+  ("Pictures larger than their files say …"). A TGA counts twice, as three.js's TGA loader keeps its pixels in the
+  page as well as on the GPU (eight of 4096 × 4096 held 724 MB of the page's own; now four at most). Past
+  **512 pictures** a model's others are not fetched, and the notes say how many (20,000 in a 7.6 MB FBX never
+  finished opening; an honest model names tens, a large scene a few hundred); an FBX Texture no material uses is
+  never fetched.
 - **Lights**: a model with more than 16 lights of its own (3,000 FBX point lights blanked the view) is shown in the
   previewer's light alone, and the notes say so.
 
@@ -148,7 +162,8 @@ reader folder: `plugins/memory/reader/model.html?id=<id>&revision=<revision>&for
   tab is hidden. With reduced motion nothing moves on its own (no easing, no turning by itself). In the Library's
   e-ink mode it is black and white paper and draws one still frame at the end of each drag.
 - **Closing** (Back to library, or leaving the page) frees the model's geometry, materials, textures and swapped
-  pictures, the controls and the renderer, and gives the graphics context back, so a phone does not keep the memory.
+  pictures (and the blob URLs FBXLoader made of an FBX's pictures), the controls and the renderer, and gives the
+  graphics context back, so a phone does not keep the memory.
 
 ## Keep on this device
 
