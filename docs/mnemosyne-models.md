@@ -65,8 +65,10 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
 - The previewer opens a model file up to **40 MB**, so a phone stays usable; a larger one is refused with its size,
   before it is downloaded, and **Download the model file** is offered instead.
 - The previewer also refuses an OBJ, MTL, text FBX or ASCII STL of more than 40 MB or 4 million lines (once
-  unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, and a glTF whose accessors would
-  make more than 160 MB of geometry: each would freeze or crash a phone's tab. An OBJ whose faces, or an FBX
+  unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, a glTF whose accessors would
+  make more than 160 MB of geometry, and a glTF whose buffer views add up to more than 160 MB (GLTFLoader copies out
+  each view it reads, so 400 views over one 30 MB region crashed the tab; an honest file's views divide its buffers
+  between them): each would freeze or crash a phone's tab. An OBJ whose faces, or an FBX
   whose polygons, would draw more than 6 million triangles (counted from the file before it is built, as the loader
   reads it, an FBX's morph targets counting its indices again for each), an FBX with a polygon of more than 512
   corners that is not convex (or more than 200,000) or whose large polygons take more than 3 s to cut into
@@ -103,6 +105,14 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   rebuilds); past that an FBX is refused ("This FBX repeats the same link between two objects far more often than 3D
   programs do …"). Links of the same two objects that name different properties (a texture used as both colour and
   transparency) are not repeats.
+- **Animations** (FBX, 4.74.2): FBXLoader makes a track of every link of an animation curve node into its layer, for
+  every stack the layer is in, and matches each track's keys one by one, so its work grows with the keys squared
+  (100,000 keys linked 65 times, 1.2 MB, held the page more than 10 minutes without a worker). Each curve's keys are
+  counted and carried along its links before the file is read, binary or text, with or without the worker: more than
+  **4 million keys** in tracks, more than **10 billion keys squared** summed over the tracks (65 tracks of 30,000 keys,
+  58 billion, took 3.4 s on a desktop; a minute of motion capture at 30 frames a second on 60 bones is about 5
+  billion), or more than 50 million steps of FBXLoader's search for each node's Model, is refused ("This FBX has more
+  animation than the previewer can build …").
 - **What it draws, counted once it is built** (4.74.2), in every format, in the FBX worker and again on the page before
   the first frame: the corners each mesh, line or point cloud draws, once for every instance and for every Model that
   shares its geometry, at most 6 million triangles, or 18 million corners where points and lines are drawn (each point
@@ -128,7 +138,12 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   page as well as on the GPU (eight of 4096 × 4096 held 724 MB of the page's own; now four at most). Past
   **512 pictures** a model's others are not fetched, and the notes say how many (20,000 in a 7.6 MB FBX never
   finished opening; an honest model names tens, a large scene a few hundred); an FBX Texture no material uses is
-  never fetched.
+  never fetched. three.js puts a picture on the GPU once for every way a texture of it is set up (wrap, filters,
+  flipY, mipmaps, colour space), so before the first frame every texture of one picture takes the set-up of the first
+  that uses it, all but its colour space (one 4096 × 4096 picture under 108 glTF samplers had made 109 GPU textures
+  and held the page 22.7 s). A picture used both as a colour map and as a data map is on the GPU twice, so it counts
+  twice against the model's pixels, and past them its data-map uses are left out and listed. Pictures inside an FBX
+  with no name of their own are listed by number ("picture 3 inside the model").
 - **Lights**: a model with more than 16 lights of its own (3,000 FBX point lights blanked the view) is shown in the
   previewer's light alone, and the notes say so.
 
