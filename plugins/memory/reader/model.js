@@ -7,7 +7,7 @@
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
 import { Inflate, Unzlib, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
-import { Refusal, MAX_NODES, TOO_MANY_PARTS, drawCalls, cutting } from './model-checks.js';
+import { Refusal, MAX_NODES, TOO_MANY_PARTS, MAX_CORNERS, MAX_BONE_SLOTS, TOO_MANY, TOO_MANY_BONES, drawCalls, checkDrawn, cutting } from './model-checks.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
@@ -227,6 +227,14 @@ function cleanGltf(doc, notes) {
   const primitives = (Array.isArray(doc.meshes) ? doc.meshes : []).reduce((n, m) => n + (Array.isArray(m?.primitives) ? m.primitives.length : 0), 0);
   if ((Array.isArray(doc.nodes) && doc.nodes.length > MAX_NODES) || primitives > MAX_NODES)   // each is drawn on its own (review: 400,000 nodes used 867 MB, 600,000 primitives 746 MB)
     throw new Refusal(TOO_MANY_PARTS);
+  // GLTFLoader binds a skeleton of every joint of a node's skin to each primitive of its mesh (bone slots: model-checks.js,
+  // counted again once built), so they are counted before it builds them (review, 4.74.2: 10,000 × 10,000 from 698 KB)
+  const list = x => Array.isArray(x) ? x : [], skins = list(doc.skins), meshes = list(doc.meshes);
+  let slots = 0;
+  for (const n of list(doc.nodes)) {
+    if (!n || typeof n !== 'object' || !Number.isInteger(n.skin) || !Number.isInteger(n.mesh)) continue;
+    if ((slots += list(skins[n.skin]?.joints).length * list(meshes[n.mesh]?.primitives).length) > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+  }
   for (const a of Array.isArray(doc.accessors) ? doc.accessors : []) {
     if (!a || typeof a !== 'object') continue;
     const item = (GLTF_ITEMS[a.type] || 16) * (GLTF_BYTES[a.componentType] || 4), sparse = a.sparse && typeof a.sparse === 'object' ? a.sparse : {};
@@ -291,8 +299,7 @@ function inflatesTo(src, size) {
 }
 // What a model draws, counted before a loader builds it: one polygon or face of millions of corners is millions of
 // triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
-const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
-const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
+const MAX_INDICES = 8000000;          // MAX_CORNERS and TOO_MANY: model-checks.js
 // What FBXLoader builds from an FBX's objects, binary or text, before it builds any of it: each geometry's polygon
 // indices, and again for every morph channel of a BlendShape on it (each rebuilds the geometry: review, 4.74.1: 30
 // channels on a million quads took 49 s and 2.4 GB from 44 KB); Models (each is drawn on its own); NURBS curves, whose
@@ -300,8 +307,9 @@ const TOO_MANY = 'This model would draw more than 6 million triangles, too many 
 const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
 const TOO_HEAVY = 'This model binds more than 8 million vertex weights to its bones, too many for the previewer. Download the model file to open it in a 3D program.';
 const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
+const TOO_LINKED = 'This FBX links the same two objects in the same way more than once, which 3D programs do not write: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.';
 function fbxShape() {
-  const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), links = [];
+  const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), clusters = new Map(), seen = new Set(), links = [];
   let total = 0, models = 0, points = 0, weights = 0;
   return {
     polygons(geometry, n) {
@@ -319,12 +327,23 @@ function fbxShape() {
     // Deformer), which FBXLoader turns into a weight for each, kept in a table per vertex. Those are held to a count of
     // their own (4.74.1 added them to the polygons', so a large honest skinned model read as too many triangles): the
     // probe's clock bounds their time, but not what the tables hold
-    shape(geometry, n) {
-      if (geometry === undefined) { if ((weights += n) > MAX_INDICES) throw new Refusal(TOO_HEAVY); return; }
+    shape(geometry, n, deformer) {
+      if (geometry === undefined) {
+        if ((weights += n) > MAX_INDICES) throw new Refusal(TOO_HEAVY);
+        if (deformer !== undefined) clusters.set(String(deformer), (clusters.get(String(deformer)) || 0) + n);
+        return;
+      }
       if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
       const g = String(geometry); morphs.set(g, (morphs.get(g) || 0) + n);
     },
-    link(child, parent) { links.push(String(child), String(parent)); },
+    // FBXLoader keeps every link it reads, so a Cluster linked into its Skin L times is walked L times (review, 4.74.2:
+    // 64 KB made 48 million weights of a Cluster of 4 million): a link repeated exactly (its type, both ends and the
+    // property it names) is refused, and what links still multiply is counted per link in end()
+    link(child, parent, type = '', prop = '') {
+      const key = `${type}\0${child}\0${parent}\0${prop}`;
+      if (seen.has(key)) throw new Refusal(TOO_LINKED);
+      seen.add(key); links.push(String(child), String(parent));
+    },
     order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
     points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
     // ids are whole numbers below 1e21 (fbxArrays and fbxText see to it), so an id and its link name the same object.
@@ -344,6 +363,21 @@ function fbxShape() {
         if ((rebuilds += n) > MAX_REBUILDS) throw new Refusal(TOO_MANY);
         if ((built += (indices.get(links[i + 1]) || 0) * n + (shapes.get(links[i]) || 0)) > MAX_INDICES) throw new Refusal(TOO_MANY);
       }
+      // Skins (4.74.2): each Cluster linked into a Skin is a bone of it, with its weights; each link of the Skin to a
+      // geometry builds those weights for it, and each link of that geometry to a Model binds a skeleton of those bones
+      // (bone slots: model-checks.js, counted again once built). Counted per link, so a link repeated with another
+      // property counts again, as FBXLoader reads it.
+      const ups = new Map(), bones = new Map(), held = new Map();
+      for (let i = 0; i < links.length; i += 2) ups.set(links[i], (ups.get(links[i]) || 0) + 1);
+      for (let i = 0; i < links.length; i += 2) if (is(links[i], 'Cluster') && is(links[i + 1], 'Skin')) {
+        const s = links[i + 1]; bones.set(s, (bones.get(s) || 0) + 1); held.set(s, (held.get(s) || 0) + (clusters.get(links[i]) || 0));
+      }
+      let bound = 0, slots = 0;
+      for (let i = 0; i < links.length; i += 2) {
+        if (!is(links[i], 'Skin')) continue;
+        if ((bound += held.get(links[i]) || 0) > MAX_INDICES) throw new Refusal(TOO_HEAVY);
+        if ((slots += (bones.get(links[i]) || 0) * (ups.get(links[i + 1]) || 0)) > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+      }
     },
   };
 }
@@ -358,7 +392,8 @@ function fbxText(source) {
     const node = stack[indent - 1];
     if (node?.name === 'PolygonVertexIndex') shape.polygons(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
     else if (node?.name === 'Points') shape.points(values(line));
-    else if (node?.name === 'Indexes') shape.shape(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
+    else if (node?.name === 'Indexes') shape.shape(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line),
+      stack[indent - 2]?.name === 'Deformer' ? stack[indent - 2].id : undefined);
   };
   const unquote = x => x.trim().replace(/^"/, '').replace(/"$/, ''), unquoted = x => x.replace(/^"/, '').replace(/"$/, '').trim();
   const lines = /[^\r\n]+/g;
@@ -377,9 +412,9 @@ function fbxText(source) {
       const name = unquoted(x[1]), value = unquoted(x[2]);
       if (name === 'a') array(value);
       else if (name === 'C' && stack[indent - 1]?.name === 'Connections') {
-        const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]);
+        const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]), bare = x => x.trim().replace(/^"/, '').replace(/"$/, '');
         if (!(Math.abs(child) < 1e21 && Math.abs(parent) < 1e21)) throw new Refusal(SAY.broken);
-        shape.link(child, parent);
+        shape.link(child, parent, bare(c[0]), c.slice(3).map(bare).join(','));
       }
       else if (name === 'Order') shape.order(value);
     } else if (ends.test(line)) { stack.pop(); indent--; }
@@ -439,7 +474,7 @@ function fbxArrays(d) {
   const KEEP = new Set(['Geometry', 'Deformer', 'Model', 'C', 'Order']);
   const broken = () => new Refusal(SAY.broken), shape = fbxShape();
   let total = 0, nodes = 0, packed = 0;
-  const walk = (p, end, depth, parent, geometry) => {
+  const walk = (p, end, depth, parent, geometry, deformer) => {
     if (depth > 64) throw broken();
     while (depth ? p < end : !footer(p)) {
       if (p + head > end) throw broken();
@@ -473,7 +508,7 @@ function fbxArrays(d) {
           vals.push(undefined);
           if (name === 'PolygonVertexIndex') shape.polygons(geometry, n);
           else if (name === 'Points') shape.points(n);
-          else if (name === 'Indexes') shape.shape(geometry, n);
+          else if (name === 'Indexes') shape.shape(geometry, n, deformer);
           if (zipped) {
             total += want;
             if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
@@ -489,14 +524,14 @@ function fbxArrays(d) {
       const whole = x => Number.isInteger(x) && Math.abs(x) < 1e21;      // from 1e21 String() writes 1e+21, which parseInt reads as 1
       if ((parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !whole(vals[0]))
         || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && whole(vals[2])))) throw broken();
-      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2]); }
+      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2], vals[0] ?? '', vals.slice(3).join(',')); }
       else if (name === 'Order') shape.order(vals[0]);
       else if (keep) shape.object(name, parent, vals[0], vals[2] ?? '');
-      if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry);
+      if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry, name === 'Deformer' ? vals[0] : deformer);
       p = close;
     }
   };
-  walk(27, size, 0, '', undefined);
+  walk(27, size, 0, '', undefined, undefined);
   shape.end();
 }
 
@@ -533,10 +568,11 @@ function probe(buffer) {
   });
 }
 
+const MAX_LIGHTS = 16;
 async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
-  const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set()};
+  const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(), lights: 0};
   model.refs = ctx;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
@@ -597,6 +633,11 @@ async function parse(bytes, fmt) {
       vertexColors: Boolean(geometry.hasColors)})));
   } else throw new Refusal(SAY.broken);
   if (drawCalls(root) > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
+  checkDrawn(root);                                         // corners and bone slots, as built (model-checks.js)
+  // a model's own lights are drawn with the previewer's: more than 16 made the view blank (review, 4.74.2: 3,000 FBX
+  // point lights), so past that the previewer's light alone shows it, and that is said
+  const lit = []; root.traverse(o => { if (o.isLight) lit.push(o); });
+  if (lit.length > MAX_LIGHTS) { for (const l of lit) l.removeFromParent(); ctx.lights = lit.length; }
   if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
   return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
 }
@@ -796,6 +837,7 @@ function notesList() {
   const r = model.refs, items = [];
   if (r?.missing.size) items.push('Missing from its file, so not shown: ' + some(r.missing) + '.');
   if (r?.refused.size) items.push('Refused, never fetched (outside this file): ' + some(r.refused) + '.');
+  if (r?.lights) items.push(`This model has ${number(r.lights)} lights of its own, more than the previewer draws (${MAX_LIGHTS}), so it is shown in the previewer's light.`);
   if (r?.unsupported.size) items.push(`The previewer cannot open ${[...r.unsupported].join(', ')}. Download the model file to open it in a 3D program.`);
   const ul = $('#note-list'); ul.replaceChildren(...items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
   $('#notes').hidden = !items.length;

@@ -1,5 +1,6 @@
 // What the model previewer (model.js) and its FBX probe (fbx-probe.js, a worker: 4.74.2) check alike: a refusal's plain
-// sentence, the parts a model may be drawn in, and FBXLoader's polygon cutting watched as it runs.
+// sentence, the parts a model may be drawn in, the corners and bone slots it draws, and FBXLoader's polygon cutting
+// watched as it runs.
 import { ShapeUtils } from './vendor/three/build/three.module.js';
 
 export class Refusal extends Error { constructor(msg, link) { super(msg); this.link = link; } }     // a plain sentence for the owner
@@ -18,6 +19,40 @@ export function drawCalls(root) {
     n += Array.isArray(o.material) && groups ? groups : 1;
   });
   return n;
+}
+
+// What it takes to draw once it is built, counted on what a loader returns, in every format (4.74.2), in the FBX probe
+// and again on the page before the first frame. Each counts what the renderer does per frame, so it holds however the
+// file was built (links, instances, shared geometry):
+// - corners drawn: each mesh, line or point cloud draws its geometry's indices (or vertices) once for each instance,
+//   and a geometry shared by many meshes is drawn by each (review, 4.74.2: one 2-million-triangle geometry on 19,000
+//   FBX Models; glTF EXT_mesh_gpu_instancing). Held to the 6 million triangles counted from the file (MAX_CORNERS).
+// - bone slots: a skinned mesh updates a matrix for every bone of its skeleton each frame, and FBXLoader binds a
+//   Skeleton of every bone of a Skin to each Model of each geometry the Skin is on (review, 4.74.2: 8,000 meshes ×
+//   12,000 bones from 9.6 MB: 14 s to the first frame, 5 s a frame, 7 GB). 500,000 at most: about 25 ms of a desktop
+//   frame and 32 MB of matrices; an honest rigged character is a few meshes × 50 to 300 bones (hundreds to a few
+//   thousand), a crowd of a hundred such characters stays under 100,000.
+export const MAX_CORNERS = 18000000, MAX_BONE_SLOTS = 500000;
+export const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
+export const TOO_MANY_BONES = 'This model binds its meshes to more than 500,000 bones in all, too many for the previewer to move. Download the model file to open it in a 3D program.';
+export function drawn(root) {
+  let corners = 0, boneSlots = 0;
+  root.traverse(o => {
+    if (o.isSkinnedMesh && o.skeleton) boneSlots += o.skeleton.bones.length;
+    if (!o.isMesh && !o.isLine && !o.isPoints) return;
+    const g = o.geometry, pos = g?.attributes?.position;
+    if (!pos) return;
+    let c = g.index ? g.index.count : pos.count;
+    if (Number.isFinite(g.drawRange?.count)) c = Math.min(c, g.drawRange.count);
+    corners += c * (o.isInstancedMesh ? o.count : 1);
+  });
+  return {corners, boneSlots};
+}
+export function checkDrawn(root) {
+  const d = drawn(root);
+  if (d.corners > MAX_CORNERS) throw new Refusal(TOO_MANY);
+  if (d.boneSlots > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+  return d;
 }
 
 // FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
