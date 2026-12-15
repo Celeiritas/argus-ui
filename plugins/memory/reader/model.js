@@ -218,7 +218,7 @@ class Pictures extends THREE.Loader {
     };
     let made;
     try {
-      const d = new Uint8Array(await (await fetch(full)).arrayBuffer());
+      let d = new Uint8Array(await (await fetch(full)).arrayBuffer());
       const sum = (e.tga ? 'tga ' : 'img ') + await digest(d), same = ctx.contents.get(sum);
       if (same) { e.apply = await same; return; }                  // the same bytes at another address: decoded once
       ctx.contents.set(sum, new Promise(ok => { made = ok; }));
@@ -230,6 +230,7 @@ class Pictures extends THREE.Loader {
         e.apply = share(t => { tga._applyTexData(t, data); });
         return;
       }
+      d = null;                                                    // the image reads the picture from its address, not this copy
       if (head && !fits(...head)) return;                          // counted from its header, before it is loaded
       const img = new Image();
       await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = full; });
@@ -376,6 +377,14 @@ function cleanGltf(doc, notes) {
   for (const n of list(doc.nodes)) {
     if (!n || typeof n !== 'object' || !Number.isInteger(n.skin) || !Number.isInteger(n.mesh)) continue;
     if ((slots += list(skins[n.skin]?.joints).length * list(meshes[n.mesh]?.primitives).length) > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+  }
+  // GLTFLoader copies out every buffer view it reads (a slice of its buffer), so views that each span the same bytes are
+  // copied once each (review 3, 4.74.2: 400 picture views over one 30 MB region of a 30 MB file crashed the tab). The
+  // views of an honest file divide its buffers between them, so all of them together are held to what a file may unpack to.
+  let views = 0;
+  for (const v of list(doc.bufferViews)) {
+    if (!v || typeof v !== 'object') continue;
+    if ((views += counted(v.byteLength)) > MAX_UNPACKED) throw new Refusal('This model\'s buffer views add up to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
   }
   for (const a of Array.isArray(doc.accessors) ? doc.accessors : []) {
     if (!a || typeof a !== 'object') continue;
