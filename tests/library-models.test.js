@@ -571,6 +571,29 @@ run(async browser => {
       check(got !== 'refused' && noWorker.counts?.triangles === 1, `a browser without workers still opens an FBX, read as before (${got}, ${JSON.stringify(noWorker.counts)})`);
       await z.close();
     }
+    // 4.74.2, tested with real files: animation clips come back from the worker's read and are counted, one for each
+    // AnimationStack (Blender writes one per action, Maya one per take; a 10 MB Blender rig of 200 bones and two clips
+    // of 1,000 frames read in 2.5 s on a cloud runner)
+    const {animated} = require('./fbx-binary');
+    r = await serve('fbx', animated(['Walk', 'Wave']));
+    const clips = await state(q);
+    check(r.got !== 'refused' && clips.counts?.animations === 2 && clips.counts?.bones === 1 && clips.counts?.triangles === 1,
+      `a skinned FBX with two animation clips opens and counts them (${r.got}, ${JSON.stringify(clips.counts)}): ${r.said}`);
+    check(/Animations\s*2/.test(await q.locator('#counts').innerText()), 'the counts say Animations 2');
+    r = await serve('fbx', animated(['Spin'], 3000));
+    const spin = await state(q);
+    check(r.got !== 'refused' && spin.counts?.animations === 1 && r.t < 6000, `a clip of 3,000 keyframes opens in ${r.t} ms (${JSON.stringify(spin.counts)}): ${r.said}`);
+    // a link between two properties ("PP", "PO": Maya writes them for camera and light attributes) names a property
+    // where a link of two objects names the parent; it opens, binary and text (ufbx's maya_node_attribute_zoo_7500)
+    const pp = fbx([['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]],
+      ['Objects', [], [['Geometry', [['L', 1], ['S', 'G\0\x01Geometry'], ['S', 'Mesh']], [['Vertices', [['d', [0, 0, 0, 1, 0, 0, 0, 1, 0], true]]],
+        ['PolygonVertexIndex', [['i', [0, 1, -3], true]]]]], ['Model', [['L', 2], ['S', 'M\0\x01Model'], ['S', 'Mesh']], [['Version', [['I', 232]]]]]]],
+      ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]],
+        ['C', [['S', 'PP'], ['L', 2], ['S', 'Visibility'], ['L', 2], ['S', 'Visibility']]], ['C', [['S', 'PO'], ['L', 1], ['S', 'Visibility'], ['L', 2]]]]]]);
+    r = await serve('fbx', pp);
+    check(r.got !== 'refused' && (await state(q)).counts?.triangles === 1, `a binary FBX with property links opens (${r.got}): ${r.said}`);
+    r = await serve('fbx', fs.readFileSync(path.join(FIX, 'cube.fbx'), 'utf8').replace('Connections:  {\n', 'Connections:  {\n\tC: "PP",2000, "Visibility",2000, "Visibility"\n'));
+    check(r.got !== 'refused' && (await state(q)).counts?.triangles === 12, `a text FBX with a property link opens (${r.got}): ${r.said}`);
     r = await serve('fbx', striped(20001));
     check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 6000, `an FBX of 20,001 material groups is refused in ${r.t} ms (a million took 0.9 s a frame): ${r.said}`);
     r = await serve('fbx', striped(1000));
