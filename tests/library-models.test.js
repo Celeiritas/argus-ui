@@ -95,7 +95,7 @@ async function withWebGL(b) {
   return {b, how: null};
 }
 
-const ready = p => p.waitForFunction(() => window.mnemosyneModel && window.mnemosyneModel.ready).then(() => p.evaluate(() => window.mnemosyneModel.ready));
+const ready = (p, timeout = 30000) => p.waitForFunction(() => window.mnemosyneModel && window.mnemosyneModel.ready, null, {timeout}).then(() => p.evaluate(() => window.mnemosyneModel.ready));
 const state = p => p.evaluate(() => window.mnemosyneModel.state());
 const moved = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-6);
 const red = c => c && c[0] > c[1] + 30, green = c => c && c[1] > c[0] + 30 && c[1] > c[2], blue = c => c && c[2] > c[0] + 30 && c[2] > c[1] + 30;
@@ -387,11 +387,11 @@ run(async browser => {
     // review (4.74.0): each of these is refused quickly, and a binary FBX whose arrays are compressed, as every exporter
     // writes them, opens (the check read raw DEFLATE, so every such file was refused as damaged)
     const {fbx, mesh, triangle} = require('./fbx-binary');
-    const serve = async (format, body) => {
+    const serve = async (format, body, wait) => {
       await q.unroute(/original\.model/); await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body}));
       const t = Date.now();
       await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format}));
-      return {got: await ready(q), t: Date.now() - t, said: await q.locator('#say').textContent()};
+      return {got: await ready(q, wait), t: Date.now() - t, said: await q.locator('#say').textContent()};
     };
     let r = await serve('fbx', triangle());
     const tri3 = await state(q);
@@ -457,7 +457,7 @@ run(async browser => {
     // refused; an honest convex FBX polygon of 20,000 corners opens; a degenerate one is refused when its array has
     // encoding flag 2 (unpacked as compressed) or a comment before its "a:", and so are 9 million indices written that way
     const blender = Array.from({length: 10001}, (_, i) => `o Part${i}\ng Part${i}_Mat\nf 1 2 3\n`).join('');
-    r = await serve('obj', tri4 + blender);
+    r = await serve('obj', tri4 + blender, 90000);         // 10,001 meshes drawn in software: 23 s on a CI runner, 36 s once
     const groups = await state(q);
     check(r.got !== 'refused' && groups.counts?.triangles === 10001, `an OBJ of 10,001 objects written with material groups opens (${r.got}, ${JSON.stringify(groups.counts)}): ${r.said}`);
     r = await serve('obj', 'g part\n'.repeat(100001) + tri4 + 'f 1 2 3\n');
