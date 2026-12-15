@@ -38,7 +38,8 @@ READ_FAILED = (1, 2)        # exit codes of `head` and `ls` (GNU and busybox) wh
                             # errors (125, 126, 127), a signal (137 ...) or anything else is "could not look", never cannot-read
 NOT_ON_DRIVE = 'not-on-drive'   # dead-copy found through container.mount: its own explanation
 SETTLE = 90                 # seconds a restarted program gets before "the restart did not help"
-BETWEEN = 'between'         # is_active(): starting, reloading or stopping, cannot tell yet
+BETWEEN = 'between'
+MAX_FRESH_HOURS = 24 * 366  # a check-in that may be up to a year apart: anything longer is a typo         # is_active(): starting, reloading or stopping, cannot tell yet
 
 # ---------- the words (plain, for a non-programmer) ----------
 PROGRAM = {   # code -> (what follows "<Title> runs, but ", longer explanation)
@@ -153,6 +154,12 @@ class Env:
             return r.returncode, r.stdout
         except (subprocess.TimeoutExpired, OSError): return None, b''
 
+    def mtime(self, path):
+        """-> when the file was last changed (seconds), or None when there is no such file. Only a stat: the file is never read.
+        Any other error (no permission, a folder in the way) raises, and the check is unknown."""
+        try: return os.stat(os.path.expanduser(path)).st_mtime
+        except FileNotFoundError: return None
+
     def http(self, url, timeout=CALL_TIMEOUT):
         """-> the status code, or None when nothing answered."""
         try:
@@ -197,7 +204,13 @@ def refuse(c, seen):
     for u in ([h] if isinstance(h, (str, dict)) else h or []):
         url = u if isinstance(u, str) else (u or {}).get('url')
         if not (isinstance(url, str) and re.match(r'^https?://', url)): return 'http needs an http:// or https:// address'
-    if not (c.get('unit') or c.get('mount') or ct or h): return 'checks nothing'
+    fr = c.get('fresh')
+    if fr is not None:
+        if not isinstance(fr, dict) or not isinstance(fr.get('file'), str) or not (fr['file'].startswith('/') or fr['file'].startswith('~/')):
+            return 'fresh needs {"file": an absolute or ~/ path, "hours": a number}'
+        hrs = fr.get('hours')
+        if isinstance(hrs, bool) or not isinstance(hrs, (int, float)) or not 0 < hrs <= MAX_FRESH_HOURS: return f'fresh hours must be a number above 0 and at most {MAX_FRESH_HOURS}'
+    if not (c.get('unit') or c.get('mount') or ct or h or fr): return 'checks nothing'
     fx = c.get('fix')
     if fx is not None and not (isinstance(fx, dict) and isinstance(fx.get('restart'), list) and fx['restart'] and all(isinstance(u, str) and UNIT.match(u) for u in fx['restart'])): return 'fix needs {"restart": [unit, ...]}'
     return ''
@@ -235,7 +248,7 @@ def result(c, works, code, why='', **kw):
 
 
 def evaluate(c, env, hold=None):
-    """Prove that check c works. Order: frozen? -> unit -> mount table -> container (dead copy, its mount, then one file) -> http.
+    """Prove that check c works. Order: frozen? -> unit -> mount table -> container (dead copy, its mount, then one file) -> check-in file's age -> http.
     `hold` = [mount line, until]: a test read timed out before; no read while the line is the same and the time not up.
     Returns dict(id, works True|False|None, code, why). Never raises."""
     try: return _evaluate(c, env, hold)
@@ -281,6 +294,11 @@ def _evaluate(c, env, hold=None):
                 if rc is None: return result(c, False, 'read-hung', 'The test read took too long.', line=sig)
                 if rc in READ_FAILED or (rc == 0 and not out): return result(c, False, 'cannot-read')   # an empty folder too: what a container sees when it missed its drive
                 if rc != 0: return result(c, None, 'cannot-look', f'The test read could not run (exit code {rc}).')   # podman's own trouble, not the drive's
+    fr = c.get('fresh')
+    if fr:
+        t = env.mtime(fr['file'])           # only after the unit, the drive and the container passed: a stat, never a read
+        if t is None: return result(c, False, 'never-fresh')
+        if env.now() - t > fr['hours'] * 3600: return result(c, False, 'stale', day(t))
     h = c.get('http')
     for u in [h] if isinstance(h, (str, dict)) else h or []:
         url, want = (u, None) if isinstance(u, str) else (u['url'], u.get('status'))
@@ -300,12 +318,29 @@ def runtime(ct):
     return rt
 
 
-def is_drive(c): return not (c.get('unit') or c.get('container') or c.get('http'))     # a check of the drive itself
+def is_drive(c): return not (c.get('unit') or c.get('container') or c.get('http') or c.get('fresh'))     # a check of the drive itself
+
+
+def every(hours):
+    """'8 days', '1 day', '12 hours': how often a fresh check expects its program to check in."""
+    if hours % 24 == 0: n, u = int(hours // 24), 'day'
+    else: n, u = (int(hours) if float(hours).is_integer() else hours), 'hour'
+    return f'{n} {u}' + ('' if n == 1 else 's')
+
+
+def day(ts):
+    """'Dec 1': the day a program last checked in (no leading zero, the same on Windows)."""
+    d = datetime.fromtimestamp(ts)
+    return f'{d:%b} {d.day}'
 
 
 def words(c, code, why=''):
     """(reason for the card, title of the event, explanation) for a failed check, in plain words."""
     t = c['title']
+    if code in ('stale', 'never-fresh'):
+        p = f'has not checked in since {why}' if code == 'stale' and why else 'has never checked in'
+        n = every(c['fresh']['hours'])
+        return p, f'{t} {p}', f'{t} should check in at least every {n}, by updating its check-in file after each good run. Until it does, its work is not getting done.'
     if code == 'unit-down': return UNIT_DOWN[0].capitalize(), f'{t} {UNIT_DOWN[0]}', UNIT_DOWN[1]
     if code == 'read-hung': p, e = PROGRAM[code]; return p, f'{t} {p}', e.format(t=t)
     if code == 'dead-copy' and why == NOT_ON_DRIVE: code = NOT_ON_DRIVE
@@ -755,6 +790,7 @@ def alert_list(rows, allowed):
         if r['code'] == 'unit-down': msg = 'Not running.'
         elif r['code'] == 'read-hung': msg, level = f"{r['title']} does not answer when it reads its drive.", 'warn'
         elif r['drive']: msg = r['reason'] + '.'
+        elif r['code'] in ('stale', 'never-fresh'): msg = r['title_line'] + '.'     # not "Running, but": it may have no unit at all
         else: msg = f"Running, but not working: {r['reason']}" + ('.' if r.get('note') else '')
         if r.get('note'): msg += ' ' + r['note']          # what Argus did about it (docs/checks.md, "What the card says")
         out.append(dict(file='watch-' + r['id'], job=r['job'], level=level, message=msg[:300], since=r['since'], link=''))

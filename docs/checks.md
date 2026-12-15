@@ -36,11 +36,27 @@ Nothing runs without a checks file, and the server never restarts anything by it
 | `container.mount` | Optional. The path **inside** the container where the drive (or a folder of it) is bound, for example `"/downloads"`. The container's own mount table must have a line for that path, on the same device the host has for the check's `mount`; if not, it is a **dead copy** (same words on the card). Only mount tables are read for this, never a file. Needs `mount`. |
 | `container.dir` | List a folder. **Name a folder that always has something in it**: an empty folder reads as *cannot read its drive*, because an empty folder is exactly what a container sees when it missed its drive. |
 | `http` | Optional. An address (or a list) that must answer 2xx. An object `{ "url": ..., "status": 200 }` sets another status, or `"any"` for anything below 500. |
+| `fresh` | Optional (4.75.0). `{ "file": "~/.local/state/<program>/last-run", "hours": 192 }`: a program that must **check in**. It works only while that file changed in the last `hours`. See *A program that must check in*. |
 | `fix` | Optional. `{ "restart": [units], "say": "words" }`: what would fix it. Without it, a failure only tells. |
 
 **`container.runtime` names a program the server will run** (with `exec <name> ...` after it), and `unit` and `fix.restart` name units it will ask `systemctl` about or restart. So only the owner may be able to write `checks.json` and `auto-fix.json`: keep `~/.config/argus-ui/` writable by the server's own user alone.
 
 A check with only `mount` is a **drive check**: it speaks for the drive, and programs that need that drive stay quiet while it is down (one event, not four). Since 4.40 that one event names the programs that went with it, so the phone buzzes once: *The media drive is not connected; Jellyfin, Audiobookshelf and 1 more cannot read it* (*cannot save to it* for a read-only drive). This holds for every program on that drive whose only problem is the drive, with or without a `unit`, and for a second drive check of the same mount (the first in the file speaks), the same folding Watch's drive block does. Without a drive check, each program on a gone drive raises its own `broke`; add one to fold them.
+
+### A program that must check in
+Some work has no unit that stays up: a weekly job, a sync inside a plugin. Nothing fails, so nothing glares, and it can sit unused for weeks. A `fresh` check catches that. The program updates one file after each run that did its job (writing the time into it is enough; only the file's change time counts), and the check says how long it may go quiet:
+
+```json
+{ "id": "weekly-sync", "title": "The weekly sync", "job": "{{AGENT}}-sync", "url": "{{AGENT}}",
+  "fresh": { "file": "~/.local/state/{{AGENT}}/last-sync", "hours": 192 } }
+```
+
+- `file` is an absolute path or starts with `~/`. Argus only asks the system when it last changed; it never opens it.
+- `hours` is above 0 and at most a year. A weekly job wants a little more than a week (192 hours is 8 days), so one late run is not an alarm.
+- **No file yet** reads *has never checked in*: the program was installed but has never done its work, which is the case this was made for.
+- **Too old** reads *has not checked in since Dec 1*. Its card and Watch say it, Argus glares, and one `broke` event goes out. Checking in again turns it back at once, with one `recovered` event.
+- As every failure, it counts once it is seen in 2 rounds in a row. A file that cannot be looked at (no permission) is unknown, never an alarm.
+- It comes after the unit, the drive and the container, so a program that is down or a drive that is gone says that instead. If the file is on a removable drive, name the drive in `mount`, so a stat never waits on a drive that is gone.
 
 ### The order of the proof, and its safety rules
 1. Frozen by Medusa: paused on purpose, `works` is unknown.
@@ -48,7 +64,8 @@ A check with only `mount` is a **drive check**: it speaks for the drive, and pro
 3. **The mount table first.** The drive must be mounted, not read-only and not `shutdown`. **No file is read on a drive that fails this**; a check that names a `file` or `dir` without a `mount` is refused.
 4. The container's own mount table: a line that carries `shutdown` (or `emergency_ro`), or a block device the host no longer has, is a **dead copy**; so is a `container.mount` line that is missing or sits on another device than the host's drive (a container started before the drive was mounted binds the empty folder underneath; its card gets the same words, its explanation says that story instead of "unplugged and came back"). Only if there is none, the named file is read.
    **Which answers of the test read count as "cannot read its drive":** only exit code 1 or 2 (what `head` and `ls`, GNU and busybox, return when the read itself fails, for example *Input/output error*), or exit 0 with nothing read (an empty file or folder). Any other exit code is the container runtime's own trouble, not the drive's: 125, 126, 127 (podman could not run the command: the container is stopping, a lock timed out, the command is missing), a signal such as 137, or anything unexpected. Those make the check **unknown** (`cannot-look`), so they never raise an event and never restart anything.
-5. The http address answers.
+5. The check-in file changed recently enough (`fresh`).
+6. The http address answers.
 
 Everything is read without sudo. **Time limits, per kind of call:** a look or a read inside a container and an http call get 6 seconds each; `systemctl --user is-active` and `systemctl --user restart --no-block` go through the server's own 20-second limit (the same as the page's power buttons). The loop runs in its own thread, and `state()` only reads the last results, so one hung check cannot block the page. Results that stop refreshing show as unknown. A check that cannot be run (the list of mounts is unreadable, the container is not reachable) is **unknown**, which never raises an event.
 

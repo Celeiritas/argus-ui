@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.75.0 — 2026-12-15
+
+- **A program that must check in** (`docs/checks.md`): a check can now say `"fresh": {"file": ..., "hours": N}`. The program updates that file after each run that did its job, and Argus says so when it has gone quiet: *has never checked in*, or *has not checked in since Dec 1*. Its card and Watch show it, Argus glares, and one `broke` event goes out (one `recovered` when it checks in again). It needs no unit, so a weekly job or a sync inside a plugin can be watched. Before, a plugin that was installed but never did its work raised nothing at all.
+- Only the file's change time is read, never the file. It comes after the unit, the drive and the container in the order of the proof, a late round counts only when it is seen twice in a row like every failure, and a file that cannot be looked at is unknown, never an alarm.
+- Tests: `tests/watch_works_test.py` gains `CheckIn` (never, recent, too old and back, one round, no permission, the order, the real stat, refusals, the words for how often).
+
 ## 4.74.0 — 2026-12-14
 
 - Mnemosyne keeps 3D models, and previews them on the phone. GLB, glTF, FBX, OBJ with its MTL, and STL come in through the bin like every other file (a model whose textures are separate files comes as one ZIP with them), a sorter proposes them as kind **3D model**, and the owner approves and holds to publish. The library keeps the original, served bound to its revision as other originals are. How it works, for the owner and for sorters: docs/mnemosyne-models.md.
