@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.74.2 — 2026-12-15
+
+The previewer's last FBX follow-ups from the 4.74.1 review (PR 96): FBXLoader work that grows with how a file's objects are linked, not with its size. Counting each cost from the bytes did not converge, so an FBX is now read on a clock.
+
+- An FBX is read first by a worker (`plugins/memory/reader/fbx-probe.js`), off the page's thread, after the byte checks of 4.74.1; the worker is stopped after 8 seconds and the model refused with a plain sentence ("This model takes too long to read: the previewer stopped after 8 seconds so that this page stays usable."). The page keeps answering meanwhile, and says "Still reading the model" after 2 s. Only a file the worker read in time is read again on the page. Measured in Chromium on a desktop: Skin Clusters compared with 60,000 links of a Model (4.6 MB) froze the page 21 s and are now refused in 8.7 s; a skeleton bound for 1,300 × 1,300 pairs of links (150 KB) froze it more than 30 s, now 8.3 s; an animation curve of 20,000 keys linked 700 times into its layer (270 KB) froze it 16 s, now 8.3 s; in each the page's longest pause was under 0.2 s. An honest FBX of 3 million triangles (19 MB) takes 2 s in the worker and opens in 6.4 s in all (4.3 s on 4.74.1: it is read twice now), so on a slow phone a model that large may now be refused. A browser that cannot start a module worker reads the FBX on the page as before.
+- A model that would take more than 20,000 draws to show is refused as made of more than 20,000 parts, in any format: a mesh of several materials is drawn once for each group of its geometry, and FBXLoader starts a group wherever a polygon's material changes, so 100,000 triangles alternating two materials (4 KB) were 100,000 draws and held the page 114 s before it showed (a million took 0.9 s a frame); it is now refused in 0.4 s. The worker counts the draws, so such a file is refused before the page reads it.
+- An FBX Skin Cluster's `Indexes` are counted on their own, at most 8 million weights ("This model binds more than 8 million vertex weights to its bones"), no longer with the polygon indices as in 4.74.1, which made a large honest skinned model read as too many triangles; the worker's clock bounds their time, not the tables FBXLoader keeps for them.
+- The checks the previewer and the worker share (a refusal, draws, `cutting()` around earcut) are in `plugins/memory/reader/model-checks.js`.
+- Memory plugin 1.6.2.
+- Tests: `tests/library-models.test.js`: an FBX of Skin Clusters compared with 60,000 links of a Model, of a skeleton bound for 1,300 × 1,300 pairs of links and of an animation curve linked 700 times into its layer are each refused within 8 s and a margin while a timer on the page keeps firing (each freezes the page on 4.74.1); an FBX of 100,000 alternating material groups and a Skin Cluster of 8,000,001 weights are refused within seconds; an FBX of 1,000 material groups, one of 1,000 weights, an honest FBX skinned to two bones with a 30-key animation and the pentagon open, read first by the worker; without workers an FBX opens as before. `tests/fbx-binary.js` writes these scenes.
+
 ## 4.74.1 — 2026-12-14
 
 The previewer's follow-ups from the 4.74.0 reviews (PR 95): each was a crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server.

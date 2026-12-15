@@ -74,6 +74,23 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   points, an OBJ of more than 20,000 parts (an `o`, `g` or `usemtl` line followed by faces) or 100,000 such lines, a glTF of more than 20,000 nodes or primitives, and MTL files of more than 40 MB or 10,000 materials
   together are refused too. An STL is binary when its size is what its triangle count says, and otherwise ASCII when
   it starts with "solid" (after a byte order mark and spaces, in any case), on the server and in the previewer alike.
+- **An FBX is read first by a worker** (`fbx-probe.js`, 4.74.2), off the page's thread, after the checks above: some of
+  FBXLoader's work grows with how the file's objects are linked rather than with its size (Skin Clusters compared with
+  every link of every Model, a skeleton bound for every pair of links, an animation curve linked into its layer again
+  and again: crafted files of 150 KB to 4.6 MB held a desktop tab 16 s to more than 30 s). The worker is stopped after
+  **8 seconds** and the model refused: "This model takes too long to read: the previewer stopped after 8 seconds so that
+  this page stays usable. …"; the page keeps answering all the while ("Still reading the model" after 2 s). Only a file
+  the worker read in time is read again on the page, so the page waits about as long as the worker took, once. An
+  honest FBX of 3 to 4 million triangles (19 to 25 MB) takes 2 to 3 s in the worker on a desktop, so on a slow phone a
+  model that large may be refused. A browser that cannot start a module worker reads the FBX on the page as before
+  4.74.2, with every other check.
+- **Draws**: a model that would take more than 20,000 draws to show is refused as made of more than 20,000 parts, in
+  any format: each mesh is one draw, and a mesh of several materials one for each group of its geometry (FBXLoader
+  starts a group wherever a polygon's material differs from the one before, so 100,000 triangles alternating two
+  materials are 100,000 draws; a million took 0.9 s a frame).
+- **Skin weights**: an FBX whose Skin Clusters bind more than 8 million vertex weights is refused. They are counted on
+  their own, no longer with the polygon indices as in 4.74.1 (which made a large honest skinned model read as too
+  many triangles): the worker's clock bounds the time they take, but not the tables FBXLoader keeps for them.
 
 ## The previewer
 
@@ -160,7 +177,8 @@ worker keeps no pages (`web/sw.js`). Making the previewer itself work offline is
 ## Code and licences
 
 - `plugins/memory/models.py`: recognising and inspecting models (standard library only).
-- `plugins/memory/reader/model.html`, `model.css`, `model.js`: the previewer.
+- `plugins/memory/reader/model.html`, `model.css`, `model.js`: the previewer; `model-checks.js`: what it and the FBX
+  probe check alike (refusals, draws, polygon cutting); `fbx-probe.js`: the worker that reads an FBX first (4.74.2).
 - three.js r187 (npm `three@0.187.0`, MIT) draws the model: its core, OrbitControls, the GLTF, FBX, OBJ, MTL, STL and
   TGA loaders and the fflate it bundles (MIT). `scripts/vendor-three.sh` downloads it, checks the pinned sha512 and
   sha256, copies only those files and points their `three` import at the copied build (the strict folder allows no
