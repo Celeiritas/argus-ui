@@ -33,7 +33,7 @@ export function drawCalls(root) {
 //   frame and 32 MB of matrices; an honest rigged character is a few meshes × 50 to 300 bones (hundreds to a few
 //   thousand), a crowd of a hundred such characters stays under 100,000.
 export const MAX_CORNERS = 18000000, MAX_BONE_SLOTS = 500000;
-export const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
+export const TOO_MANY = 'This model would draw more than 6 million triangles (18 million corners, each point or end of a line counting as one), too many for the previewer. Download the model file to open it in a 3D program.';
 export const TOO_MANY_BONES = 'This model binds its meshes to more than 500,000 bones in all, too many for the previewer to move. Download the model file to open it in a 3D program.';
 export function drawn(root) {
   let corners = 0, boneSlots = 0;

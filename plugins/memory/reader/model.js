@@ -449,10 +449,16 @@ const MAX_INDICES = 8000000;          // MAX_CORNERS and TOO_MANY: model-checks.
 const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
 const TOO_HEAVY = 'This model binds more than 8 million vertex weights to its bones, too many for the previewer. Download the model file to open it in a 3D program.';
 const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
-const TOO_LINKED = 'This FBX links the same two objects in the same way more than once, which 3D programs do not write: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.';
+// Repeated links (4.74.2): FBXLoader keeps every link it reads, by its two ends and the first property it names (the
+// link's type is dropped, and any property after the first), so a link repeated that way is walked again. An exporter
+// may repeat one for a reason (a Material linked to its Model again for each slot it fills: FBXLoader builds the slots
+// from the links in order), so a few are allowed, and counted one by one like any other link; past 64 of one link (a
+// model of 64 slots of one material is far past an honest one) or 1,000 in all (hundreds of such models), it is refused.
+const MAX_REPEAT = 64, MAX_REPEATS = 1000;
+const TOO_LINKED = 'This FBX repeats the same link between two objects far more often than 3D programs do: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.';
 function fbxShape() {
-  const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), clusters = new Map(), seen = new Set(), links = [];
-  let total = 0, models = 0, points = 0, weights = 0;
+  const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), clusters = new Map(), seen = new Map(), links = [];
+  let total = 0, models = 0, points = 0, weights = 0, repeats = 0;
   return {
     polygons(geometry, n) {
       if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
@@ -479,12 +485,13 @@ function fbxShape() {
       const g = String(geometry); morphs.set(g, (morphs.get(g) || 0) + n);
     },
     // FBXLoader keeps every link it reads, so a Cluster linked into its Skin L times is walked L times (review, 4.74.2:
-    // 64 KB made 48 million weights of a Cluster of 4 million): a link repeated exactly (its type, both ends and the
-    // property it names) is refused, and what links still multiply is counted per link in end()
-    link(child, parent, type = '', prop = '') {
-      const key = `${type}\0${child}\0${parent}\0${prop}`;
-      if (seen.has(key)) throw new Refusal(TOO_LINKED);
-      seen.add(key); links.push(String(child), String(parent));
+    // 64 KB made 48 million weights of a Cluster of 4 million): a link repeated as FBXLoader reads it (both ends and its
+    // first property: MAX_REPEAT) is allowed a few times, and what links multiply is counted per link in end()
+    link(child, parent, prop) {
+      const key = `${child}\0${parent}\0${prop ?? ''}`, n = (seen.get(key) || 0) + 1;
+      seen.set(key, n);
+      if (n > 1 && (n - 1 > MAX_REPEAT || ++repeats > MAX_REPEATS)) throw new Refusal(TOO_LINKED);
+      links.push(String(child), String(parent));
     },
     order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
     points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
@@ -554,9 +561,9 @@ function fbxText(source) {
       const name = unquoted(x[1]), value = unquoted(x[2]);
       if (name === 'a') array(value);
       else if (name === 'C' && stack[indent - 1]?.name === 'Connections') {
-        const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]), bare = x => x.trim().replace(/^"/, '').replace(/"$/, '');
+        const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]);
         if (!(Math.abs(child) < 1e21 && Math.abs(parent) < 1e21)) throw new Refusal(SAY.broken);
-        shape.link(child, parent, bare(c[0]), c.slice(3).map(bare).join(','));
+        shape.link(child, parent, c[3]?.trim().replace(/^"/, ''));         // its first property as FBXLoader reads it: one quote off
       }
       else if (name === 'Order') shape.order(value);
     } else if (ends.test(line)) { stack.pop(); indent--; }
@@ -666,7 +673,7 @@ function fbxArrays(d) {
       const whole = x => Number.isInteger(x) && Math.abs(x) < 1e21;      // from 1e21 String() writes 1e+21, which parseInt reads as 1
       if ((parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !whole(vals[0]))
         || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && whole(vals[2])))) throw broken();
-      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2], vals[0] ?? '', vals.slice(3).join(',')); }
+      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2], vals[3]); }
       else if (name === 'Order') shape.order(vals[0]);
       else if (keep) shape.object(name, parent, vals[0], vals[2] ?? '');
       if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry, name === 'Deformer' ? vals[0] : deformer);
@@ -1195,13 +1202,15 @@ async function sourceInfo() {
 }
 
 let ready;
+// each mesh of several materials: the material of each of its runs of faces, by name (a material in two slots: 4.74.2)
+const slotsOf = r => { const out = []; r?.traverse(o => { if (o.isMesh && Array.isArray(o.material)) out.push(o.geometry.groups.map(g => o.material[g.materialIndex]?.name ?? null)); }); return out; };
 window.mnemosyneModel = {                     // for tests and the curious: what the previewer shows, read-only
   get ready() { return ready; },
   state: () => ({camera: camera ? camera.position.toArray() : null, target: controls ? controls.target.toArray() : null, frames,
     counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
     swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
     missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
-    gpu: renderer ? {...renderer.info.memory} : lastGpu, probe: model.probe}),
+    gpu: renderer ? {...renderer.info.memory} : lastGpu, probe: model.probe, slots: slotsOf(root)}),
   sample(x = 0.5, y = 0.5, r = 12) {           // the average colour of a square of the view, drawn now
     if (!renderer || disposed) return null;
     draw();
