@@ -126,16 +126,24 @@ function resolver(ctx) {
 const pathFor = (ctx, dir) => { let n = ctx.bases.indexOf(dir); if (n < 0) n = ctx.bases.push(dir) - 1; return `${ZIPREF}${n}/`; };
 
 // ---- pictures: each decoded once, its size read first (4.74.2) ------------------------------------------------------
-// Every picture a model names (a glTF image, an MTL map, an FBX texture, inside the file or the ZIP) is loaded here, not
-// by three's TextureLoader or TGALoader. Those decode a picture again for every texture that names it (review, 4.74.2:
-// one TGA inside a 677 KB FBX, named by 40 Textures, was decoded 40 times and held the page 11.4 s and 2.76 GB) and
-// believe any size (a 4096 × 4096 TGA of one colour is 640 KB; eight PNGs of 8192 × 8192 hardly more). Here a picture,
-// by the address it resolves to, is decoded once and shared by every texture that names it, and its size is read
-// before it is decoded: from its header (PNG, JPEG, GIF, BMP, WebP, TGA), then as the browser reads it, before any
-// pixel is decoded. A picture of more than 4096 pixels a side (the largest an honest model's maps usually are, and
-// 64 MB once decoded), or past eight such pictures' pixels for the whole model (134 million: one set of 4K PBR maps is
-// four or five pictures; 512 MB decoded), is not decoded but listed, and the model opens without it.
-const MAX_SIDE = 4096, MAX_PIXELS = 8 * 4096 * 4096;
+// Every picture a model names (a glTF image, by its uri or inside the file's buffers, an MTL map, an FBX texture, inside
+// the file or the ZIP) is loaded here, not by three's TextureLoader, ImageBitmapLoader or TGALoader. Those decode a
+// picture again for every texture that names it (review, 4.74.2: one TGA inside a 677 KB FBX, named by 40 Textures, was
+// decoded 40 times and held the page 11.4 s and 2.76 GB; 150 glTF images of one 4096 × 4096 picture in 92 KB crashed
+// the tab) and believe any size (a 4096 × 4096 TGA of one colour is 640 KB; eight PNGs of 8192 × 8192 hardly more).
+// Here a picture is decoded once and shared by every texture that names it, by the address it resolves to and then by
+// its bytes (glTF images of other buffer views that hold the same bytes), and its size is read before it is decoded:
+// from its header (PNG, JPEG, GIF, BMP, WebP, TGA), then as the browser reads it, before any pixel is decoded.
+// - A picture of more than 4096 pixels a side (the largest an honest model's maps usually are, and 64 MB once decoded)
+//   is not decoded but listed, and the model opens without it.
+// - So is one past eight such pictures' pixels for the whole model (134 million: one set of 4K PBR maps is four or five
+//   pictures; 512 MB decoded). A TGA counts twice: TGALoader keeps its pixels in this page's memory as well as the GPU's
+//   (eight TGAs of 4096 × 4096 held 724 MB of the page's own; now four at most, 268 MB).
+// - Past 512 pictures in all, the rest are not fetched (review, 4.74.2: 20,000 pictures in a 7.6 MB FBX never finished
+//   opening, 10,000 took 11 s). An honest model names tens, a large scene a few hundred; each costs about a
+//   millisecond before its size is known, so 512 is half a second at most.
+// - An FBX Texture that no material uses is never fetched: FBXLoader loads every Texture, used or not.
+const MAX_SIDE = 4096, MAX_PIXELS = 8 * 4096 * 4096, MAX_PICTURES = 512;
 function pictureSize(d, tga) {
   const v = new DataView(d.buffer, d.byteOffset, d.byteLength), n = d.length;
   if (tga) return n >= 18 ? [v.getUint16(12, true), v.getUint16(14, true)] : null;
@@ -161,51 +169,102 @@ function pictureSize(d, tga) {
   }
   return null;
 }
-// The loader for every picture (manager.addHandler): a texture at once, as three's loaders give, filled when its picture
-// is decoded; a texture of a picture already asked for shares its source (one decode, one copy in memory)
+// A short name for what a picture's bytes are, so that the same bytes at another address are decoded once
+async function digest(d) {
+  if (globalThis.crypto?.subtle) return [...new Uint8Array(await crypto.subtle.digest('SHA-256', d))].map(x => x.toString(16).padStart(2, '0')).join('');
+  let a = 0x811c9dc5, b = 0x01000193;                              // without SubtleCrypto (a page not served securely)
+  for (let i = 0; i < d.length; i++) { a = Math.imul(a ^ d[i], 16777619); b = Math.imul(b ^ d[i], 2246822519) ^ (b >>> 13); }
+  return `${d.length}.${a >>> 0}.${b >>> 0}`;
+}
+// The loader for every picture (manager.addHandler, and GLTFLoader's for pictures inside the file: gltfPictures): a
+// texture at once, as three's loaders give, filled when its picture is decoded. Every texture of one picture shares one
+// Source (one decode, one copy on the GPU); a picture asked for again, as a TGA or not, is the first one asked for.
 class Pictures extends THREE.Loader {
   constructor(manager, ctx, TGALoader, tga) { super(manager); this.ctx = ctx; this.TGALoader = TGALoader; this.tga = tga; }
   load(url, onLoad, onProgress, onError) {
     if (this.path !== undefined) url = this.path + url;
-    const full = this.manager.resolveURL(url), key = (this.tga ? 'tga ' : 'img ') + full, ctx = this.ctx;
-    let e = ctx.pictures.get(key);
+    const full = this.manager.resolveURL(url), ctx = this.ctx;
+    let e = ctx.pictures.get(full);
     const texture = e ? e.texture.clone() : this.tga ? new THREE.DataTexture() : new THREE.Texture();
-    if (!e) { e = {texture, waiting: [], done: false, apply: null}; ctx.pictures.set(key, e); this.decode(e, full, url); }
+    if (!e) {
+      e = {texture, textures: [], waiting: [], done: false, apply: null, tga: this.tga, full, url};
+      ctx.pictures.set(full, e);
+      if (ctx.deferred) ctx.deferred.push(e); else this.start(e);
+    }
+    e.textures.push(texture);
     const settle = () => { if (e.apply) { e.apply(texture); onLoad?.(texture); } else onError?.(new Error('picture not loaded')); };
     if (e.done) queueMicrotask(settle); else e.waiting.push(settle);
     return texture;
   }
-  async decode(e, full, url) {
-    const ctx = this.ctx, manager = this.manager;
+  // fetched and decoded now, or never (past MAX_PICTURES, or an FBX Texture no material uses: skip)
+  start(e) {
+    if (e.full === EMPTY) { this.finish(e); return; }            // a refused or missing name: listed already, nothing to load
+    if (++this.ctx.started > MAX_PICTURES) { this.ctx.beyond++; this.finish(e); return; }
+    this.decode(e);
+  }
+  skip(e) { this.finish(e); }
+  finish(e) { e.done = true; for (const settle of e.waiting.splice(0)) settle(); }
+  async decode(e) {
+    const ctx = this.ctx, manager = this.manager, {full, url} = e;
     manager.itemStart(full);
     const name = ctx.names.get(full) || (/^(blob|data):/i.test(url) ? 'a picture inside the model' : url.split('/').pop().slice(0, 200));
+    const said = (w, h) => `${name} (${number(w)} × ${number(h)} pixels)`;
     const fits = (w, h) => {
       if (!(w > 0 && h > 0)) return false;
-      if (w > MAX_SIDE || h > MAX_SIDE || ctx.pixels + w * h > MAX_PIXELS) { ctx.large.add(`${name} (${number(w)} × ${number(h)} pixels)`); return false; }
-      ctx.pixels += w * h; return true;
+      if (w > MAX_SIDE || h > MAX_SIDE) { ctx.large.add(said(w, h)); return false; }
+      const cost = w * h * (e.tga ? 2 : 1);                         // a TGA is held twice: in the page and on the GPU
+      if (ctx.pixels + cost > MAX_PIXELS) { ctx.over.add(said(w, h)); return false; }
+      ctx.pixels += cost; return true;
     };
+    let made;
     try {
-      if (full === EMPTY) return;                               // a refused or missing name: listed already, nothing to load
-      const d = new Uint8Array(await (await fetch(full)).arrayBuffer()), head = pictureSize(d, this.tga);
-      if (this.tga) {
+      const d = new Uint8Array(await (await fetch(full)).arrayBuffer());
+      const sum = (e.tga ? 'tga ' : 'img ') + await digest(d), same = ctx.contents.get(sum);
+      if (same) { e.apply = await same; return; }                  // the same bytes at another address: decoded once
+      ctx.contents.set(sum, new Promise(ok => { made = ok; }));
+      const share = fill => { let source = null; return t => { fill(t); if (source) t.source = source; else source = t.source; t.needsUpdate = true; }; };
+      const head = pictureSize(d, e.tga);
+      if (e.tga) {
         if (!head || !fits(...head)) return;
         const tga = new this.TGALoader(), data = tga.parse(d.buffer);
-        e.apply = t => { tga._applyTexData(t, data); };
+        e.apply = share(t => { tga._applyTexData(t, data); });
         return;
       }
       if (head && !fits(...head)) return;                          // counted from its header, before it is loaded
       const img = new Image();
       await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = full; });
       const w = img.naturalWidth, h = img.naturalHeight;            // as the browser reads it: nothing decoded yet
-      if (head ? w > MAX_SIDE || h > MAX_SIDE || w * h > head[0] * head[1] : !fits(w, h)) return;
+      if (head && (w > MAX_SIDE || h > MAX_SIDE || w * h > head[0] * head[1])) { ctx.unlike.add(said(w, h)); return; }  // larger than its header says
+      if (!head && !fits(w, h)) return;
       await img.decode().catch(() => {});                          // decoded off this page's thread, once
-      e.apply = t => { t.image = img; t.needsUpdate = true; };
+      e.apply = share(t => { t.image = img; });
     } catch (_) { /* not a picture the browser reads: the texture stays empty, as before */ } finally {
-      e.done = true;
-      for (const settle of e.waiting.splice(0)) settle();
+      made?.(e.apply);
+      this.finish(e);
       if (e.apply) manager.itemEnd(full); else { manager.itemError(full); manager.itemEnd(full); }
     }
   }
+}
+// GLTFLoader loads a picture inside the file (an image of a buffer view, EXT_texture_webp and _avif too) with its own
+// parser.textureLoader, not a handler; this plugin makes that loader Pictures, naming each picture by its image's name
+function gltfPictures(pictures, ctx) {
+  return parser => {
+    parser.textureLoader = pictures;
+    const load = parser.loadImageSource.bind(parser);
+    parser.loadImageSource = (index, loader) => {
+      const image = parser.json.images?.[index], label = typeof image?.name === 'string' && image.name ? image.name.slice(0, 200) : `image ${index + 1}`;
+      if (loader !== pictures || image?.uri !== undefined) return load(index, loader);
+      return load(index, {load: (url, ...rest) => { ctx.names.set(pictures.manager.resolveURL(url), label); return pictures.load(url, ...rest); }});
+    };
+    return {name: 'mnemosyne_pictures'};
+  };
+}
+// FBX: only the pictures of Textures a material uses, once FBXLoader has built them all (ctx.deferred)
+function fbxPictures(ctx, root, pictures) {
+  const used = new Set();
+  root.traverse(o => { for (const m of materialsOf(o)) for (const k of Object.keys(m)) if (m[k]?.isTexture) used.add(m[k]); });
+  const waiting = ctx.deferred; ctx.deferred = null;
+  for (const e of waiting) if (e.textures.some(t => used.has(t))) pictures.start(e); else pictures.skip(e);
 }
 
 // ---- reading the file --------------------------------------------------------------------------------------------
@@ -656,7 +715,7 @@ async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
   const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(),
-    pictures: new Map(), large: new Set(), pixels: 0, lights: 0};
+    pictures: new Map(), contents: new Map(), large: new Set(), over: new Set(), unlike: new Set(), pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
   model.refs = ctx;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
@@ -666,17 +725,19 @@ async function parse(bytes, fmt) {
   const settled = new Promise(ok => { settle = ok; });
   manager.onStart = () => { busy = true; };
   manager.onLoad = () => { busy = false; settle(); };
+  let pictures = null;
   if (inner !== 'stl') {                                    // every picture, in every format: Pictures (above)
     const {TGALoader} = await import('./vendor/three/examples/jsm/loaders/TGALoader.js');
+    pictures = new Pictures(manager, ctx, TGALoader, false);
     manager.addHandler(/\.tga$/i, new Pictures(manager, ctx, TGALoader, true));
-    manager.addHandler(/[\s\S]*/, new Pictures(manager, ctx, TGALoader, false));
+    manager.addHandler(/[\s\S]*/, pictures);
   }
   let root, animations = [], associations = null;
   if (inner === 'glb' || inner === 'gltf') {
     const input = gltfInput(data, inner, ctx.unsupported);
     if (ctx.unsupported.size) return {inner, main, unpacked, files: files.size || 1, root: null, animations};
     const {GLTFLoader} = await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
-    const gltf = await new Promise((ok, fail) => new GLTFLoader(manager).parse(input, pathFor(ctx, dir), ok, fail));
+    const gltf = await new Promise((ok, fail) => new GLTFLoader(manager).register(gltfPictures(pictures, ctx)).parse(input, pathFor(ctx, dir), ok, fail));
     root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || []; associations = gltf.parser?.associations || null;
   } else if (inner === 'fbx') {
     const {FBXLoader} = await import('./vendor/three/examples/jsm/loaders/FBXLoader.js');
@@ -685,7 +746,14 @@ async function parse(bytes, fmt) {
     const probed = await probe(own(data));
     model.probe = probed;
     if (probed && probed.draws > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
-    root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
+    // FBXLoader makes a blob: address of every picture inside the file and never lets them go: kept, to be let go with
+    // the model (dispose); its Textures' pictures are fetched once it has built the model, only those a material uses
+    const make = URL.createObjectURL;
+    ctx.deferred = [];
+    URL.createObjectURL = blob => { const url = make.call(URL, blob); ctx.made.push(url); return url; };
+    try { root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); } finally { URL.createObjectURL = make; }
+    animations = root.animations || [];
+    fbxPictures(ctx, root, pictures);
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
       import('./vendor/three/examples/jsm/loaders/MTLLoader.js')]);
@@ -777,7 +845,7 @@ function count(root, animations, associations = null) {
       materials.add(m);
       for (const key of Object.keys(m)) {
         const t = m[key];
-        if (!t || !t.isTexture || !t.source?.data) continue;
+        if (!t || !t.isTexture || !t.source?.data || (t.isDataTexture && !t.source.data.data)) continue;   // a TGA not decoded: nothing
         const e = sources.get(t.source) || {source: t.source, textures: new Set(), usedBy: new Set(), name: ''};
         e.textures.add(t); e.usedBy.add(m.name || 'an unnamed material'); e.name = e.name || t.name;
         sources.set(t.source, e);
@@ -924,7 +992,10 @@ function notesList() {
   const r = model.refs, items = [];
   if (r?.missing.size) items.push('Missing from its file, so not shown: ' + some(r.missing) + '.');
   if (r?.refused.size) items.push('Refused, never fetched (outside this file): ' + some(r.refused) + '.');
-  if (r?.large.size) items.push(`Pictures too large for the previewer, so not shown (it shows pictures of up to ${number(MAX_SIDE)} × ${number(MAX_SIDE)} pixels, and as many pixels in all as eight of those): ${some(r.large)}.`);
+  if (r?.large.size) items.push(`Pictures too large for the previewer, so not shown (it shows pictures of up to ${number(MAX_SIDE)} × ${number(MAX_SIDE)} pixels): ${some(r.large)}.`);
+  if (r?.over.size) items.push(`Pictures past what one model may show, so not shown (the previewer shows as many pixels in all as eight pictures of ${number(MAX_SIDE)} × ${number(MAX_SIDE)}, a TGA counting twice): ${some(r.over)}.`);
+  if (r?.unlike.size) items.push(`Pictures larger than their files say, so not shown: ${some(r.unlike)}.`);
+  if (r?.beyond) items.push(`This model names more than ${number(MAX_PICTURES)} pictures, so the previewer shows the first ${number(MAX_PICTURES)} and not the other ${number(r.beyond)}.`);
   if (r?.lights) items.push(`This model has ${number(r.lights)} lights of its own, more than the previewer draws (${MAX_LIGHTS}), so it is shown in the previewer's light.`);
   if (r?.unsupported.size) items.push(`The previewer cannot open ${[...r.unsupported].join(', ')}. Download the model file to open it in a 3D program.`);
   const ul = $('#note-list'); ul.replaceChildren(...items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
@@ -1201,7 +1272,7 @@ function dispose() {
     release(e);
     if (typeof ImageBitmap !== 'undefined' && e.source.data instanceof ImageBitmap) e.source.data.close();
   }
-  for (const url of model.refs?.blobs.values() || []) URL.revokeObjectURL(url);
+  for (const url of [...model.refs?.blobs.values() || [], ...model.refs?.made || []]) URL.revokeObjectURL(url);
   model.refs?.blobs.clear();
   controls?.dispose();
   // what is left after the model's own geometries and textures: three.js's shared 2 KB lighting table, which goes with the context
