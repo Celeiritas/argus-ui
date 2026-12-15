@@ -202,6 +202,29 @@ run(async b => {
     check(await rm.locator('input[name=flesson][value="study-skills"]').isChecked() && await rm.locator('#fgoal').inputValue() === 'Read the study-skills terms', 'Edit focus opens with what was saved');
     await rm.locator('#clearFocus').click(); await rm.waitForTimeout(1000);
     check(await rm.locator('#setFocus').count() === 1 && await rm.locator('.go.focus').count() === 0, 'Clear focus: back to the usual Today');
+
+    // 4.74.4: the server not answering is never a dead end. A lost request for the next card (a phone between networks)
+    // used to leave the rated card on screen with a Save and continue that did nothing; now each view says so, with Try again
+    // focused, and Try again picks up where it was. A gateway's HTML error page counts the same.
+    const off = async () => ({panel: await rm.locator('#offpanel').count(), focus: await rm.evaluate(() => document.activeElement.id)});
+    await rm.route('**/api/mentor/next*', r => r.abort());
+    await rm.locator('[data-view=practice]').click(); await rm.waitForTimeout(700);
+    let o = await off();
+    check(o.panel === 1 && o.focus === 'retry' && /Couldn't reach Mentor/.test(await rm.locator('#offpanel').textContent()), 'Study with no answer from the server: Couldn\'t reach Mentor, Try again focused');
+    check((await small(rm, '#offpanel button')).length === 0 && await noOverflow(rm), 'Try again is a 44 px target and the panel fits 375 px');
+    await shot(rm, 'mentor-offline-375');
+    await rm.unroute('**/api/mentor/next*'); await rm.keyboard.press('Enter'); await rm.waitForTimeout(800);
+    check(await rm.locator('#offpanel').count() === 0 && await rm.locator('#mpanel .panel').count() > 0, 'Enter on Try again asks again and draws what comes');
+    await rm.route('**/api/mentor/stats*', r => r.abort());
+    await rm.locator('[data-view=modules]').click(); await rm.waitForTimeout(700);
+    o = await off(); check(o.panel === 1 && o.focus === 'retry', 'Lessons with no answer: the same panel, not an empty view');
+    await rm.unroute('**/api/mentor/stats*'); await rm.locator('#retry').click(); await rm.waitForTimeout(800);
+    check(await rm.locator('#offpanel').count() === 0 && await rm.locator('#mpanel .modules').count() === 1, 'Try again draws Lessons');
+    await rm.route('**/api/mentor/today*', r => r.fulfill({status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>'}));
+    await rm.locator('[data-view=today]').click(); await rm.waitForTimeout(700);
+    o = await off(); check(o.panel === 1 && o.focus === 'retry', 'Today behind a gateway error page: the same panel with Try again');
+    await rm.unroute('**/api/mentor/today*'); await rm.locator('#retry').click(); await rm.waitForTimeout(800);
+    check(await rm.locator('#offpanel').count() === 0 && await rm.locator('.today, .go').count() > 0, 'Try again draws Today');
     check(rm.errors.length === 0, 'no page errors ' + rm.errors.join(' | '));
   } finally { fs.rmSync(PEOPLE, {force: true}); }
 });
