@@ -172,7 +172,10 @@ function pictureSize(d, tga) {
 // A short name for what a picture's bytes are, so that the same bytes at another address are decoded once
 async function digest(d) {
   if (globalThis.crypto?.subtle) return [...new Uint8Array(await crypto.subtle.digest('SHA-256', d))].map(x => x.toString(16).padStart(2, '0')).join('');
-  let a = 0x811c9dc5, b = 0x01000193;                              // without SubtleCrypto (a page not served securely)
+  // Without SubtleCrypto: only a page not served securely (plain http:, as on a LAN address) has none. There two FNV-1a
+  // style sums and the length stand in; a collision would only show one picture's pixels where another's were named in
+  // the same model, never fetch, run or keep anything, and only a file built to collide could make one.
+  let a = 0x811c9dc5, b = 0x01000193;
   for (let i = 0; i < d.length; i++) { a = Math.imul(a ^ d[i], 16777619); b = Math.imul(b ^ d[i], 2246822519) ^ (b >>> 13); }
   return `${d.length}.${a >>> 0}.${b >>> 0}`;
 }
@@ -203,11 +206,17 @@ class Pictures extends THREE.Loader {
     this.decode(e);
   }
   skip(e) { this.finish(e); }
-  finish(e) { e.done = true; for (const settle of e.waiting.splice(0)) settle(); }
+  // a blob: address GLTFLoader made for a picture inside the file is let go here when it gives no picture (GLTFLoader
+  // lets it go only once a picture loads): a refused one would otherwise keep its bytes for as long as the page is open
+  finish(e) {
+    e.done = true;
+    if (!e.apply && this.ctx.handed.delete(e.full)) URL.revokeObjectURL(e.full);
+    for (const settle of e.waiting.splice(0)) settle();
+  }
   async decode(e) {
     const ctx = this.ctx, manager = this.manager, {full, url} = e;
     manager.itemStart(full);
-    const name = ctx.names.get(full) || (/^(blob|data):/i.test(url) ? 'a picture inside the model' : url.split('/').pop().slice(0, 200));
+    const name = ctx.names.get(full) || (/^(blob|data):/i.test(url) ? `picture ${++ctx.unnamed} inside the model` : url.split('/').pop().slice(0, 200));
     const said = (w, h) => `${name} (${number(w)} × ${number(h)} pixels)`;
     const fits = (w, h) => {
       if (!(w > 0 && h > 0)) return false;
@@ -256,7 +265,11 @@ function gltfPictures(pictures, ctx) {
     parser.loadImageSource = (index, loader) => {
       const image = parser.json.images?.[index], label = typeof image?.name === 'string' && image.name ? image.name.slice(0, 200) : `image ${index + 1}`;
       if (loader !== pictures || image?.uri !== undefined) return load(index, loader);
-      return load(index, {load: (url, ...rest) => { ctx.names.set(pictures.manager.resolveURL(url), label); return pictures.load(url, ...rest); }});
+      return load(index, {load: (url, ...rest) => {
+        const full = pictures.manager.resolveURL(url);
+        ctx.names.set(full, label); if (full.startsWith('blob:')) ctx.handed.add(full);
+        return pictures.load(url, ...rest);
+      }});
     };
     return {name: 'mnemosyne_pictures'};
   };
@@ -799,7 +812,7 @@ async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
   const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(),
-    pictures: new Map(), contents: new Map(), labels: new Map(), large: new Set(), over: new Set(), unlike: new Set(), pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
+    pictures: new Map(), contents: new Map(), labels: new Map(), handed: new Set(), unnamed: 0, large: new Set(), over: new Set(), unlike: new Set(), pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
   model.refs = ctx;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
