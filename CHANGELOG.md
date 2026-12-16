@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.74.4 — 2026-12-15
+
+Mentor never leaves you stuck when the server doesn't answer.
+
+- If the request for the next card was lost (a phone between networks, the server restarting), the card you had just rated stayed on screen, and its **Save and continue** did nothing, so the only way on was to reload. Your rating was saved, but nothing said so. Now Study says "Couldn't reach Mentor", that what you saved is kept, and offers **Try again**, which gets the next card. A mistake you were replaying stays first in line. Focus goes to Try again, so Enter tries again.
+- Lessons and Today say the same thing, with Try again, instead of an empty view (Lessons) or a sentence with no button (Today). A gateway's error page counts as no answer. When the server answers with a refusal of its own, its sentence is shown. **Read the lesson again** says when it couldn't open a card, and the Study counts wait for the next card instead of throwing an error.
+- Mentor plugin 1.2.1.
+- Tests: `tests/mentor-today.test.js` at 375 px: Study, Lessons and Today with the request refused or answered by an HTML 502 each show the panel with Try again focused, a 44 px target and no sideways scroll, and Try again (by Enter or a click) draws the view once the server answers.
+
 ## 4.74.3 — 2026-12-15
 
 Two fragile readers found in a tech-debt sweep, each with a test that fails without it.
