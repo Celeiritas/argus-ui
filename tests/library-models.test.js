@@ -649,6 +649,14 @@ run(async browser => {
       check(got === 'refused' && /more than 6 million triangles/.test(said), `without a worker, what an FBX draws is counted on the page before the first frame: ${said}`);
       await z.close();
     }
+    // 4.74.3 (from the review rounds of the parallel 4.74.2): past 16 lights of its own, a model is shown in the
+    // previewer's light (3,000 made the view blank), and that is said
+    const {lit} = require('./fbx-binary');
+    r = await serve('fbx', lit(3000));
+    const unlit = await state(q), lightNote = await q.locator('#note-list').innerText().catch(() => '');
+    check(r.got !== 'refused' && unlit.counts?.triangles === 1 && /3,000 lights of its own/.test(lightNote), `an FBX of 3,000 lights opens in the previewer's light, said in its notes (${r.t} ms): ${lightNote}`);
+    r = await serve('fbx', lit(16));
+    check(r.got !== 'refused' && !(await q.locator('#note-list').innerText().catch(() => '')).includes('lights'), 'an FBX of 16 lights keeps them, with no note');
     // 4.74.3: what FBXLoader multiplies by how the objects are linked is counted from the bytes, so each of these is
     // refused at once rather than at the worker's 20 s. An animation's keys per link (a track for every link of a curve
     // node into its layer, its keys matched one by one): 20,000 keys linked 700 times or 30 times (12 billion keys

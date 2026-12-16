@@ -514,12 +514,13 @@ function timed(data) {
   });
 }
 
+const MAX_LIGHTS = 16;
 async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
   const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set(),
     pictures: new Map(), contents: new Map(), labels: new Map(), handed: new Set(), unnamed: 0, large: new Set(), over: new Set(), unlike: new Set(),
-    pixels: 0, started: 0, beyond: 0, deferred: null, made: []};
+    pixels: 0, started: 0, beyond: 0, deferred: null, made: [], lights: 0};
   model.refs = ctx; model.worker = null;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
@@ -593,6 +594,10 @@ async function parse(bytes, fmt) {
   // counted the same, so this refuses only where there was no worker, or in another format
   if (drawCalls(root) > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
   checkDrawn(root);
+  // a model's own lights are drawn with the previewer's: more than 16 made the view blank (review of the parallel 4.74.2:
+  // 3,000 FBX point lights), so past that the previewer's light alone shows it, and that is said
+  const lit = []; root.traverse(o => { if (o.isLight) lit.push(o); });
+  if (lit.length > MAX_LIGHTS) { for (const l of lit) l.removeFromParent(); ctx.lights = lit.length; }
   if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
   onePerPicture(root, ctx);
   return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
@@ -800,6 +805,7 @@ function notesList() {
   if (r?.over.size) items.push(`Pictures past what one model may show, so not shown (the previewer shows as many pixels in all as eight pictures of ${number(MAX_SIDE)} × ${number(MAX_SIDE)}, a TGA counting twice): ${some(r.over)}.`);
   if (r?.unlike.size) items.push(`Pictures larger than their files say, so not shown: ${some(r.unlike)}.`);
   if (r?.beyond) items.push(`This model names more than ${number(MAX_PICTURES)} pictures, so the previewer shows the first ${number(MAX_PICTURES)} and not the other ${number(r.beyond)}.`);
+  if (r?.lights) items.push(`This model has ${number(r.lights)} lights of its own, more than the previewer draws (${MAX_LIGHTS}), so it is shown in the previewer's light.`);
   if (r?.unsupported.size) items.push(`The previewer cannot open ${[...r.unsupported].join(', ')}. Download the model file to open it in a 3D program.`);
   const ul = $('#note-list'); ul.replaceChildren(...items.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
   $('#notes').hidden = !items.length;
