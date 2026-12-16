@@ -1,12 +1,13 @@
 // A binary FBX 7400 writer for the previewer checks (library-models.test.js): nodes of [name, props, children]; props are
-// ['I', n] | ['L', n] | ['S', 'text'] | ['D', x] | ['d'|'i', [..], packed] (packed: true, or the encoding flag to write)
+// ['I', n] | ['L', n] | ['S', 'text'] | ['D', x] | ['d'|'f'|'i'|'l', [..], packed] (packed: true, or the encoding flag to write)
 const zlib = require('zlib');
 function prop([t, v, packed]) {
   if (t === 'I') { const b = Buffer.alloc(5); b.write('I'); b.writeInt32LE(v, 1); return b; }
   if (t === 'L') { const b = Buffer.alloc(9); b.write('L'); b.writeBigInt64LE(BigInt(v), 1); return b; }
   if (t === 'D') { const b = Buffer.alloc(9); b.write('D'); b.writeDoubleLE(v, 1); return b; }
   if (t === 'S') { const s = Buffer.from(v, 'latin1'), b = Buffer.alloc(5); b.write('S'); b.writeUInt32LE(s.length, 1); return Buffer.concat([b, s]); }
-  const raw = t === 'd' ? Buffer.from(new Float64Array(v).buffer) : Buffer.from(new Int32Array(v).buffer), data = packed ? zlib.deflateSync(raw) : raw;
+  const typed = {d: Float64Array, f: Float32Array, i: Int32Array}[t], raw = t === 'l' ? Buffer.from(new BigInt64Array(v.map(BigInt)).buffer) : Buffer.from(new typed(v).buffer);
+  const data = packed ? zlib.deflateSync(raw) : raw;
   const b = Buffer.alloc(13); b.write(t); b.writeUInt32LE(v.length, 1); b.writeUInt32LE(packed === true ? 1 : packed || 0, 5); b.writeUInt32LE(data.length, 9);
   return Buffer.concat([b, data]);
 }
@@ -44,7 +45,7 @@ const triangle = (packed = true) => fbx([
   ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]]]]]);
 // 4.74.2: what FBXLoader takes long to read, which the previewer's worker times (model-worker.js). One skin whose one
 // cluster is linked to it n times, and one Model linked to the scene m times: FBXLoader looks for each of a Model's
-// parents among all of a skin's clusters, n x m times (50,000 each, 4 MB, took 23 s in Node on a cloud runner)
+// parents among all of a skin's clusters, n x m times (50,000 each, 4 MB, took 23 s in Node here but under 6 s on one CI runner; 200,000 each, 16 MB, is 16 times that)
 const I4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const objectsOf = (objects, links) => fbx([
   ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]], ['Objects', [], objects],
@@ -69,4 +70,32 @@ function striped(n) {
     ['ReferenceInformationType', [['S', 'IndexToDirect']]], ['Materials', [['i', Array.from({length: n}, (_, i) => i % 2), true]]]]]],
   Array.from({length: n}, () => [0, 1, -3]).flat()), modelOf(2), material(50), material(51)], [[1, 2], [2, 0], [50, 2], [51, 2]]);
 }
-module.exports = {fbx, mesh, triangle, skinned, striped};
+// a skinned triangle whose bone moves in each of these clips (AnimationStacks, as Blender writes one per action and
+// Maya one per take): a stack holds a layer, the layer the bone's translation (a curve node), the node a curve per axis
+// of `keys` keyframes. FBX time counts 46,186,158,000 ticks a second.
+function animated(clips, keys = 30) {
+  const objects = [], links = [], props = [];
+  const times = Array.from({length: keys}, (_, k) => k * 46186158000 / 30);
+  clips.forEach((name, c) => {
+    const stack = 300 + c, layer = 400 + c, node = 500 + c;
+    objects.push(['AnimationStack', [['L', stack], ['S', name + '\0\x01AnimStack'], ['S', '']], [['Properties70', [], []]]],
+      ['AnimationLayer', [['L', layer], ['S', 'BaseLayer\0\x01AnimLayer'], ['S', '']], []],
+      ['AnimationCurveNode', [['L', node], ['S', 'T\0\x01AnimCurveNode'], ['S', '']], [['Properties70', [], []]]]);
+    links.push([layer, stack], [node, layer]);
+    props.push([node, 3, 'Lcl Translation']);
+    ['X', 'Y', 'Z'].forEach((axis, a) => {
+      const curve = 600 + c * 3 + a;
+      objects.push(['AnimationCurve', [['L', curve], ['S', '\0\x01AnimCurve'], ['S', '']], [['Default', [['D', 0]]], ['KeyVer', [['I', 4009]]],
+        ['KeyTime', [['l', times, true]]], ['KeyValueFloat', [['f', times.map((_, k) => a === c % 3 ? k / keys : 0), true]]]]]);
+      props.push([curve, node, 'd|' + axis]);
+    });
+  });
+  const base = [triGeometry(), modelOf(2), ['Deformer', [['L', 100], ['S', 'S\0\x01Deformer'], ['S', 'Skin']], []],
+    ['Deformer', [['L', 101], ['S', 'C\0\x01SubDeformer'], ['S', 'Cluster']], [['Indexes', [['i', [0, 1, 2], false]]], ['Weights', [['d', [1, 1, 1], false]]],
+      ['Transform', [['d', I4, false]]], ['TransformLink', [['d', I4, false]]]]], modelOf(3, 'LimbNode')];
+  return fbx([
+    ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]], ['Objects', [], [...base, ...objects]],
+    ['Connections', [], [...[[1, 2], [2, 0], [100, 1], [101, 100], [3, 101], [3, 0], ...links].map(([c, p]) => ['C', [['S', 'OO'], ['L', c], ['L', p]]]),
+      ...props.map(([c, p, what]) => ['C', [['S', 'OP'], ['L', c], ['L', p], ['S', what]]])]]]);
+}
+module.exports = {fbx, mesh, triangle, skinned, striped, animated};

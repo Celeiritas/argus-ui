@@ -282,8 +282,8 @@ function mtllibs(rest, dir, files) {
 // (a million took about 0.9 s a frame). The clock starts once the worker has loaded, so a slow first load does not count.
 // A browser that cannot start a module worker (older than Chrome 80, Firefox 114, Safari 15) gets null, and the page
 // checks and reads the model itself as before.
-const FBX_MS = 6000, WORKER_START_MS = 15000;
-const TOO_SLOW = 'This FBX takes too long to read (more than 6 seconds on this device), so the previewer stopped. Download the model file to open it in a 3D program.';
+const FBX_MS = 20000, WORKER_START_MS = 15000;      // 20 s: the owner's choice for 4.74.2 (a large honest FBX on a slow phone)
+const TOO_SLOW = 'This FBX takes too long to read (more than 20 seconds on this device), so the previewer stopped. Download the model file to open it in a 3D program.';
 function timed(data) {
   let worker;
   try { worker = new Worker(new URL('model-worker.js', import.meta.url), {type: 'module'}); } catch (_) { return Promise.resolve(null); }

@@ -424,15 +424,35 @@ def when(ts):
 
 LOCK = threading.Lock()          # one freeze/thaw/bolt at a time, so two clicks can't overwrite each other's record
 
-def frozen():
+class FrozenUnreadable(Exception):
+    """frozen.json is there but can't be used: freeze, thaw and the bolt change nothing until it is fixed or moved aside."""
+
+_frozen_told = set()
+def frozen(strict=False):
+    """Medusa's record, {task: what to restore on thaw}. No file is nothing frozen. A file that can't be read or isn't
+    that shape shows as nothing frozen (one log line per version of the file); with strict (freeze, thaw, the bolt) it
+    raises FrozenUnreadable instead, so a freeze never writes over records it could not read and a paused task's
+    way back is never lost."""
     try:
-        with open(FROZEN) as f: return json.load(f)
-    except Exception: return {}
+        with open(FROZEN, encoding='utf-8') as f: d = json.load(f)
+        if not isinstance(d, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in d.items()):
+            raise ValueError('not a JSON object of task records')
+        return d
+    except FileNotFoundError: return {}
+    except (OSError, ValueError, RecursionError) as e:
+        try: key = os.path.getmtime(FROZEN)
+        except OSError: key = None
+        if key not in _frozen_told:
+            _frozen_told.add(key); print(f'argus-ui: cannot use {FROZEN} ({e}); nothing shows as frozen, and freeze, thaw '
+                                         'and run are refused until it is fixed or moved aside', file=sys.stderr, flush=True)
+        if strict: raise FrozenUnreadable("Medusa's record of paused tasks (frozen.json) can't be read, so nothing was "
+                                          'changed. Fix it or move it aside, then try again.') from e
+        return {}
 
 def save_frozen(d):
     os.makedirs(REG, exist_ok=True)
     tmp = FROZEN + '.tmp'
-    with open(tmp, 'w') as f: json.dump(d, f, indent=2)
+    with open(tmp, 'w', encoding='utf-8') as f: json.dump(d, f, indent=2)
     os.replace(tmp, FROZEN)        # atomic: a crash mid-write can't leave a half-written file
 
 def registry(u):
@@ -699,7 +719,8 @@ def log(u):
 
 def freeze(u):
     if u in NEVER_FREEZE or u not in units(): return False, 'not allowed'
-    fz = frozen()
+    try: fz = frozen(strict=True)
+    except FrozenUnreadable as e: return False, str(e)
     if u in fz: return True, 'already frozen'
     timer = has_timer(u)
     rec = dict(at=datetime.now().strftime('%Y-%m-%d %H:%M'), timer=timer,
@@ -719,15 +740,18 @@ def bolt_verb(timer, type_):
     return 'start' if timer or type_ == 'oneshot' else 'restart'
 
 def bolt(u):
-    # Frozen agents must be thawed first.
-    if u in frozen(): return False, 'frozen - thaw it first'
+    # Frozen agents must be thawed first; with the record unreadable we can't tell, so nothing runs.
+    try:
+        if u in frozen(strict=True): return False, 'frozen - thaw it first'
+    except FrozenUnreadable as e: return False, str(e)
     verb = bolt_verb(has_timer(u), props(u + '.service', 'Type').get('Type'))
     ok, err = sc_ok(verb, '--no-block', u + '.service')
     if not ok: return False, f'{verb} failed: {err[:120]}'
     return True, 'struck - running now' if verb == 'start' else 'struck - restarted'
 
 def thaw(u):
-    fz = frozen()
+    try: fz = frozen(strict=True)
+    except FrozenUnreadable as e: return False, str(e)
     rec = fz.get(u)
     if not rec: return True, 'not frozen'
     steps = ([('enable', u + '.service')] if rec.get('service_enabled') else [])
