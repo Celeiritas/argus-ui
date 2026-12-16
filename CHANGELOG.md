@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.74.6 — 2026-12-16
+
+Two small Mentor follow-ups to 4.74.4.
+
+- **Continue where you stopped** keeps the card you were on when the server can't be reached just then: it shows "Couldn't reach Mentor" with **Try again**, and Try again brings back that card with the text you had typed. Before, the saved card was dropped and a different one came.
+- On Today, the row that opens the list of tracks says **Browse tracks** (with "· 2 on the shelf" only when something is on the shelf) instead of "Shelf: 0 tracks · Browse", and the hint under Study 10 minutes says to pin tracks under Browse tracks.
+- Mentor plugin 1.2.2.
+- Tests: `tests/mentor-today.test.js`: Continue where you stopped with the saved card's request refused shows Try again, focused, and Try again brings back the same card and text; the row reads Browse tracks, and "Browse tracks · 1 on the shelf" after Shelve.
+
 ## 4.74.4 — 2026-12-15
 
 Mentor never leaves you stuck when the server doesn't answer.

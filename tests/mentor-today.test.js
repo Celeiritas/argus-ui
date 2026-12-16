@@ -52,7 +52,7 @@ run(async b => {
     check(await p.locator('.dots li').count() === 7 && !/streak/i.test(await p.locator('#mpanel').textContent()), 'the week as seven dots, and no streak to break');
     // pin from the shelf: the track becomes a card with "Study this"
     await p.locator('#shelf summary').click();
-    check(/Shelf: 0 tracks/.test(await p.locator('#shelf summary').textContent()), 'the shelf row counts the tracks on it');
+    check((await p.locator('#shelf summary').textContent()).trim() === 'Browse tracks', 'with nothing on the shelf the row just says Browse tracks');
     await p.locator('[data-pin="study-skills"]').click(); await p.waitForTimeout(700);
     check(await p.locator('.tcard h3').textContent() === 'Study skills' && await p.locator('.tcard [data-study]').count() === 1, 'a pinned track is a card on Today with Study this');
     check(await p.evaluate(() => document.activeElement.dataset.unpin) === 'study-skills', 'focus stays on the track: on its Unpin button');
@@ -64,7 +64,7 @@ run(async b => {
     await p.locator('.views button', {hasText: 'Today'}).click(); await p.waitForTimeout(700);
     if (!(await p.locator('#shelf').evaluate(d => d.open))) await p.locator('#shelf summary').click();
     await p.locator('[data-shelve="study-skills"]').click(); await p.waitForTimeout(700);
-    check(/Shelf: 1 track/.test(await p.locator('#shelf summary').textContent()) && await p.locator('.tcard').count() === 0, 'Shelve takes it off Today and onto the shelf');
+    check(/Browse tracks · 1 on the shelf/.test(await p.locator('#shelf summary').textContent()) && await p.locator('.tcard').count() === 0, 'Shelve takes it off Today and onto the shelf');
     check(await p.locator('#mdeck').inputValue() === '' && await p.evaluate(() => localStorage.getItem('mentor-deck')) === null, 'shelving the chosen topic moves the picker to Everything, mixed');
     // ... and a shelved topic remembered on this device (shelved elsewhere since the last visit) is let go on the next visit
     await p.evaluate(() => localStorage.setItem('mentor-deck', 'study-skills')); await p.reload(); await p.waitForTimeout(1200);
@@ -138,7 +138,12 @@ run(async b => {
     await w.locator('#ans').fill('spread over several sessions'); await w.waitForTimeout(1300);      // saved 800 ms after the last keystroke
     await w.reload(); await w.waitForTimeout(1000);
     check(await w.locator('#goResume').count() === 1, 'after a reload Today offers Continue where you stopped');
+    // 4.74.6: if the saved card can't be fetched just then, Try again brings it back (with its text), not a different card
+    const replayReq = u => u.pathname.endsWith('/api/mentor/next') && u.searchParams.has('replay');
+    await w.route(replayReq, r => r.abort());
     await w.locator('#goResume').click(); await w.waitForTimeout(1000);
+    check(await w.locator('#offpanel').count() === 1 && await w.evaluate(() => document.activeElement.id) === 'retry', 'Continue where you stopped with the server away: Try again, focused');
+    await w.unroute(replayReq); await w.locator('#retry').click(); await w.waitForTimeout(1000);
     check((await w.locator('#qprompt').textContent()).trim() === asked && await w.locator('#ans').inputValue() === 'spread over several sessions' && await w.locator('#mtime').isVisible(),
       'Continue where you stopped: the same card, the text typed so far, and the time bar');
     await api(w, 'session', {learner: 'learner-two', session: null});
