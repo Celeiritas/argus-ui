@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.74.3 — 2026-12-15
+
+Two fragile readers found in a tech-debt sweep, each with a test that fails without it.
+
+- **Medusa's record can no longer be lost.** `frozen.json` (what each paused task had on, so Resume can put it back) was read as "nothing frozen" when it could not be parsed, and the next Pause wrote the whole file back with only that one task in it: every other paused task's way back was gone, and those tasks stayed stopped and disabled with nothing on the page saying so. A file that is `null` stopped the Watch page from loading at all. Now a missing file is still nothing frozen; a file that can't be read, or isn't `{task: record}`, shows as nothing frozen (the page keeps working) with one log line, and Pause, Resume and Run refuse with *Medusa's record of paused tasks (frozen.json) can't be read, so nothing was changed. Fix it or move it aside, then try again.* and leave the file exactly as it was.
+- **A damaged weather cache no longer breaks the scene's weather for good.** A `~/.cache/argus-ui/sky.json` whose `at` was not a number (or `null`) made every `api/sky` request fail until the file was deleted by hand. It is now ignored and fetched again. Each answer is also a copy, so a refresh in another request can't change a reading while it is being sent, and the cache file is closed before it replaces the old one.
+- Tests: `tests/frozen_test.py` and `tests/sky_test.py` (no browser; `bash tests/run.sh frozen`, `bash tests/run.sh sky`, and in CI's models job).
+
 ## 4.74.2 — 2026-12-14
 
 The previewer's time limit for FBX, and what was left open in 4.74.1 (https://github.com/Celeiritas/argus-ui/pull/96): FBXLoader's own cost paths, FBX material groups, the cost of checking an FBX's packed arrays, the spaces an ASCII STL may start with, and texture names with a "/". Each was a small crafted file that could hold the owner's own previewer tab, or a label or verdict that differed from the server's; nothing reached the server.

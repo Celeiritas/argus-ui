@@ -153,6 +153,15 @@ if [ -z "$1" ] || [ "$1" = naming ]; then
   echo "== naming"
   $PYTHON -W ignore::ResourceWarning "$R/tests/naming_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 fi
+# Medusa's record when it is broken (freeze, thaw and run refuse and keep it) and a damaged weather cache; no browser (4.74.3)
+if [ -z "$1" ] || [ "$1" = frozen ]; then
+  echo "== frozen"
+  $PYTHON "$R/tests/frozen_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+fi
+if [ -z "$1" ] || [ "$1" = sky ]; then
+  echo "== sky"
+  $PYTHON "$R/tests/sky_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+fi
 # Leafy Controllers' probe over fixture sysfs trees, and its settings and the old address <base>/pads on a real server:
 # tests/controllers_test.py; the browser side is tests/controllers.test.js
 if [ -z "$1" ] || [ "$1" = controllers ]; then
