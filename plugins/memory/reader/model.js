@@ -787,13 +787,15 @@ async function sourceInfo() {
 }
 
 let ready;
+// each mesh of several materials: the material of each of its runs of faces, by name (a material in two slots: 4.74.3)
+const slotsOf = r => { const out = []; r?.traverse(o => { if (o.isMesh && Array.isArray(o.material)) out.push(o.geometry.groups.map(g => o.material[g.materialIndex]?.name ?? null)); }); return out; };
 window.mnemosyneModel = {                     // for tests and the curious: what the previewer shows, read-only
   get ready() { return ready; },
   state: () => ({camera: camera ? camera.position.toArray() : null, target: controls ? controls.target.toArray() : null, frames,
     counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
     swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
     missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
-    gpu: renderer ? {...renderer.info.memory} : lastGpu, worker: model.worker}),
+    gpu: renderer ? {...renderer.info.memory} : lastGpu, worker: model.worker, slots: slotsOf(root)}),
   sample(x = 0.5, y = 0.5, r = 12) {           // the average colour of a square of the view, drawn now
     if (!renderer || disposed) return null;
     draw();

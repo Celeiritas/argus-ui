@@ -134,9 +134,34 @@ export function cutting(read) {
 // cost grows with their order squared and their points (an order of 1001 took 10 s from 20 KB, 2 million points 3.5 GB)
 export const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
 export const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
+// 4.74.3, from the review rounds of the parallel 4.74.2: what FBXLoader multiplies by how the objects are linked, counted
+// from the bytes before it reads them (in the worker, or on the page without one), so a crafted file is refused at once
+// instead of running into the worker's time limit, and a page without a worker is not held by it.
+// - Skin Cluster weights (Indexes in a Deformer) on a count of their own, 8 million at most (4.74.1 added them to the
+//   polygons', so a large honest skinned model read as too many triangles), counted again for each link of the Cluster
+//   into its Skin and of the Skin to a geometry, as FBXLoader builds them again for each (64 KB made 48 million weights).
+export const TOO_HEAVY = 'This model binds more than 8 million vertex weights to its bones, too many for the previewer. Download the model file to open it in a 3D program.';
+// - Repeated links: FBXLoader keeps every link it reads, by its two ends and the first property it names (the link's type
+//   is dropped, and any property after the first), so a link repeated that way is walked again. An exporter may repeat
+//   one for a reason (a Material linked to its Model again for each slot it fills: FBXLoader builds the slots from the
+//   links in order), so a few are allowed and counted one by one like any other link; past 64 repeats of one link or
+//   1,000 in all, the file is refused.
+export const MAX_REPEAT = 64, MAX_REPEATS = 1000;
+export const TOO_LINKED = 'This FBX repeats the same link between two objects far more often than 3D programs do: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.';
+// - Animations: FBXLoader builds a track for every link of an AnimationCurveNode into an AnimationLayer, for every
+//   AnimationStack the layer is in, from the keys of the AnimationCurves linked to that node, and matches a track's keys
+//   one by one against each curve's (getKeyframeTrackValues' indexOf), so its work grows with its keys squared (1.2 MB
+//   of 100,000 keys linked 65 times held a page over 10 minutes). Counted per link: keys built into tracks at most 4
+//   million (a minute of motion capture at 30 frames a second on 60 bones is about a million); keys squared, summed over
+//   the tracks, at most 10 billion (that minute is about 5 billion; 58 billion took 3.4 s on a desktop); and FBXLoader
+//   walks every object of the scene for each link into a layer: links x Models at most 50 million (about half a second).
+export const MAX_KEYS = 4000000, MAX_KEY_WORK = 1e10, MAX_ANIM_WALK = 50000000;
+export const TOO_ANIMATED = 'This FBX has more animation than the previewer can build (more than 4 million keyframes, or tracks too long to match up). Download the model file to open it in a 3D program.';
+const ANIMATION = new Set(['AnimationCurve', 'AnimationCurveNode', 'AnimationLayer', 'AnimationStack']);
 export function fbxShape() {
   const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), links = [];
-  let total = 0, models = 0, points = 0;
+  const clusters = new Map(), seen = new Map(), kinds = new Map(), curveKeys = new Map();
+  let total = 0, models = 0, points = 0, weights = 0, repeats = 0;
   return {
     polygons(geometry, n) {
       if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
@@ -148,12 +173,29 @@ export function fbxShape() {
       if (parent !== 'Objects') return;
       if (name === 'Model' && ++models > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
       if (name === 'Deformer') { const k = String(id); if (!types.has(k)) types.set(k, new Set()); types.get(k).add(type); }
+      if (ANIMATION.has(name)) { const k = String(id); if (!kinds.has(k)) kinds.set(k, new Set()); kinds.get(k).add(name); }
     },
-    shape(geometry, n) {                                  // a morph shape's Indexes: walked again by each channel that uses it
+    // an AnimationCurve's KeyTime: its keys
+    keys(curve, n) { if (curve !== undefined) { const k = String(curve); curveKeys.set(k, (curveKeys.get(k) || 0) + n); } },
+    // Indexes: a morph shape's (in a Geometry), walked again by each channel that uses it; or a Skin Cluster's (in a
+    // Deformer), a weight for each, held to a count of their own (TOO_HEAVY) and counted per link in end()
+    shape(geometry, n, deformer) {
+      if (geometry === undefined) {
+        if ((weights += n) > MAX_INDICES) throw new Refusal(TOO_HEAVY);
+        if (deformer !== undefined) clusters.set(String(deformer), (clusters.get(String(deformer)) || 0) + n);
+        return;
+      }
       if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
       const g = String(geometry); morphs.set(g, (morphs.get(g) || 0) + n);
     },
-    link(child, parent) { links.push(String(child), String(parent)); },
+    // a link as FBXLoader keys it (both ends and its first property: MAX_REPEAT, MAX_REPEATS); a property's link
+    // ("PO", "PP") is keyed by the property's name where its parent's id would be, as FBXLoader files it
+    link(child, parent, prop) {
+      const key = `${child}\0${parent}\0${prop ?? ''}`, n = (seen.get(key) || 0) + 1;
+      seen.set(key, n);
+      if (n > 1 && (n - 1 > MAX_REPEAT || ++repeats > MAX_REPEATS)) throw new Refusal(TOO_LINKED);
+      links.push(String(child), String(parent));
+    },
     order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
     points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
     // ids are whole numbers below 1e21 (fbxArrays and fbxText see to it), so an id and its link name the same object.
@@ -173,6 +215,33 @@ export function fbxShape() {
         if ((rebuilds += n) > MAX_REBUILDS) throw new Refusal(TOO_MANY);
         if ((built += (indices.get(links[i + 1]) || 0) * n + (shapes.get(links[i]) || 0)) > MAX_INDICES) throw new Refusal(TOO_MANY);
       }
+      // Skins (4.74.3): each Cluster linked into a Skin is a bone of it, with its weights; each link of the Skin to a
+      // geometry builds those weights for it, and each link of that geometry to a Model binds a skeleton of those bones
+      // (bone slots: checkDrawn, counted again once built). Counted per link, as FBXLoader reads them.
+      const ups = new Map(), bones = new Map(), held = new Map();
+      for (let i = 0; i < links.length; i += 2) ups.set(links[i], (ups.get(links[i]) || 0) + 1);
+      for (let i = 0; i < links.length; i += 2) if (is(links[i], 'Cluster') && is(links[i + 1], 'Skin')) {
+        const s = links[i + 1]; bones.set(s, (bones.get(s) || 0) + 1); held.set(s, (held.get(s) || 0) + (clusters.get(links[i]) || 0));
+      }
+      let bound = 0, slots = 0;
+      for (let i = 0; i < links.length; i += 2) {
+        if (!is(links[i], 'Skin')) continue;
+        if ((bound += held.get(links[i]) || 0) > MAX_INDICES) throw new Refusal(TOO_HEAVY);
+        if ((slots += (bones.get(links[i]) || 0) * (ups.get(links[i + 1]) || 0)) > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+      }
+      // Animations: a curve's keys go to each node it is linked to, a node's to each layer link, a layer's to each stack
+      const kind = (id, name) => kinds.get(id)?.has(name), nodeKeys = new Map(), layerKeys = new Map(), layerWork = new Map();
+      for (let i = 0; i < links.length; i += 2) if (kind(links[i], 'AnimationCurve') && kind(links[i + 1], 'AnimationCurveNode'))
+        nodeKeys.set(links[i + 1], (nodeKeys.get(links[i + 1]) || 0) + (curveKeys.get(links[i]) || 0));
+      let walks = 0;
+      for (let i = 0; i < links.length; i += 2) if (kind(links[i], 'AnimationCurveNode') && kind(links[i + 1], 'AnimationLayer')) {
+        const l = links[i + 1], k = nodeKeys.get(links[i]) || 0;
+        if ((walks += models + 1) > MAX_ANIM_WALK) throw new Refusal(TOO_ANIMATED);
+        layerKeys.set(l, Math.min((layerKeys.get(l) || 0) + k, 2 ** 52)); layerWork.set(l, Math.min((layerWork.get(l) || 0) + k * k, 2 ** 52));
+      }
+      let keys = 0, work = 0;
+      for (let i = 0; i < links.length; i += 2) if (kind(links[i], 'AnimationLayer') && kind(links[i + 1], 'AnimationStack'))
+        if ((keys += layerKeys.get(links[i]) || 0) > MAX_KEYS || (work += layerWork.get(links[i]) || 0) > MAX_KEY_WORK) throw new Refusal(TOO_ANIMATED);
     },
   };
 }
@@ -187,7 +256,9 @@ export function fbxText(source) {
     const node = stack[indent - 1];
     if (node?.name === 'PolygonVertexIndex') shape.polygons(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
     else if (node?.name === 'Points') shape.points(values(line));
-    else if (node?.name === 'Indexes') shape.shape(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
+    else if (node?.name === 'KeyTime') shape.keys(stack[indent - 2]?.name === 'AnimationCurve' ? stack[indent - 2].id : undefined, values(line));
+    else if (node?.name === 'Indexes') shape.shape(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line),
+      stack[indent - 2]?.name === 'Deformer' ? stack[indent - 2].id : undefined);
   };
   const unquote = x => x.trim().replace(/^"/, '').replace(/"$/, ''), unquoted = x => x.replace(/^"/, '').replace(/"$/, '').trim();
   const lines = /[^\r\n]+/g;
@@ -210,7 +281,7 @@ export function fbxText(source) {
         // a property's link ("PO", "PP") names the property third, which FBXLoader reads as NaN: linked to nothing
         const named = /^\s*"?P[OP]"?\s*$/.test(c[0]) && /^\s*"/.test(c[2] ?? '');
         if (!(Math.abs(child) < 1e21 && (Math.abs(parent) < 1e21 || named))) throw new Refusal(BROKEN);
-        shape.link(child, parent);
+        shape.link(child, parent, c[3]?.trim().replace(/^"/, ''));        // its first property as FBXLoader reads it: one quote off
       }
       else if (name === 'Order') shape.order(value);
     } else if (ends.test(line)) { stack.pop(); indent--; }
@@ -267,10 +338,10 @@ export function fbxArrays(d) {
     return high * 0x100000000 + low;
   };
   const READ = {Y: o => v.getInt16(o, true), C: o => d[o], I: o => v.getInt32(o, true), F: o => v.getFloat32(o, true), D: o => v.getFloat64(o, true), L: int64};
-  const KEEP = new Set(['Geometry', 'Deformer', 'Model', 'C', 'Order']);
+  const KEEP = new Set(['Geometry', 'Deformer', 'Model', 'C', 'Order', ...ANIMATION]);
   const broken = () => new Refusal(BROKEN), shape = fbxShape();
   let total = 0, nodes = 0, packed = 0;
-  const walk = (p, end, depth, parent, geometry) => {
+  const walk = (p, end, depth, parent, geometry, deformer, curve) => {
     if (depth > 64) throw broken();
     while (depth ? p < end : !footer(p)) {
       if (p + head > end) throw broken();
@@ -304,7 +375,8 @@ export function fbxArrays(d) {
           vals.push(undefined);
           if (name === 'PolygonVertexIndex') shape.polygons(geometry, n);
           else if (name === 'Points') shape.points(n);
-          else if (name === 'Indexes') shape.shape(geometry, n);
+          else if (name === 'Indexes') shape.shape(geometry, n, deformer);
+          else if (name === 'KeyTime' && parent === 'AnimationCurve') shape.keys(curve, n);
           if (zipped) {
             total += want;
             if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
@@ -324,13 +396,14 @@ export function fbxArrays(d) {
       const named = name === 'C' && (vals[0] === 'PO' || vals[0] === 'PP') && typeof vals[2] === 'string';
       if ((parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !whole(vals[0]))
         || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && (whole(vals[2]) || named)))) throw broken();
-      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2]); }
+      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2], vals[3]); }
       else if (name === 'Order') shape.order(vals[0]);
       else if (keep) shape.object(name, parent, vals[0], vals[2] ?? '');
-      if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry);
+      if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry, name === 'Deformer' ? vals[0] : deformer,
+        name === 'AnimationCurve' && parent === 'Objects' ? vals[0] : undefined);
       p = close;
     }
   };
-  walk(27, size, 0, '', undefined);
+  walk(27, size, 0, '', undefined, undefined, undefined);
   shape.end();
 }

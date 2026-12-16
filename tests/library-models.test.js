@@ -519,7 +519,7 @@ run(async browser => {
     check(r.got === 'refused' && /could not be opened/.test(r.said) && r.t < 4000, `the same with BlendShape ids of 1e21 and more (String writes 1e+21) is refused as damaged in ${r.t} ms: ${r.said}`);
     const rebuilt = [geometry([]), model(2), ['Deformer', [['L', 10], ['S', 'B\0\x01Deformer'], ['S', 'BlendShape']], [['Version', [['I', 100]]]]]];
     const relinks = [[1, 2], [2, 0]];
-    for (let j = 0; j < 150; j++) relinks.push([10, 1]);
+    for (let j = 0; j < 150; j++) relinks.push([10, 1, ['S', 'p' + j]]);      // each names another property: not an exact repeat (4.74.3)
     for (let j = 0; j < 150; j++) {
       rebuilt.push(['Deformer', [['L', 1000 + j], ['S', 'C\0\x01SubDeformer'], ['S', 'BlendShapeChannel']], [['DeformPercent', [['D', 0]]], ['FullWeights', [['d', [100], false]]]]]);
       relinks.push([1000 + j, 10]);
@@ -647,6 +647,75 @@ run(async browser => {
       await z.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'fbx'}));
       const got = await ready(z), said = await z.locator('#say').textContent();
       check(got === 'refused' && /more than 6 million triangles/.test(said), `without a worker, what an FBX draws is counted on the page before the first frame: ${said}`);
+      await z.close();
+    }
+    // 4.74.3: what FBXLoader multiplies by how the objects are linked is counted from the bytes, so each of these is
+    // refused at once rather than at the worker's 20 s. An animation's keys per link (a track for every link of a curve
+    // node into its layer, its keys matched one by one): 20,000 keys linked 700 times or 30 times (12 billion keys
+    // squared), or 1,000 keys linked 4,001 times (4 million keys); 20,000 keys linked once open
+    const {bindLinks, animLinks, rigged, skinWeights, twice, relinkedWeights, typedLinks, repeats, twoSlots} = require('./fbx-binary');
+    for (const [what, body] of [['20,000 keys linked 700 times', animLinks(20000, 700)], ['20,000 keys linked 30 times', animLinks(20000, 30)],
+                                ['1,000 keys linked 4,001 times', animLinks(1000, 4001)]]) {
+      r = await serve('fbx', body);
+      check(r.got === 'refused' && /more animation than the previewer can build/.test(r.said) && r.t < 4000, `an FBX of an animation curve of ${what} into its layer is refused in ${r.t} ms: ${r.said}`);
+    }
+    r = await serve('fbx', animLinks(20000, 1));
+    const longCurve = await state(q);
+    check(r.got !== 'refused' && longCurve.counts?.animations === 1 && longCurve.worker?.keys === 20000, `one of 20,000 keys linked once opens (worker ${JSON.stringify(longCurve.worker)}): ${r.said}`);
+    // a skeleton bound for every pair of links is counted as its bone slots before it is read
+    r = await serve('fbx', bindLinks(1300));
+    check(r.got === 'refused' && /more than 500,000 bones/.test(r.said) && r.t < 4000, `an FBX binding a skeleton for 1,300 x 1,300 pairs of links is refused for its bones in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', rigged());
+    const rig = await state(q);
+    check(r.got !== 'refused' && rig.counts?.triangles === 2 && rig.counts.bones === 2 && rig.counts.animations === 1 && rig.worker?.tracks === 1,
+      `an honest FBX skinned to two bones with a 30-key animation opens (${JSON.stringify(rig.counts)}, worker ${JSON.stringify(rig.worker)}): ${r.said}`);
+    // a Skin Cluster's weights are counted on their own, not as polygon indices: 8 million at most
+    r = await serve('fbx', skinWeights(8000001));
+    check(r.got === 'refused' && /more than 8 million vertex weights/.test(r.said) && r.t < 4000, `an FBX Skin Cluster of 8,000,001 weights is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', skinWeights(1000));
+    check(r.got !== 'refused' && (await state(q)).counts?.bones === 1, `one of 1,000 weights opens: ${r.said}`);
+    // a link repeated as FBXLoader reads it (both ends and its first property; the type dropped) is allowed 64 times,
+    // 1,000 in all (an exporter repeats a Material's link for each slot it fills), and refused past that at once; what
+    // repeats multiply is counted per link: a Cluster linked into its Skin three times has its weights counted three times
+    r = await serve('fbx', twice());
+    check(r.got !== 'refused' && (await state(q)).counts?.triangles === 2, `a binary FBX with a link written twice opens: ${r.said}`);
+    r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', '$&$&'));
+    check(r.got !== 'refused', `a text FBX with a link written twice opens: ${r.said}`);
+    r = await serve('fbx', twoSlots());
+    const twoSlotted = await state(q);
+    check(r.got !== 'refused' && JSON.stringify(twoSlotted.slots) === '[["A","B","A"]]' && twoSlotted.counts?.materials === 2,
+      `a material in two slots (linked to its Model twice) opens with the right material on each face: ${JSON.stringify(twoSlotted.slots)} (${r.said})`);
+    r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', m => m.repeat(66)));
+    check(r.got === 'refused' && /repeats the same link between two objects/.test(r.said) && r.t < 4000, `a text FBX with a link written 66 times is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', textFbx([0, 1, -3]).replace('\tC: "OO",1,2\n', () => Array.from({length: 66}, (_, i) => `\tC: "O${i}",1,2,"a","x${i}"\n`).join('')));
+    check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `so is one written 66 times, each of another type and last property, as FBXLoader drops both: ${r.said}`);
+    const textAnim = (keys, times) => textFbx([0, 1, -3]).replace('}\nConnections:  {\n', '\tAnimationStack: 30, "AnimStack::Take", "" {\n\t}\n' +
+      '\tAnimationLayer: 31, "AnimLayer::Base", "" {\n\t}\n\tAnimationCurveNode: 40, "AnimCurveNode::T", "" {\n\t}\n\tAnimationCurve: 50, "AnimCurve::", "" {\n' +
+      `\t\tKeyTime: *${keys} {\n\t\t\ta: ${Array.from({length: keys}, (_, i) => i * 1539538600).join(',')}\n\t\t}\n` +
+      `\t\tKeyValueFloat: *${keys} {\n\t\t\ta: ${Array.from({length: keys}, (_, i) => i % 7).join(',')}\n\t\t}\n\t}\n}\nConnections:  {\n` +
+      '\tC: "OO",31,30\n\tC: "OP",40,2,"Lcl Translation"\n\tC: "OP",50,40,"d|X"\n' + Array.from({length: times}, (_, i) => `\tC: "OP",40,31,"p${i}"\n`).join(''));
+    r = await serve('fbx', textAnim(20000, 30));
+    check(r.got === 'refused' && /more animation than the previewer can build/.test(r.said) && r.t < 4000, `so is a text FBX of an animation curve of 20,000 keys linked 30 times into its layer, in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', textAnim(30, 1));
+    check(r.got !== 'refused' && (await state(q)).counts?.animations === 1, `a text FBX of an animation curve of 30 keys opens: ${r.said}`);
+    r = await serve('fbx', typedLinks(1000, 30000));
+    check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `a binary FBX of an animation curve node linked into its layer 30,000 times, each of another type, is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', repeats(17, 61));
+    check(r.got === 'refused' && /repeats the same link/.test(r.said) && r.t < 4000, `an FBX of 17 links each repeated 60 times (1,020 in all) is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', repeats(2, 65));
+    check(r.got !== 'refused' && (await state(q)).counts?.materials === 2, `one of 2 links each repeated 64 times opens: ${r.said}`);
+    r = await serve('fbx', relinkedWeights(3000000, 3));
+    check(r.got === 'refused' && /more than 8 million vertex weights/.test(r.said) && r.t < 4000, `an FBX Cluster of 3 million weights linked into its Skin 3 times is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', relinkedWeights(4000000, 12, true));
+    check(r.got === 'refused' && /more than 8 million vertex weights/.test(r.said) && r.t < 4000, `and one of 4 million linked 12 times alike (64 KB) in ${r.t} ms: ${r.said}`);
+    {
+      const z = await page(b, 1440, 900);                    // without a worker these are counted on the page, as before it
+      await z.addInitScript(() => { delete window.Worker; });
+      await z.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: animLinks(20000, 30)}));
+      const t = Date.now();
+      await z.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'fbx'}));
+      const got = await ready(z), said = await z.locator('#say').textContent(), ms = Date.now() - t;
+      check(got === 'refused' && /more animation than the previewer can build/.test(said) && ms < 4000, `without a worker, an animation's keys linked 30 times are refused on the page in ${ms} ms (100,000 keys linked 65 times held it over 10 minutes): ${said}`);
       await z.close();
     }
     r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
