@@ -759,6 +759,29 @@ run(async browser => {
       const got = (await state(q)).textures.join();
       check(r.got !== 'refused' && got === want, `a glTF texture of ${JSON.stringify(image)} is labelled ${JSON.stringify(want)}: ${JSON.stringify(got)} (${r.said})`);
     }
+    // 4.74.3 (from the review rounds of the parallel 4.74.2): GLTFLoader copies out each buffer view it reads, so views
+    // over the same bytes are each a copy (400 over one 30 MB region crashed the tab): views that add up to more than
+    // 160 MB are refused at once
+    const sized = (w, h, body = true) => { const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 6;
+      const row = Buffer.alloc(1 + 4 * w, 200); row[0] = 0;
+      return Buffer.concat([png.subarray(0, 8), chunk('IHDR', ih), ...(body ? [chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row))))] : []), chunk('IEND', Buffer.alloc(0))]); };
+    const glbPart = (type, d) => { const h = Buffer.alloc(8); h.writeUInt32LE(d.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, d]); };
+    const glbFile = (doc, bin) => {
+      let js = Buffer.from(JSON.stringify(doc)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+      const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
+      return Buffer.concat([head, glbPart(0x4e4f534a, js), glbPart(0x004e4942, bin)]);
+    };
+    const region = Buffer.alloc(4 * MB); sized(64, 64).copy(region);
+    const fat = views => glbFile({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}], meshes: [{primitives: [{attributes: {POSITION: 0}, material: 0}]}],
+      materials: [{pbrMetallicRoughness: {baseColorTexture: {index: 0}}}], textures: Array.from({length: views}, (_, i) => ({source: i})),
+      images: Array.from({length: views}, (_, i) => ({bufferView: 1 + i, mimeType: 'image/png'})),
+      accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}],
+      bufferViews: [{buffer: 0, byteLength: 36}, ...Array.from({length: views}, () => ({buffer: 0, byteOffset: 36, byteLength: region.length}))], buffers: [{byteLength: 36 + region.length}]},
+      Buffer.concat([tri5.subarray(0, 36), region]));
+    r = await serve('glb', fat(41));
+    check(r.got === 'refused' && /buffer views add up to more than 160 MB/.test(r.said) && r.t < 4000, `a GLB of 41 picture views over one 4 MB region (164 MB of copies) is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('glb', fat(2));
+    check(r.got !== 'refused' && (await state(q)).counts?.triangles === 1, `the same of 2 views opens: ${r.said}`);
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
