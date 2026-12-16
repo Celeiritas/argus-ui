@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.75.0 — 2026-12-16
+
+A new **Mail** section reads the Purelymail inbox, read-only (docs/mail.md). Today gets one line, *3 unread · newest to hello@example.com* or *No new mail*, and the section lists the ten newest messages: who sent each, the subject, which of your addresses it came to and when, with **New** in words for unread ones. **Open webmail** opens Purelymail's webmail, and **Check again** asks again.
+
+- A bundled server plugin (`plugins/mail/`), like Mealie: `GET api/mail/status` and `api/mail/inbox`, owner only, `needs` always false.
+- Read-only on the wire: `LOGIN`, `STATUS`, `EXAMINE` (IMAP's read-only open), one `FETCH` of headers with `BODY.PEEK` (which leaves mail unread) and `LOGOUT`, also after a failure. It never sends `SELECT`, `STORE`, `COPY`, `MOVE`, `EXPUNGE` or `APPEND`, and never reads a message's body.
+- Its own app password, in `~/.config/argus-ui/mail-password.txt` (`chmod 600`), and the login in `~/.config/argus-ui/mail.json`, both read on every request, so a new password counts without a restart. `ARGUS_MAIL_PASSWORD_FILE` and `ARGUS_MAIL` point elsewhere; the password itself is never taken from the environment. Optional `"addresses"` in `mail.json` says which hello@ address each message came to, exactly.
+- TLS with the certificate and name checked against the system's roots; plain IMAP only to this machine. 5 seconds for a whole look, 256 KB at most, one connection at a time, a good answer kept 60 s and a failure 30 s, Check again after 5 s. A line for every failure, and the password in no answer, page or log line.
+- Mail plugin 1.0.0.
+- Tests: `tests/mail_test.py` (no browser, 33 checks, `run.sh mail` runs it as "mail model") against a new stand-in IMAP server, `tests/fixtures/fake_imap.py`, plain and over TLS, which records every command so the checks can prove nothing writes; and `tests/mail.test.js` (browser): Today's line before and after the password, the section, Check again by keyboard, 375 px, markup drawn as text, the password on no page. `tests/shard.js` counts the new browser file at 25 s.
+
 ## 4.74.8 — 2026-12-16
 
 Mentor's requests go through the same plugin helper as Memory's (`api.get` / `api.post`), so a server error is handled one way everywhere.
