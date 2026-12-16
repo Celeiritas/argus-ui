@@ -126,7 +126,7 @@ function resolver(ctx) {
 }
 const pathFor = (ctx, dir) => { let n = ctx.bases.indexOf(dir); if (n < 0) n = ctx.bases.push(dir) - 1; return `${ZIPREF}${n}/`; };
 
-// ---- pictures: each decoded once, its size read first (4.74.5) ------------------------------------------------------
+// ---- pictures: each decoded once, its size read first (4.74.6) ------------------------------------------------------
 // Every picture a model names (a glTF image, by its uri or inside the file's buffers, an MTL map, an FBX texture, inside
 // the file or the ZIP) is loaded here, not by three's TextureLoader, ImageBitmapLoader or TGALoader. Those decode a
 // picture again for every texture that names it (review of the parallel 4.74.2: one TGA inside a 677 KB FBX, named by 40 Textures, was
@@ -417,7 +417,7 @@ function cleanGltf(doc, notes) {
   if ((Array.isArray(doc.nodes) && doc.nodes.length > MAX_NODES) || primitives > MAX_NODES)   // each is drawn on its own (review: 400,000 nodes used 867 MB, 600,000 primitives 746 MB)
     throw new Refusal(TOO_MANY_PARTS);
   // GLTFLoader binds a skeleton of every joint of a node's skin to each primitive of its mesh (bone slots: model-fbx.js
-  // checkDrawn, counted again once built), so they are counted before it builds them (4.74.5: 10,000 x 10,000 from 698 KB)
+  // checkDrawn, counted again once built), so they are counted before it builds them (4.74.6: 10,000 x 10,000 from 698 KB)
   const list = x => Array.isArray(x) ? x : [], skins = list(doc.skins), meshes = list(doc.meshes);
   let slots = 0;
   for (const n of list(doc.nodes)) {
@@ -425,7 +425,7 @@ function cleanGltf(doc, notes) {
     if ((slots += list(skins[n.skin]?.joints).length * list(meshes[n.mesh]?.primitives).length) > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
   }
   // GLTFLoader copies out every buffer view it reads (a slice of its buffer), so views that each span the same bytes are
-  // copied once each (4.74.5: 400 picture views over one 30 MB region of a 30 MB file crashed the tab). The views of an
+  // copied once each (4.74.6: 400 picture views over one 30 MB region of a 30 MB file crashed the tab). The views of an
   // honest file divide its buffers between them, so all of them together are held to what a file may unpack to.
   let views = 0;
   for (const v of list(doc.bufferViews)) {
@@ -590,7 +590,7 @@ async function parse(bytes, fmt) {
     root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({name: 'STL surface', color: 0xb9b2a6, roughness: 0.8, metalness: 0,
       vertexColors: Boolean(geometry.hasColors)})));
   } else throw new Refusal(SAY.broken);
-  // what it takes to draw, as built, before the first frame, in every format (4.74.5; model-fbx.js): an FBX's worker
+  // what it takes to draw, as built, before the first frame, in every format (4.74.6; model-fbx.js): an FBX's worker
   // counted the same, so this refuses only where there was no worker, or in another format
   if (drawCalls(root) > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
   checkDrawn(root);
@@ -1008,7 +1008,7 @@ async function sourceInfo() {
 }
 
 let ready;
-// each mesh of several materials: the material of each of its runs of faces, by name (a material in two slots: 4.74.5)
+// each mesh of several materials: the material of each of its runs of faces, by name (a material in two slots: 4.74.6)
 const slotsOf = r => { const out = []; r?.traverse(o => { if (o.isMesh && Array.isArray(o.material)) out.push(o.geometry.groups.map(g => o.material[g.materialIndex]?.name ?? null)); }); return out; };
 window.mnemosyneModel = {                     // for tests and the curious: what the previewer shows, read-only
   get ready() { return ready; },

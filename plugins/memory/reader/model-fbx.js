@@ -1,6 +1,6 @@
 // Mnemosyne's model previewer (4.74.2, docs/mnemosyne-models.md): an FBX's checks, shared by the page (model.js) and
 // the worker that reads an FBX first under a time limit (model-worker.js), so both refuse and cut polygons alike;
-// an OBJ's face count, which uses the same limits; and what any model takes to draw once it is built (4.74.5).
+// an OBJ's face count, which uses the same limits; and what any model takes to draw once it is built (4.74.6).
 import * as THREE from './vendor/three/build/three.module.js';
 import { Unzlib } from './vendor/three/examples/jsm/libs/fflate.module.js';
 
@@ -29,7 +29,7 @@ export function inflatesTo(src, size) {
 // triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
 export const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
 export const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
-// What drawing it takes, once it is built (4.74.5, from the review rounds of the parallel 4.74.2), counted on what a
+// What drawing it takes, once it is built (4.74.6, from the review rounds of the parallel 4.74.2), counted on what a
 // loader returns in every format, by the worker for an FBX and again on the page before the first frame:
 // - draw calls: three.js draws each mesh, line or point cloud once, and a mesh of several materials once for each group
 //   of its geometry. FBXLoader starts a group wherever a polygon's material differs from the one before it, so a million
@@ -134,7 +134,7 @@ export function cutting(read) {
 // cost grows with their order squared and their points (an order of 1001 took 10 s from 20 KB, 2 million points 3.5 GB)
 export const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
 export const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
-// 4.74.5, from the review rounds of the parallel 4.74.2: what FBXLoader multiplies by how the objects are linked, counted
+// 4.74.6, from the review rounds of the parallel 4.74.2: what FBXLoader multiplies by how the objects are linked, counted
 // from the bytes before it reads them (in the worker, or on the page without one), so a crafted file is refused at once
 // instead of running into the worker's time limit, and a page without a worker is not held by it.
 // - Skin Cluster weights (Indexes in a Deformer) on a count of their own, 8 million at most (4.74.1 added them to the
@@ -215,7 +215,7 @@ export function fbxShape() {
         if ((rebuilds += n) > MAX_REBUILDS) throw new Refusal(TOO_MANY);
         if ((built += (indices.get(links[i + 1]) || 0) * n + (shapes.get(links[i]) || 0)) > MAX_INDICES) throw new Refusal(TOO_MANY);
       }
-      // Skins (4.74.5): each Cluster linked into a Skin is a bone of it, with its weights; each link of the Skin to a
+      // Skins (4.74.6): each Cluster linked into a Skin is a bone of it, with its weights; each link of the Skin to a
       // geometry builds those weights for it, and each link of that geometry to a Model binds a skeleton of those bones
       // (bone slots: checkDrawn, counted again once built). Counted per link, as FBXLoader reads them.
       const ups = new Map(), bones = new Map(), held = new Map();

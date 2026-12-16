@@ -754,6 +754,23 @@ class RoutesTest(BinCase):
         binmod.upload_chunk(self.root, self.chunk(b'z', 0, 1, name='third.md'), {}, now)
         self.assertFalse(orphan.exists(), 'a part without its record goes after an hour')
 
+    def test_unfinished_uploads_are_bounded(self):
+        # 4.74.5: at most UPLOADS_OPEN unfinished uploads are kept (a new one drops the oldest, which must start again), and
+        # the size every kept one says it will reach counts against the bin's room, so parts cannot fill the disk past it
+        now = time.time(); up = self.root / 'uploads'; n = binmod.UPLOADS_OPEN
+        first = [binmod.upload_chunk(self.root, self.chunk(b'p', 0, 100, name=f'p{i}.md'), {}, now + i)['upload'] for i in range(n)]
+        self.assertEqual(len(list(up.glob('*.part'))), n)
+        late = binmod.upload_chunk(self.root, self.chunk(b'q', 0, 100, name='late.md'), {}, now + n)['upload']
+        self.assertEqual(len(list(up.glob('*.part'))), n, 'still at most UPLOADS_OPEN parts')
+        self.assertFalse((up / (first[0] + '.part')).exists(), 'the oldest made room')
+        with self.assertRaises(binmod.Again): binmod.upload_chunk(self.root, self.chunk(b'p', 1, 100, first[0]), {}, now + n)
+        self.assertEqual(binmod.upload_chunk(self.root, self.chunk(b'q', 1, 100, late), {}, now + n)['received'], 2)
+        binmod.MAX_TOTAL = 100 * (n - 1) + 50             # the n - 1 kept beside a new one say 100 bytes each; 100 more do not fit
+        kept = sorted(up.glob('*.part'))
+        with self.assertRaisesRegex(ValueError, 'full'): binmod.upload_chunk(self.root, self.chunk(b'r', 0, 100, name='r.md'), {}, now + n)
+        self.assertEqual(sorted(up.glob('*.part')), kept, 'a refused upload drops nothing')
+        self.assertEqual(binmod.upload_chunk(self.root, self.chunk(b'r', 0, 40, name='s.md'), {}, now + n)['received'], 1)
+
     def test_the_view_shows_every_item_waiting_for_the_owner(self):
         # review finding 7, and round 2 finding 5: only closed items (rejected, published) are capped; every new,
         # proposed, approved or kept one is shown, however many newer closed ones pile up
@@ -783,7 +800,7 @@ class RoutesTest(BinCase):
         manifest = json.loads((R / 'plugins' / 'memory' / 'plugin.json').read_text(encoding='utf-8'))
         body = json.dumps(self.chunk(b'x' * binmod.CHUNK, 0, binmod.CHUNK))
         self.assertGreaterEqual(manifest['max_body'], len(body.encode('utf-8')))
-        self.assertEqual(manifest['version'], '1.6.3')
+        self.assertEqual(manifest['version'], '1.6.4')
 
 
 class CliTest(BinCase):

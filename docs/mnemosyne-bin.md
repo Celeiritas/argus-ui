@@ -22,7 +22,7 @@ drop/                     files to take in (+ optional <file>.origin.json: {"dev
   .duplicates/ .too-large/  drops the bin could not take, set aside (never deleted)
   .links/ .unreadable/      symbolic links (never followed) and files this server cannot read, set aside;
                             a sidecar that is not a small regular file goes to .unreadable, its file is taken without it
-uploads/                  uploads in progress (removed an hour after their last piece)
+uploads/                  uploads in progress (removed an hour after their last piece; at most 8, a ninth drops the oldest)
 items/<id>/               one arrival: original.<ext>, item.json, proposal.json, decision.json, origin.json
 staging/                  the last review (replaced by the next one)
 ```

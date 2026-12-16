@@ -66,7 +66,7 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   before it is downloaded, and **Download the model file** is offered instead.
 - The previewer also refuses an OBJ, MTL, text FBX or ASCII STL of more than 40 MB or 4 million lines (once
   unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, a glTF whose accessors would
-  make more than 160 MB of geometry, and a glTF whose buffer views add up to more than 160 MB (4.74.5: GLTFLoader copies
+  make more than 160 MB of geometry, and a glTF whose buffer views add up to more than 160 MB (4.74.6: GLTFLoader copies
   out each view it reads, so 400 views over one 30 MB region crashed the tab; an honest file's views divide its buffers
   between them): each would freeze or crash a phone's tab. An OBJ whose faces, or an FBX
   whose polygons, would draw more than 6 million triangles (counted from the file before it is built, as the loader
@@ -84,11 +84,11 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   took. The worker also counts what the model would draw (below) and refuses past the limits. A browser that cannot
   start a module worker (older than Chrome 80, Firefox 114, Safari 15) checks and reads an FBX on the page, as before,
   with every check below. An honest FBX costs about twice its reading time.
-- **Draws** (4.74.5, in every format): a model that would take more than 20,000 draws to show is refused as made of
+- **Draws** (4.74.6, in every format): a model that would take more than 20,000 draws to show is refused as made of
   more than 20,000 parts: each mesh, line or point cloud is one draw, and a mesh of several materials one for each
   group of its geometry (FBXLoader starts a group wherever a polygon's material differs from the one before, so
   100,000 triangles alternating two materials are 100,000 draws; a million took 0.9 s a frame).
-- **What it draws, counted once it is built** (4.74.5), in every format, in the FBX worker and again on the page
+- **What it draws, counted once it is built** (4.74.6), in every format, in the FBX worker and again on the page
   before the first frame: the corners each mesh, line or point cloud draws (its indices or vertices, within its draw
   range), once for every instance and for every Model that shares its geometry, at most 6 million triangles (one
   2-million-triangle geometry on 19,000 FBX Models never finished its first frame; a glTF mesh with
@@ -99,7 +99,7 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   is about 25 ms of a desktop frame and 32 MB of matrices; an honest rigged character is a few meshes × 50 to 300
   bones, a crowd of a hundred of them under 100,000. Bone slots are also counted from an FBX's links and a glTF's
   skins before either is read.
-- **FBX links, counted from the bytes** (4.74.5), binary or text, before FBXLoader reads the file (in the worker, or on
+- **FBX links, counted from the bytes** (4.74.6), binary or text, before FBXLoader reads the file (in the worker, or on
   the page without one), so a crafted file is refused at once rather than at the 20 s limit:
   - **Skin weights**: more than 8 million vertex weights in Skin Clusters are refused ("This model binds more than 8
     million vertex weights to its bones …"). They are counted on their own, no longer with the polygon indices (which
@@ -120,7 +120,7 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
     3.4 s on a desktop; a minute of motion capture at 30 frames a second on 60 bones is about 5 billion), or more than
     50 million steps of FBXLoader's search for each node's Model, is refused ("This FBX has more animation than the
     previewer can build …").
-- **Pictures** (4.74.5): every picture a model names goes through the previewer's own loader: a glTF image by its
+- **Pictures** (4.74.6): every picture a model names goes through the previewer's own loader: a glTF image by its
   uri or inside the file's buffers (GLTFLoader's own picture loader is replaced, `EXT_texture_webp` and `_avif` too),
   an MTL map, an FBX texture, inside the file or the ZIP. Each is decoded once, however many textures name it, and
   shared by them, by its address and then by its bytes (SHA-256; where the page has no SubtleCrypto, on plain http,
@@ -139,7 +139,7 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   held the page 22.7 s). A picture used both as a colour map and as a data map is on the GPU twice, so it counts twice
   against the model's pixels. Pictures inside a file with no name of their own are listed by number ("picture 3
   inside the model", "image 2").
-- **Lights** (4.74.5): a model with more than 16 lights of its own (3,000 FBX point lights blanked the view) is shown
+- **Lights** (4.74.6): a model with more than 16 lights of its own (3,000 FBX point lights blanked the view) is shown
   in the previewer's light alone, and the notes say so.
 
 ## The previewer
