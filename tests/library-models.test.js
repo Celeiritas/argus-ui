@@ -95,7 +95,7 @@ async function withWebGL(b) {
   return {b, how: null};
 }
 
-const ready = p => p.waitForFunction(() => window.mnemosyneModel && window.mnemosyneModel.ready).then(() => p.evaluate(() => window.mnemosyneModel.ready));
+const ready = (p, timeout = 30000) => p.waitForFunction(() => window.mnemosyneModel && window.mnemosyneModel.ready, null, {timeout}).then(() => p.evaluate(() => window.mnemosyneModel.ready));
 const state = p => p.evaluate(() => window.mnemosyneModel.state());
 const moved = (a, b) => a.some((v, i) => Math.abs(v - b[i]) > 1e-6);
 const red = c => c && c[0] > c[1] + 30, green = c => c && c[1] > c[0] + 30 && c[1] > c[2], blue = c => c && c[2] > c[0] + 30 && c[2] > c[1] + 30;
@@ -387,11 +387,11 @@ run(async browser => {
     // review (4.74.0): each of these is refused quickly, and a binary FBX whose arrays are compressed, as every exporter
     // writes them, opens (the check read raw DEFLATE, so every such file was refused as damaged)
     const {fbx, mesh, triangle} = require('./fbx-binary');
-    const serve = async (format, body) => {
+    const serve = async (format, body, wait) => {
       await q.unroute(/original\.model/); await q.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body}));
       const t = Date.now();
       await q.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format}));
-      return {got: await ready(q), t: Date.now() - t, said: await q.locator('#say').textContent()};
+      return {got: await ready(q, wait), t: Date.now() - t, said: await q.locator('#say').textContent()};
     };
     let r = await serve('fbx', triangle());
     const tri3 = await state(q);
@@ -457,7 +457,7 @@ run(async browser => {
     // refused; an honest convex FBX polygon of 20,000 corners opens; a degenerate one is refused when its array has
     // encoding flag 2 (unpacked as compressed) or a comment before its "a:", and so are 9 million indices written that way
     const blender = Array.from({length: 10001}, (_, i) => `o Part${i}\ng Part${i}_Mat\nf 1 2 3\n`).join('');
-    r = await serve('obj', tri4 + blender);
+    r = await serve('obj', tri4 + blender, 90000);         // 10,001 meshes drawn in software: 23 s on a CI runner, 36 s once
     const groups = await state(q);
     check(r.got !== 'refused' && groups.counts?.triangles === 10001, `an OBJ of 10,001 objects written with material groups opens (${r.got}, ${JSON.stringify(groups.counts)}): ${r.said}`);
     r = await serve('obj', 'g part\n'.repeat(100001) + tri4 + 'f 1 2 3\n');
@@ -548,6 +548,57 @@ run(async browser => {
     r = await serve('fbx', mesh([0, 0, 0, 1, 0, 0, 1, 1, 0, 0.5, 1.5, 0, 0, 1, 0], [0, 1, 2, 3, -5]));
     const five = await state(q);
     check(r.got !== 'refused' && five.counts?.triangles === 3, `an honest pentagon in a binary FBX opens as 3 triangles (${JSON.stringify(five.counts)})`);
+    // 4.74.2: an FBX is read first in a worker that is stopped after 20 s on this device (FBXLoader's own cost paths:
+    // skin clusters, skeleton binding, animation curves), and a model of more than 20,000 draws (material groups) is refused
+    const {skinned, striped} = require('./fbx-binary');
+    await q.addInitScript(() => { let last = performance.now(); window.longestPause = 0;          // the page's longest pause while it waits
+      setInterval(() => { const now = performance.now(); window.longestPause = Math.max(window.longestPause, now - last); last = now; }, 20); });
+    r = await serve('fbx', skinned(200000, 200000), 60000);
+    check(r.got === 'refused' && /takes too long to read \(more than 20 seconds on this device\)/.test(r.said) && r.t < 26000,
+      `an FBX whose skin FBXLoader takes 16 times what 50,000 links took (under 6 s on a fast CI runner, 23 s here) is stopped and refused in ${r.t} ms: ${r.said}`);
+    const pause = await q.evaluate(() => window.longestPause);
+    check(pause < 1000, `and the page itself never paused for 1 s while the worker read it (longest ${Math.round(pause)} ms)`);
+    check(await q.locator('#say').isVisible() && await q.locator('#say a[download]').count() === 1, 'the refusal is said on the page, with the download link');
+    r = await serve('fbx', skinned(1, 10));
+    const skin = await state(q);
+    check(r.got !== 'refused' && skin.counts?.triangles === 1 && skin.counts?.bones === 1, `a small skinned FBX opens with its bone (${r.got}, ${JSON.stringify(skin.counts)}): ${r.said}`);
+    {
+      const z = await page(b, 1440, 900);
+      await z.addInitScript(() => { delete window.Worker; });
+      await z.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: skinned(1, 10)}));
+      await z.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'fbx'}));
+      const got = await ready(z), noWorker = await state(z);
+      check(got !== 'refused' && noWorker.counts?.triangles === 1, `a browser without workers still opens an FBX, read as before (${got}, ${JSON.stringify(noWorker.counts)})`);
+      await z.close();
+    }
+    // 4.74.2, tested with real files: animation clips come back from the worker's read and are counted, one for each
+    // AnimationStack (Blender writes one per action, Maya one per take; a 10 MB Blender rig of 200 bones and two clips
+    // of 1,000 frames read in 2.5 s on a cloud runner)
+    const {animated} = require('./fbx-binary');
+    r = await serve('fbx', animated(['Walk', 'Wave']));
+    const clips = await state(q);
+    check(r.got !== 'refused' && clips.counts?.animations === 2 && clips.counts?.bones === 1 && clips.counts?.triangles === 1,
+      `a skinned FBX with two animation clips opens and counts them (${r.got}, ${JSON.stringify(clips.counts)}): ${r.said}`);
+    check(/Animations\s*2/.test(await q.locator('#counts').innerText()), 'the counts say Animations 2');
+    r = await serve('fbx', animated(['Spin'], 3000));
+    const spin = await state(q);
+    check(r.got !== 'refused' && spin.counts?.animations === 1 && r.t < 6000, `a clip of 3,000 keyframes opens in ${r.t} ms (${JSON.stringify(spin.counts)}): ${r.said}`);
+    // a link between two properties ("PP", "PO": Maya writes them for camera and light attributes) names a property
+    // where a link of two objects names the parent; it opens, binary and text (ufbx's maya_node_attribute_zoo_7500)
+    const pp = fbx([['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]],
+      ['Objects', [], [['Geometry', [['L', 1], ['S', 'G\0\x01Geometry'], ['S', 'Mesh']], [['Vertices', [['d', [0, 0, 0, 1, 0, 0, 0, 1, 0], true]]],
+        ['PolygonVertexIndex', [['i', [0, 1, -3], true]]]]], ['Model', [['L', 2], ['S', 'M\0\x01Model'], ['S', 'Mesh']], [['Version', [['I', 232]]]]]]],
+      ['Connections', [], [['C', [['S', 'OO'], ['L', 1], ['L', 2]]], ['C', [['S', 'OO'], ['L', 2], ['L', 0]]],
+        ['C', [['S', 'PP'], ['L', 2], ['S', 'Visibility'], ['L', 2], ['S', 'Visibility']]], ['C', [['S', 'PO'], ['L', 1], ['S', 'Visibility'], ['L', 2]]]]]]);
+    r = await serve('fbx', pp);
+    check(r.got !== 'refused' && (await state(q)).counts?.triangles === 1, `a binary FBX with property links opens (${r.got}): ${r.said}`);
+    r = await serve('fbx', fs.readFileSync(path.join(FIX, 'cube.fbx'), 'utf8').replace('Connections:  {\n', 'Connections:  {\n\tC: "PP",2000, "Visibility",2000, "Visibility"\n'));
+    check(r.got !== 'refused' && (await state(q)).counts?.triangles === 12, `a text FBX with a property link opens (${r.got}): ${r.said}`);
+    r = await serve('fbx', striped(20001));
+    check(r.got === 'refused' && /more than 20,000 parts/.test(r.said) && r.t < 6000, `an FBX of 20,001 material groups is refused in ${r.t} ms (a million took 0.9 s a frame): ${r.said}`);
+    r = await serve('fbx', striped(1000));
+    const stripes = await state(q);
+    check(r.got !== 'refused' && stripes.counts?.triangles === 1000 && stripes.counts?.materials === 2, `an FBX of 1,000 material groups opens (${r.got}, ${JSON.stringify(stripes.counts)}): ${r.said}`);
     r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
     const line = await state(q);
     check(r.got !== 'refused' && line.counts?.triangles === 1, `an ASCII STL written on one line opens (${JSON.stringify(line.counts)})`);
@@ -555,6 +606,14 @@ run(async browser => {
       r = await serve('stl', start + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
       const one = await state(q);
       check(r.got !== 'refused' && one.counts?.triangles === 1, `an ASCII STL starting ${JSON.stringify(start.trim())} opens (${JSON.stringify(one.counts)})`);
+    }
+    // 4.74.2: the previewer takes the same spaces as the server (models.py _sniff), no more: a vertical tab passes; a
+    // no-break space, a second byte order mark or a NUL in the first 4096 bytes is not ASCII, and not an exact binary STL
+    r = await serve('stl', '\vsolid Tabbed\n' + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
+    check(r.got !== 'refused', `an ASCII STL after a vertical tab opens, as the server takes it (${r.got}): ${r.said}`);
+    for (const start of ['\u00a0solid Spaced\n', '\ufeff\ufeffsolid Twice\n', 'solid Nul\0\n']) {
+      r = await serve('stl', start + facet('0 0 0', '1 0 0', '0 1 0') + 'endsolid\n');
+      check(r.got === 'refused' && /could not be opened/.test(r.said), `an STL starting ${JSON.stringify(start.trim())} is refused, as the server holds it (${r.got}): ${r.said}`);
     }
     const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
     const chunk = (type, data) => { const t = Buffer.from(type), len = Buffer.alloc(4), sum = Buffer.alloc(4);
@@ -571,6 +630,16 @@ run(async browser => {
       {name: 'textures/Base Color.png', data: png}]));
     const labelled = await state(q);
     check(r.got !== 'refused' && labelled.textures.join() === 'Base Color.png', `a glTF texture named by its uri is labelled as the card names it: ${labelled.textures.join(', ')} (${r.said})`);
+    // 4.74.2: only a name taken from the uri is cut to its last part, after unquoting (as the server: models.py); a
+    // name of its own stays whole, "/" and all
+    for (const [image, want] of [[{uri: 'textures%2FBase%20Color.png'}, 'Base Color.png'], [{uri: 'textures\\Base Color.png'}, 'Base Color.png'],
+                                 [{uri: 'textures/Base%20Color.png', name: 'wood/oak.png'}, 'wood/oak.png']]) {
+      const doc = JSON.parse(textured); doc.images = [image];
+      r = await serve('zip', zipOf([{name: 'm.gltf', data: Buffer.from(JSON.stringify(doc))}, {name: 'm.bin', data: Buffer.concat([tri5, Buffer.alloc(64 - tri5.length)])},
+        {name: 'textures/Base Color.png', data: png}]));
+      const got = (await state(q)).textures.join();
+      check(r.got !== 'refused' && got === want, `a glTF texture of ${JSON.stringify(image)} is labelled ${JSON.stringify(want)}: ${JSON.stringify(got)} (${r.said})`);
+    }
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));

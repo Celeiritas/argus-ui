@@ -6,13 +6,14 @@
 // Without an id it lists the models this device keeps.
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
-import { Inflate, Unzlib, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
+import { Inflate, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
+import { Refusal, BROKEN, MB, MAX_UNPACKED, INFLATE_STEP, MAX_NODES, MAX_NAMES, TOO_MANY_PARTS, text, cutting, fbxText, fbxArrays, objShape } from './model-fbx.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
 const LABEL = {glb: 'GLB', gltf: 'glTF', fbx: 'FBX', obj: 'OBJ', stl: 'STL', zip: 'ZIP'};
 const MODEL_FILE = /\.(glb|gltf|fbx|obj|stl)$/i;
-const MB = 1048576, MAX_FILE = 40 * MB, MAX_UNPACKED = 160 * MB, MAX_FILES = 2000, MAX_IMAGE = 40 * MB;
+const MAX_FILE = 40 * MB, MAX_FILES = 2000, MAX_IMAGE = 40 * MB;
 const CACHE = 'mnemosyne-models-v1';                     // Cache Storage: one answer per model revision (Keep on this device)
 const ZIPREF = 'mnemosyne-zip:/';                        // the loaders' path for references: never a real address
 const EMPTY = 'data:application/octet-stream;base64,';   // what a refused or missing reference gets: nothing, from nowhere
@@ -33,14 +34,13 @@ const libraryLink = new URL('memory', base).href;
 const size = n => n < 1024 ? `${n} bytes` : n < MB ? `${Math.round(n / 1024)} KB` : `${(n / MB).toFixed(1)} MB`;
 const number = n => Number(n).toLocaleString('en');
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}); };
-class Refusal extends Error { constructor(msg, link) { super(msg); this.link = link; } }     // a plain sentence for the owner
 
 const SAY = {
   link: 'This link to a model is not complete. Open the model from the library.',
   offline: 'The library did not answer, so the model could not be downloaded. Try again when this device reaches the server.',
   gone: 'This model changed or is no longer in the library. Open it again from the library.',
   failed: 'The library could not send the model file. Try again in a moment.',
-  broken: 'This model could not be opened: it may be damaged, or use something the previewer does not read. Download the model file to open it in a 3D program.',
+  broken: BROKEN,
   unsupported: 'The previewer cannot open how this model is compressed (see below). Download the model file to open it in a 3D program.',
   webgl: 'This browser cannot draw 3D here (WebGL is off or missing), so the model is not shown. What it holds is listed below.',
   lost: 'The 3D view stopped: the device took its graphics memory back. Choose Reset view to draw it again.',
@@ -131,7 +131,6 @@ const pathFor = (ctx, dir) => { let n = ctx.bases.indexOf(dir); if (n < 0) n = c
 // directory is counted and checked before anything is unpacked, and each file is unpacked a step at a time and stopped
 // as soon as it passes its stated size. The same rules as models.py.
 const ZIP_DAMAGED = 'This ZIP is damaged or incomplete, so it could not be opened.';
-const INFLATE_STEP = 16384;    // compressed bytes per step: deflate unpacks at most about 1032 to 1, so a step overshoots by 17 MB at most
 const u16 = (d, i) => d[i] | d[i + 1] << 8;
 const u32 = (d, i) => (d[i] | d[i + 1] << 8 | d[i + 2] << 16) + d[i + 3] * 16777216;
 const u64 = (d, i) => u32(d, i) + u32(d, i + 4) * 4294967296;
@@ -216,6 +215,7 @@ function unzip(bytes) {
 function cleanGltf(doc, notes) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Refusal(SAY.broken);
   for (const img of Array.isArray(doc.images) ? doc.images : []) {
+    if (img && typeof img === 'object' && typeof img.uri === 'string' && !/^data:/i.test(img.uri)) model.uris.add(img.uri);
     if (img && typeof img === 'object' && 'mimeType' in img && !IMAGE_TYPES.includes(img.mimeType)) img.mimeType = 'application/octet-stream';
   }
   for (const ext of Array.isArray(doc.extensionsRequired) ? doc.extensionsRequired : []) if (UNSUPPORTED[ext]) notes.add(UNSUPPORTED[ext]);
@@ -236,7 +236,6 @@ function cleanGltf(doc, notes) {
   return doc;
 }
 const GLTF_ITEMS = {SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16}, GLTF_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4};
-const MAX_NODES = 20000, MAX_NAMES = 100000, TOO_MANY_PARTS = 'This model is made of more than 20,000 parts, too many for the previewer. Download the model file to open it in a 3D program.';
 // The glTF the loader parses: its images' declared types limited to pictures (a blob it makes is never HTML or script)
 function gltfInput(data, inner, notes) {
   const json = bytes => { try { return JSON.parse(new TextDecoder().decode(bytes).replace(/^﻿/, '')); } catch (_) { throw new Refusal(SAY.broken); } };
@@ -264,7 +263,6 @@ function plainText(bytes, what) {
   return text(bytes);
 }
 const own = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-const text = bytes => new TextDecoder().decode(bytes);
 
 // OBJLoader keeps a whole mtllib line as one name; the OBJ format allows several, separated by spaces (models.py _mtllibs).
 // Only the start of a line is read, and at most LIBS names in all (review, 4.74.0: 5 million names froze the page 24 s)
@@ -275,282 +273,40 @@ function mtllibs(rest, dir, files) {
   return classify(rest, dir, files).kind === 'found' || !rest.includes(' ') ? [rest] : rest.split(/\s+/, LIBS);
 }
 
-// FBXLoader unpacks a binary FBX's compressed arrays with no limit (unzlibSync). Each is checked first, as a ZIP member
-// is: it must unpack to exactly its stated length, and all of them to at most 160 MB (review, 4.74.0: a 1 MB file that
-// unpacked to 1 GB held the page 7 s)
-// The arrays are zlib streams, as FBXLoader's unzlibSync reads them. Each check costs a 32 KB window, so their number
-// is capped too (review, 4.74.0: 1.4 million tiny ones in 40 MB ran for minutes).
-const FBX_ITEM = {f: 4, i: 4, d: 8, l: 8, b: 1, c: 1}, FBX_PLAIN = {Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8}, FBX_PACKED = 25000;
-function inflatesTo(src, size) {
-  let got = 0, over = false;
-  const inflate = new Unzlib(chunk => { got += chunk.length; if (got > size) over = true; });
-  try {
-    for (let p = 0; p < src.length && !over; p += INFLATE_STEP) inflate.push(src.subarray(p, Math.min(src.length, p + INFLATE_STEP)), p + INFLATE_STEP >= src.length);
-  } catch (_) { return false; }
-  return !over && got === size;
-}
-// What a model draws, counted before a loader builds it: one polygon or face of millions of corners is millions of
-// triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
-const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
-const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
-// FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
-// a polygon's corners when they repeat or crowd together, and with their cube when its edges cross (reviews, 4.74.0
-// and 4.74.1: 20,000 repeated corners took 14 s from an 874-byte file, a star of 4,096 corners 84 s). Its calls are
-// watched while the FBX is read (cutting()): a convex polygon of more than 16 corners is cut as a fan, in time that
-// grows with its corners (up to 200,000); another goes to earcut only up to 512 corners (0.15 s at worst on a
-// desktop), and polygons that take more than 3 s in all are refused.
-const CONVEX_CORNERS = 200000, ODD_CORNERS = 512, CUTTING_MS = 3000;
-const TOO_ODD = 'This FBX has polygons with too many corners for the previewer to cut into triangles. Download the model file to open it in a 3D program.';
-// 1 or -1 when the polygon turns the same way at every corner where it turns (a repeated corner or a straight one,
-// within rounding, is passed, a turn straight back is not), once round (x and y each change direction at most twice); otherwise 0
-function convex(c) {
-  const k = c.length; let first = null, px = 0, py = 0, turn = 0, sx = 0, sy = 0, fx = 0, fy = 0, m = 0;
-  for (let i = 0; i < k; i++) m = Math.max(m, Math.abs(c[i].x), Math.abs(c[i].y));
-  const step = (ex, ey) => {
-    if (first) {                                           // straight within rounding: points placed along a slanted edge
-      const z = px * ey - py * ex, near = 1e-12 * m * (Math.hypot(px, py) + Math.hypot(ex, ey));
-      if (!Number.isFinite(z)) return false;
-      if (Math.abs(z) > near) { const t = Math.sign(z); if (turn && t !== turn) return false; turn = t; }
-      else if (px * ex + py * ey <= 0) return false;
-    } else first = [ex, ey];
-    px = ex; py = ey; return true;
-  };
-  for (let i = 0; i < k; i++) {
-    const a = c[i], b = c[(i + 1) % k], ex = b.x - a.x, ey = b.y - a.y;
-    if (!Number.isFinite(ex) || !Number.isFinite(ey)) return 0;
-    if (!ex && !ey) continue;
-    if (!step(ex, ey)) return 0;
-    if (ex) { const u = Math.sign(ex); if (sx && u !== sx) fx++; sx = u; }
-    if (ey) { const u = Math.sign(ey); if (sy && u !== sy) fy++; sy = u; }
-  }
-  if (!first || !step(first[0], first[1])) return 0;                  // and round the corner where it started
-  return fx <= 2 && fy <= 2 ? turn : 0;
-}
-function cutting(read) {
-  const shapes = THREE.ShapeUtils, cut = shapes.triangulateShape;
-  let spent = 0;
-  shapes.triangulateShape = function (contour, holes) {
-    let k = contour.length;
-    if (k <= 16) return cut.call(this, contour, holes);
-    if (k > CONVEX_CORNERS) throw new Refusal(TOO_ODD);
-    if (contour[k - 1].equals(contour[0])) { contour.pop(); k--; }        // as ShapeUtils does
-    const turn = holes?.length ? 0 : convex(contour);
-    if (turn) {                                            // a fan, wound as earcut winds its triangles (counter-clockwise),
-      const faces = [], o = contour[0];                    // kept only when every triangle of it turns that way, within
-      let ok = true, m = 0;                                // rounding (a straight run gives triangles of no area)
-      for (let i = 0; i < k; i++) m = Math.max(m, Math.abs(contour[i].x), Math.abs(contour[i].y));
-      for (let i = 1; i < k - 1 && ok; i++) {
-        const a = contour[i], b = contour[i + 1], ax = a.x - o.x, ay = a.y - o.y, bx = b.x - o.x, by = b.y - o.y, z = ax * by - ay * bx;
-        if (z * turn < -1e-12 * m * (Math.hypot(ax, ay) + Math.hypot(bx, by))) ok = false;
-        faces.push(turn > 0 ? [0, i, i + 1] : [0, i + 1, i]);
-      }
-      if (ok) return faces;
-    }
-    if (k > ODD_CORNERS) throw new Refusal(TOO_ODD);
-    const t = performance.now();
-    try { return cut.call(this, contour, holes); } finally { if ((spent += performance.now() - t) > CUTTING_MS) throw new Refusal(TOO_ODD); }
-  };
-  try { return read(); } finally { shapes.triangulateShape = cut; }
-}
-// What FBXLoader builds from an FBX's objects, binary or text, before it builds any of it: each geometry's polygon
-// indices, and again for every morph channel of a BlendShape on it (each rebuilds the geometry: review, 4.74.1: 30
-// channels on a million quads took 49 s and 2.4 GB from 44 KB); Models (each is drawn on its own); NURBS curves, whose
-// cost grows with their order squared and their points (an order of 1001 took 10 s from 20 KB, 2 million points 3.5 GB)
-const MAX_ORDER = 16, MAX_CURVE_POINTS = 200000, MAX_REBUILDS = 20000;
-const TOO_CURVED = 'This FBX has curves too detailed for the previewer to draw. Download the model file to open it in a 3D program.';
-function fbxShape() {
-  const indices = new Map(), morphs = new Map(), shapes = new Map(), types = new Map(), links = [];
-  let total = 0, models = 0, points = 0;
-  return {
-    polygons(geometry, n) {
-      if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
-      const g = String(geometry); indices.set(g, (indices.get(g) || 0) + n);
-    },
-    // only what FBXLoader reads: objects in Objects; every type an id is given counts (a second record of the same id
-    // with another type hid a BlendShape: review, 4.74.1)
-    object(name, parent, id, type) {
-      if (parent !== 'Objects') return;
-      if (name === 'Model' && ++models > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
-      if (name === 'Deformer') { const k = String(id); if (!types.has(k)) types.set(k, new Set()); types.get(k).add(type); }
-    },
-    shape(geometry, n) {                                  // a morph shape's Indexes: walked again by each channel that uses it
-      if ((total += n) > MAX_INDICES) throw new Refusal(TOO_MANY);
-      const g = String(geometry); morphs.set(g, (morphs.get(g) || 0) + n);
-    },
-    link(child, parent) { links.push(String(child), String(parent)); },
-    order(o) { if (parseInt(o) > MAX_ORDER) throw new Refusal(TOO_CURVED); },
-    points(n) { if ((points += n) > MAX_CURVE_POINTS) throw new Refusal(TOO_CURVED); },
-    // ids are whole numbers below 1e21 (fbxArrays and fbxText see to it), so an id and its link name the same object.
-    // Each channel of a BlendShape linked to a geometry rebuilds it: the geometry's indices and the channel's shape's
-    // Indexes are walked again, and the rebuilds themselves are counted, whatever they hold (review, 4.74.1: 9 million
-    // rebuilds of an empty geometry took 16 s). One pass over the links per step.
-    end() {
-      const is = (id, type) => types.get(id)?.has(type), nch = new Map(), shaped = new Map();
-      for (let i = 0; i < links.length; i += 2) if (is(links[i + 1], 'BlendShapeChannel')) shaped.set(links[i + 1], (shaped.get(links[i + 1]) || 0) + (morphs.get(links[i]) || 0));
-      for (let i = 0; i < links.length; i += 2) if (is(links[i], 'BlendShapeChannel')) {
-        const b = links[i + 1]; nch.set(b, (nch.get(b) || 0) + 1); shapes.set(b, (shapes.get(b) || 0) + (shaped.get(links[i]) || 0));
-      }
-      let built = total, rebuilds = 0;
-      for (let i = 0; i < links.length; i += 2) {
-        if (!is(links[i], 'BlendShape')) continue;
-        const n = nch.get(links[i]) || 0;
-        if ((rebuilds += n) > MAX_REBUILDS) throw new Refusal(TOO_MANY);
-        if ((built += (indices.get(links[i + 1]) || 0) * n + (shapes.get(links[i]) || 0)) > MAX_INDICES) throw new Refusal(TOO_MANY);
-      }
-    },
-  };
-}
-// A text FBX read as FBXLoader's TextParser reads it: lines split on CR and LF, a node opened or closed by its tabs, its
-// id and type from what follows its name, an "a:" value and the lines that continue it split on commas
-function fbxText(source) {
-  const stack = [], said = new Map(), shape = fbxShape(); let indent = 0;
-  const rules = n => said.get(n) || said.set(n, [new RegExp('^\\t{' + n + '}(\\w+):(.*){'), new RegExp('^\\t{' + n + '}(\\w+):[\\s\\t\\r\\n](.*)'),
-    new RegExp('^\\t{' + (n - 1) + '}}')]).get(n);
-  const values = line => { let n = 1; for (let i = 0; i < line.length; i++) if (line.charCodeAt(i) === 44) n++; return n; };
-  const array = line => {
-    const node = stack[indent - 1];
-    if (node?.name === 'PolygonVertexIndex') shape.polygons(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
-    else if (node?.name === 'Points') shape.points(values(line));
-    else if (node?.name === 'Indexes') shape.shape(stack[indent - 2]?.name === 'Geometry' ? stack[indent - 2].id : undefined, values(line));
-  };
-  const unquote = x => x.trim().replace(/^"/, '').replace(/"$/, ''), unquoted = x => x.replace(/^"/, '').replace(/"$/, '').trim();
-  const lines = /[^\r\n]+/g;
-  for (let m; (m = lines.exec(source));) {
-    const line = m[0];
-    if (/^[\s\t]*;/.test(line) || /^[\s\t]*$/.test(line)) continue;
-    const [begins, property, ends] = rules(indent);
-    let x;
-    if ((x = line.match(begins))) {
-      const name = unquote(x[1]), attrs = x[2].split(',').map(unquote), id = attrs[0] !== '' && !isNaN(parseInt(attrs[0])) ? parseInt(attrs[0]) : attrs[0];
-      const parent = stack[indent - 1]?.name;
-      if (parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !(Number.isInteger(id) && Math.abs(id) < 1e21)) throw new Refusal(SAY.broken);
-      shape.object(name, parent, id, attrs.length > 1 ? attrs[2] : '');
-      stack.push({name, id}); indent++;
-    } else if ((x = line.match(property))) {
-      const name = unquoted(x[1]), value = unquoted(x[2]);
-      if (name === 'a') array(value);
-      else if (name === 'C' && stack[indent - 1]?.name === 'Connections') {
-        const c = value.split(','), child = parseInt(c[1]), parent = parseInt(c[2]);
-        if (!(Math.abs(child) < 1e21 && Math.abs(parent) < 1e21)) throw new Refusal(SAY.broken);
-        shape.link(child, parent);
-      }
-      else if (name === 'Order') shape.order(value);
-    } else if (ends.test(line)) { stack.pop(); indent--; }
-    else if (/^[^\s\t}]/.test(line)) array(line);
-  }
-  shape.end();
-}
-// An OBJ's faces and objects, counted on its lines as OBJLoader reads them: CRLF made LF, a line ending in \ joined to
-// the next, leading space removed, the first character the keyword, values split on any space (review, 4.74.0: faces
-// joined with \, written "f1" or split by \v were not counted; a million "o" lines crashed the tab)
-function objShape(source) {
-  let src = source.includes('\r\n') ? source.replace(/\r\n/g, '\n') : source;
-  if (src.includes('\\\n')) src = src.replace(/\\\n/g, '');
-  let corners = 0, parts = 0, names = 0, named = false;
-  // values as OBJLoader splits them (/\s+/ after trim): space runs counted in a loop, stopping once past the limit
-  const values = rest => {
-    let n = 0, word = false;
-    for (let i = 0; i < rest.length; i++) {
-      const c = rest.charCodeAt(i), space = c === 32 || (c >= 9 && c <= 13) || c === 160 || c === 0xfeff || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
-      if (!space && !word && ++n > MAX_CORNERS) break;
-      word = !space;
-    }
-    return Math.max(n, 1);
-  };
-  for (let p = 0; p < src.length;) {
-    let e = src.indexOf('\n', p); if (e < 0) e = src.length;
-    const line = src.slice(p, e).trimStart(), c = line.charAt(0); p = e + 1;
-    // an object (o, g) or a material group (usemtl, even of the same material) followed by faces is drawn on its own
-    if (c === 'o' || c === 'g' || line.startsWith('usemtl ')) { named = true; if (++names > MAX_NAMES) throw new Refusal(TOO_MANY_PARTS); continue; }
-    if (c === 'f') corners += 3 * Math.max(0, values(line.slice(1)) - 2);
-    else if (c === 'l') corners += 2 * Math.max(0, values(line.slice(1)) - 1);
-    else if (c === 'p') corners += values(line.slice(1));
-    else continue;
-    if (corners > MAX_CORNERS) throw new Refusal(TOO_MANY);
-    if (named && ++parts > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
-    named = false;
-  }
-}
-// A binary FBX read as FBXLoader's BinaryParser reads it: records until the footer, a record of offset 0 skipped (a
-// null record: review, 4.74.1, one hid 8 million triangles), any array of a nonzero encoding unpacked
-function fbxArrays(d) {
-  if (d.byteLength < 27 || text(d.subarray(0, 18)) !== 'Kaydara FBX Binary') return;
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), wide = v.getUint32(23, true) >= 7500, head = wide ? 25 : 13;
-  const num = o => wide ? Number(v.getBigUint64(o, true)) : v.getUint32(o, true);
-  const size = d.byteLength, footer = p => size % 16 === 0 ? ((p + 176) & ~0xf) >= size : p + 176 >= size;
-  const int64 = o => {                                     // FBXLoader's getInt64, so that ids match as it matches them
-    let low = v.getUint32(o, true), high = v.getUint32(o + 4, true);
-    if (high & 0x80000000) {
-      high = ~high & 0xFFFFFFFF; low = ~low & 0xFFFFFFFF;
-      if (low === 0xFFFFFFFF) high = (high + 1) & 0xFFFFFFFF;
-      low = (low + 1) & 0xFFFFFFFF;
-      return -(high * 0x100000000 + low);
-    }
-    return high * 0x100000000 + low;
-  };
-  const READ = {Y: o => v.getInt16(o, true), C: o => d[o], I: o => v.getInt32(o, true), F: o => v.getFloat32(o, true), D: o => v.getFloat64(o, true), L: int64};
-  const KEEP = new Set(['Geometry', 'Deformer', 'Model', 'C', 'Order']);
-  const broken = () => new Refusal(SAY.broken), shape = fbxShape();
-  let total = 0, nodes = 0, packed = 0;
-  const walk = (p, end, depth, parent, geometry) => {
-    if (depth > 64) throw broken();
-    while (depth ? p < end : !footer(p)) {
-      if (p + head > end) throw broken();
-      const close = num(p), props = num(p + (wide ? 8 : 4)), nameLen = d[p + head - 1];
-      if (close === 0) { p += head + nameLen; continue; }                // a null record: read on, as FBXLoader does
-      if (close <= p || close > end || ++nodes > 2000000) throw broken();
-      let q = p + head + nameLen;
-      const raw = d.subarray(p + head, q), nul = raw.indexOf(0);           // a name, too, ends at its first NUL
-      const name = text(nul < 0 ? raw : raw.subarray(0, nul)), keep = KEEP.has(name), vals = [];
-      for (let i = 0; i < props; i++) {
-        if (q >= close) throw broken();
-        const t = String.fromCharCode(d[q++]);
-        // every value is kept in its place (vals[i] is FBXLoader's propertyList[i]), and must end inside its record:
-        // FBXLoader reads on from where a value ends, so a value read past its record's end, or an array whose stored
-        // length is not what it holds, would set it reading from elsewhere (review, 4.74.1: both hid 8 million triangles)
-        if (FBX_PLAIN[t]) { if (q + FBX_PLAIN[t] > close) throw broken(); vals.push(keep ? READ[t](q) : undefined); q += FBX_PLAIN[t]; }
-        else if (t === 'S' || t === 'R') {
-          if (q + 4 > close) throw broken();
-          const n = v.getUint32(q, true);
-          if (q + 4 + n > close) throw broken();
-          if (keep && t === 'S') {                         // as FBXLoader's getString reads it: up to its first NUL
-            const s = d.subarray(q + 4, q + 4 + n), nul = s.indexOf(0);
-            vals.push(text(nul < 0 ? s : s.subarray(0, nul)));
-          } else vals.push(undefined);
-          q += 4 + n;
-        } else if (FBX_ITEM[t]) {
-          if (q + 12 > close) throw broken();
-          const n = v.getUint32(q, true), zipped = v.getUint32(q + 4, true) !== 0, len = v.getUint32(q + 8, true), want = n * FBX_ITEM[t];
-          q += 12;
-          if (q + len > close || (!zipped && len !== want)) throw broken();
-          vals.push(undefined);
-          if (name === 'PolygonVertexIndex') shape.polygons(geometry, n);
-          else if (name === 'Points') shape.points(n);
-          else if (name === 'Indexes') shape.shape(geometry, n);
-          if (zipped) {
-            total += want;
-            if (++packed > FBX_PACKED) throw new Refusal('This FBX is made of more than 25,000 packed parts, too many for the previewer. Download the model file to open it in a 3D program.');
-            if (total > MAX_UNPACKED) throw new Refusal('This FBX would unpack to more than 160 MB, too much for the previewer. Download the model file to open it in a 3D program.');
-            if (!inflatesTo(d.subarray(q, q + len), want)) throw new Refusal('Part of this FBX unpacks to more than it says, or is damaged: a file made that way can freeze a phone, so the previewer stopped. Download the model file to open it in a 3D program.', 'back');
-          }
-          q += len;
-        } else throw broken();
-      }
-      // an id of an object FBXLoader links, and each end of a link, is a whole number in every file an exporter writes;
-      // any other let ids that read alike stand for many objects (review, 4.74.1: 10.000001, 10.000002, ... all linked
-      // as 10 made the work grow with their square), or hid a link from the count
-      const whole = x => Number.isInteger(x) && Math.abs(x) < 1e21;      // from 1e21 String() writes 1e+21, which parseInt reads as 1
-      if ((parent === 'Objects' && (name === 'Geometry' || name === 'Deformer') && !whole(vals[0]))
-        || (parent === 'Connections' && name === 'C' && !(whole(vals[1]) && whole(vals[2])))) throw broken();
-      if (name === 'C') { if (parent === 'Connections') shape.link(vals[1], vals[2]); }
-      else if (name === 'Order') shape.order(vals[0]);
-      else if (keep) shape.object(name, parent, vals[0], vals[2] ?? '');
-      if (q < close) walk(q, close, depth + 1, name, name === 'Geometry' ? vals[0] : geometry);
-      p = close;
-    }
-  };
-  walk(27, size, 0, '', undefined);
-  shape.end();
+// An FBX is checked and read first in a worker (model-worker.js), which is stopped once it has taken FBX_MS on this
+// device: its packed arrays are unpacked there to be checked (fbxArrays: up to 160 MB, which held the page), and FBXLoader
+// has cost paths that small crafted files multiply (skin clusters 82 s from 7.8 MB, skeleton binding 12.7 s from 118 KB,
+// animation curves and layers 15 s from 253 KB: review 3 of 4.74.1), and a page cannot stop a loader it runs itself. Only
+// a model the worker read in time is read again here to be drawn, so the page is held for about as long as the worker
+// took, at most. The worker also counts the draw calls, which FBXLoader multiplies with the material groups it makes
+// (a million took about 0.9 s a frame). The clock starts once the worker has loaded, so a slow first load does not count.
+// A browser that cannot start a module worker (older than Chrome 80, Firefox 114, Safari 15) gets null, and the page
+// checks and reads the model itself as before.
+const FBX_MS = 20000, WORKER_START_MS = 15000;      // 20 s: the owner's choice for 4.74.2 (a large honest FBX on a slow phone)
+const TOO_SLOW = 'This FBX takes too long to read (more than 20 seconds on this device), so the previewer stopped. Download the model file to open it in a 3D program.';
+function timed(data) {
+  let worker;
+  try { worker = new Worker(new URL('model-worker.js', import.meta.url), {type: 'module'}); } catch (_) { return Promise.resolve(null); }
+  return new Promise((ok, fail) => {
+    let started = false, timer = 0;
+    const end = (then, value) => { clearTimeout(timer); worker.terminate(); then(value); };
+    timer = setTimeout(() => end(ok, null), WORKER_START_MS);                 // never started: read as before
+    worker.onmessage = ({data: m}) => {
+      if (m?.ready && !started) {
+        started = true; clearTimeout(timer);
+        const copy = data.slice();                                               // the worker's own copy, moved, not shared
+        worker.postMessage(copy.buffer, [copy.buffer]);
+        timer = setTimeout(() => end(fail, new Refusal(TOO_SLOW)), FBX_MS);
+      } else if (!started) return;
+      else if (m?.refusal) end(fail, new Refusal(m.refusal, m.link || undefined));
+      else if (!Number.isFinite(m?.draws)) end(fail, new Refusal(SAY.broken));
+      else if (m.draws > MAX_NODES) end(fail, new Refusal(TOO_MANY_PARTS));
+      else end(ok, m);
+    };
+    // before it is ready: a browser without module workers, read as before; after: the worker died reading the model
+    worker.onerror = e => { e.preventDefault(); started ? end(fail, new Refusal(SAY.broken)) : end(ok, null); };
+    worker.onmessageerror = () => end(fail, new Refusal(SAY.broken));
+  });
 }
 
 async function parse(bytes, fmt) {
@@ -577,7 +333,7 @@ async function parse(bytes, fmt) {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
     if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxText(plainText(data, 'FBX'));
-    fbxArrays(data);
+    if (!await timed(data)) fbxArrays(data);              // the worker checked them, or there is no worker: here
     root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
@@ -627,7 +383,10 @@ function binaryStl(data, STLLoader) {
   return new STLLoader().parse(own(data));
 }
 function asciiStl(data) {
-  if (exactStl(data) || !/^solid/i.test(text(data.subarray(0, 4096)).trimStart())) return null;
+  // as models.py _sniff: one byte order mark (TextDecoder drops it), then only ASCII spaces, and no NUL in the first
+  // 4096 bytes (4.74.2: trimStart() also passed a no-break space or a second byte order mark, which the server refused)
+  const head = data.subarray(0, 4096);
+  if (exactStl(data) || head.includes(0) || text(head).replace(/^[ \t\r\n\v\f]+/, '').slice(0, 5).toLowerCase() !== 'solid') return null;
   const num = '([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)';
   const pattern = new RegExp(`(?:^|[ \\t])(?:facet[ \\t]+)?(normal|vertex)[ \\t]+${num}[ \\t]+${num}[ \\t]+${num}`, 'gim');
   const positions = [], normals = []; let nx = 0, ny = 0, nz = 0;
@@ -677,7 +436,7 @@ function count(root, animations, associations = null) {
 }
 
 // ---- the view ------------------------------------------------------------------------------------------------------
-const model = {bytes: null, fmt: '', info: null, refs: null, counts: null, materials: [], textures: [], fromDevice: false, kept: false};
+const model = {bytes: null, fmt: '', info: null, refs: null, uris: new Set(), counts: null, materials: [], textures: [], fromDevice: false, kept: false};
 const canvas = $('#view');
 let renderer = null, scene = null, camera = null, controls = null, root = null, studio = null, plain = null;
 let frames = 0, pending = false, dirty = false, wireframe = false, plainLight = false, disposed = false, lastGpu = null, ro = null;
@@ -818,10 +577,14 @@ function notesList() {
 }
 
 const textureName = (e, n) => {
-  if (e.name) {                    // GLTFLoader names a texture by its uri when it has no name: shown as the server shows it
-    if (!/[\/%]/.test(e.name) || !/\.(png|jpe?g|webp|gif|bmp|tga|ktx2)$/i.test(e.name)) return e.name;   // a name of its own stays
-    const last = e.name.split('/').pop();
-    try { return decodeURIComponent(last); } catch (_) { return last; }
+  // GLTFLoader names a texture by its image's uri when neither has a name: that is shown as the server shows it
+  // (models.py _look_gltf: unquoted, \ read as /, then its last part); a name of its own stays whole, a "/" and all
+  // (4.74.2: a name like "wood/oak.png" was cut to "oak.png", and "a%2Fb.png" shown as "a/b.png")
+  if (e.name) {
+    if (!model.uris.has(e.name)) return e.name;
+    let rel = e.name;
+    try { rel = decodeURIComponent(rel); } catch (_) { /* a bare % stays as it is */ }
+    return rel.replace(/\\/g, '/').split('/').pop() || e.name;
   }
   const src = e.source.data?.src || '', member = model.refs?.names.get(src);
   return member ? member.split('/').pop() : `Texture ${n + 1}`;
