@@ -191,7 +191,7 @@ run(async browser => {
     await p.waitForTimeout(100);
 
     // ---- swap a texture (another of the model's, then a picture from this device) and put it back; nothing is sent
-    const sent = []; p.on('request', q => sent.push(q.url()));
+    const sent = []; p.on('request', q => { if (!/^blob:/.test(q.url())) sent.push(q.url()); });     // a blob: is this page's own, read here (4.74.3)
     const before = await p.evaluate(() => window.mnemosyneModel.sample());
     check(red(before), 'the cube shows its red brick texture: ' + before);
     const brick = p.locator('#texture-list .tex').first();
@@ -782,6 +782,115 @@ run(async browser => {
     check(r.got === 'refused' && /buffer views add up to more than 160 MB/.test(r.said) && r.t < 4000, `a GLB of 41 picture views over one 4 MB region (164 MB of copies) is refused in ${r.t} ms: ${r.said}`);
     r = await serve('glb', fat(2));
     check(r.got !== 'refused' && (await state(q)).counts?.triangles === 1, `the same of 2 views opens: ${r.said}`);
+    // 4.74.3, from review 2 of the parallel 4.74.2: pictures. One picture named by many textures is decoded once (an FBX TGA named by 40 Textures
+    // was decoded 40 times: 11.4 s, 2.76 GB); a picture of more than 4096 pixels a side, or past eight of 4096 × 4096
+    // for the whole model, is not decoded but listed, in every format; the model still opens
+    const {pictured} = require('./fbx-binary');
+    const tga = w => { const head = Buffer.alloc(18); head[2] = 10; head.writeUInt16LE(w, 12); head.writeUInt16LE(w, 14); head[16] = 32; head[17] = 8;   // RLE, one colour
+      const n = Math.ceil(w * w / 128), body = Buffer.alloc(n * 5); for (let i = 0; i < n; i++) Buffer.from([0xff, 30, 60, 200, 255]).copy(body, i * 5); return Buffer.concat([head, body]); };
+    const notesNow = () => q.locator('#note-list').innerText().catch(() => '');
+    r = await serve('fbx', pictured(tga(1024), 'a.tga', 40));
+    const once = await state(q);
+    check(r.got !== 'refused' && once.counts?.textures === 1 && once.gpu?.textures <= 2 && r.t < 6000,
+      `an FBX TGA of 1024 × 1024 named by 40 Textures is decoded once, in ${r.t} ms (${JSON.stringify(once.counts)}, GPU ${JSON.stringify(once.gpu)}): ${r.said}`);
+    r = await serve('fbx', pictured(png, 'a.png'));
+    const plain = await state(q);
+    check(r.got !== 'refused' && plain.counts?.textures === 1 && !(await notesNow()), `an honest FBX with a picture inside opens with its texture (${JSON.stringify(plain.counts)}): ${r.said}`);
+    r = await serve('fbx', pictured(sized(4097, 1), 'a.png'));
+    let big = await state(q), bigNote = await notesNow();
+    check(r.got !== 'refused' && big.counts?.textures === 0 && /too large for the previewer.*4,097 × 1 pixels/.test(bigNote), `an FBX picture of 4097 pixels a side is listed, not decoded, and the model opens: ${bigNote}`);
+    const apart = (b, i) => Buffer.concat([b.subarray(0, b.length - 12), chunk('tEXt', Buffer.from('n\0' + i)), b.subarray(b.length - 12)]);   // other bytes, the same picture
+    r = await serve('fbx', pictured(Array.from({length: 9}, (_, i) => apart(sized(4096, 4096, false), i)), 'a.png', 9, 9));
+    bigNote = await notesNow();
+    check(r.got !== 'refused' && /^Pictures past what one model may show.*\(4,096 × 4,096 pixels\)\.$/.test(bigNote) && !/, /.test(bigNote.split(': ').pop()) && !/too large/.test(bigNote),
+      `of nine pictures of 4096 × 4096 in an FBX, the ninth is past what one model may show, and listed so: ${bigNote}`);
+    // (review 2 of round 2 of the parallel 4.74.2) a TGA counts twice (TGALoader keeps its pixels in the page as well): seven pictures
+    // of 4096 × 4096 and a TGA of 3000 × 3000 are past the eight pictures' pixels a model may show; counted once, they fit
+    r = await serve('fbx', pictured([...Array.from({length: 7}, (_, i) => apart(sized(4096, 4096, false), i)), tga(3000)], [...Array.from({length: 7}, (_, i) => i + '.png'), 't.tga'], 8, 8));
+    bigNote = await notesNow();
+    check(r.got !== 'refused' && /^Pictures past what one model may show/.test(bigNote), `seven pictures of 4096 × 4096 and a TGA of 3000 × 3000 are past what one model may show: ${bigNote}`);
+    // more than 512 pictures: the rest are not fetched, and that is said (20,000 in 7.6 MB never finished opening)
+    r = await serve('fbx', pictured(png, 'a.png', 513, 513));
+    const many = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && many.counts?.textures === 1 && /names more than 512 pictures, so the previewer shows the first 512 and not the other 1\./.test(bigNote),
+      `an FBX of 513 pictures shows 512 (${JSON.stringify(many.counts)}, ${r.t} ms): ${bigNote}`);
+    // an FBX Texture no material uses is never fetched (FBXLoader loads every Texture): its picture too large is not listed
+    r = await serve('fbx', pictured(sized(4097, 1), 'a.png', 1, 1, true));
+    check(r.got !== 'refused' && !(await notesNow()), `an FBX Texture no material uses is never fetched: ${await notesNow() || 'no notes'}`);
+    // glTF pictures inside the file (a buffer view's image) go through the same checks (GLTFLoader's own loader decoded
+    // a 16384 × 16384 picture unlisted, and 150 images of one picture's bytes crashed the tab): listed past 4096 a side;
+    // images of buffer views of the same bytes decoded once
+    const glbOf = (pngs, aliases = 1) => {
+      const views = [{buffer: 0, byteLength: 36}, {buffer: 0, byteOffset: 36, byteLength: 24}], parts = [tri5], images = [];
+      let off = tri5.length;
+      for (const b of pngs) { const pad = (4 - b.length % 4) % 4; views.push({buffer: 0, byteOffset: off, byteLength: b.length}); parts.push(b, Buffer.alloc(pad)); off += b.length + pad; }
+      pngs.forEach((_, i) => { for (let k = 0; k < aliases; k++) { if (k) views.push({...views[2 + i]}); images.push({bufferView: k ? views.length - 1 : 2 + i, mimeType: 'image/png'}); } });
+      const bin = Buffer.concat(parts), doc = {asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+        meshes: [{primitives: images.map((_, i) => ({attributes: {POSITION: 0, TEXCOORD_0: 1}, material: i}))}],
+        materials: images.map((_, i) => ({pbrMetallicRoughness: {baseColorTexture: {index: i}}})), textures: images.map((_, i) => ({source: i})), images,
+        accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'}],
+        bufferViews: views, buffers: [{byteLength: bin.length}]};
+      let js = Buffer.from(JSON.stringify(doc)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+      const part = (type, d) => { const h = Buffer.alloc(8); h.writeUInt32LE(d.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, d]); };
+      const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
+      return Buffer.concat([head, part(0x4e4f534a, js), part(0x004e4942, bin)]);
+    };
+    r = await serve('glb', glbOf([sized(4097, 1)]));
+    big = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && big.counts?.textures === 0 && /too large for the previewer.*: image 1 \(4,097 × 1 pixels\)/.test(bigNote), `a GLB picture inside the file of 4097 pixels a side is listed, not decoded: ${bigNote}`);
+    r = await serve('glb', glbOf([sized(64, 64)], 40));
+    const aliased = await state(q);
+    check(r.got !== 'refused' && aliased.counts?.materials === 40 && aliased.counts.textures === 1 && aliased.gpu?.textures <= 2 && !(await notesNow()),
+      `a GLB of 40 images of buffer views of the same bytes decodes the picture once (${JSON.stringify(aliased.counts)}, GPU ${JSON.stringify(aliased.gpu)}): ${r.said}`);
+    // (review 3 of the parallel 4.74.2) three.js puts a picture on the GPU once for each way its textures are set up (108 glTF samplers
+    // of one 4096 × 4096 picture made 109 GPU textures and held the page 22.7 s): every texture of a picture now takes the
+    // first one's set-up, all but its colour space. 108 samplers of one picture, each material using it as a colour
+    // (sRGB) and a data (linear) map, are two GPU textures; so are an FBX's 8 Textures of one picture in 4 wrap modes.
+    const glbWith = (pngs, materials, textures, samplers = []) => {
+      const views = [{buffer: 0, byteLength: 36}, {buffer: 0, byteOffset: 36, byteLength: 24}], parts = [tri5];
+      let off = tri5.length;
+      for (const b of pngs) { const pad = (4 - b.length % 4) % 4; views.push({buffer: 0, byteOffset: off, byteLength: b.length}); parts.push(b, Buffer.alloc(pad)); off += b.length + pad; }
+      const bin = Buffer.concat(parts), doc = {asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0]}], nodes: [{mesh: 0}],
+        meshes: [{primitives: materials.map((_, i) => ({attributes: {POSITION: 0, TEXCOORD_0: 1}, material: i}))}], materials, textures,
+        images: pngs.map((_, i) => ({bufferView: 2 + i, mimeType: 'image/png'})), ...(samplers.length ? {samplers} : {}),
+        accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count: 3, type: 'VEC2'}],
+        bufferViews: views, buffers: [{byteLength: bin.length}]};
+      let js = Buffer.from(JSON.stringify(doc)); js = Buffer.concat([js, Buffer.alloc((4 - js.length % 4) % 4, 0x20)]);
+      const part = (type, d) => { const h = Buffer.alloc(8); h.writeUInt32LE(d.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, d]); };
+      const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + js.length + 8 + bin.length, 8);
+      return Buffer.concat([head, part(0x4e4f534a, js), part(0x004e4942, bin)]);
+    };
+    const samplers = [];
+    for (const s of [33071, 33648, 10497]) for (const t of [33071, 33648, 10497]) for (const mag of [9728, 9729]) for (const min of [9728, 9729, 9984, 9985, 9986, 9987]) samplers.push({wrapS: s, wrapT: t, magFilter: mag, minFilter: min});
+    r = await serve('glb', glbWith([sized(64, 64)], samplers.map((_, i) => ({pbrMetallicRoughness: {baseColorTexture: {index: i}, metallicRoughnessTexture: {index: (i + 1) % 108}}})),
+      samplers.map((_, i) => ({source: 0, sampler: i})), samplers));
+    const sampled = await state(q);
+    check(r.got !== 'refused' && sampled.counts?.materials === 108 && sampled.counts.textures === 1 && sampled.gpu?.textures <= 2 && !(await notesNow()),
+      `a GLB of one picture under 108 samplers is put on the GPU once per colour space (${JSON.stringify(sampled.counts)}, GPU ${JSON.stringify(sampled.gpu)}, ${r.t} ms): ${r.said}`);
+    r = await serve('fbx', pictured(png, 'a.png', 8, 1, false, true));
+    const wrapped = await state(q);
+    check(r.got !== 'refused' && wrapped.counts?.materials === 8 && wrapped.counts.textures === 1 && wrapped.gpu?.textures <= 2,
+      `an FBX of 8 Textures of one picture in 4 wrap modes is put on the GPU once (${JSON.stringify(wrapped.counts)}, GPU ${JSON.stringify(wrapped.gpu)}): ${r.said}`);
+    // a picture used in two colour spaces is two GPU textures, so it counts twice: seven pictures of 4096 × 4096 and an
+    // eighth used as a colour and a data map are past what one model may show, and its data map is left out and listed
+    const eight = [...Array.from({length: 7}, (_, i) => apart(sized(4096, 4096, false), i)), sized(4096, 4096)];
+    r = await serve('glb', glbWith(eight, [...Array.from({length: 7}, (_, i) => ({pbrMetallicRoughness: {baseColorTexture: {index: i}}})),
+      {pbrMetallicRoughness: {baseColorTexture: {index: 7}, metallicRoughnessTexture: {index: 8}}}], [...Array.from({length: 8}, (_, i) => ({source: i})), {source: 7, sampler: 0}], [{}]));   // (GLTFLoader keeps one texture per picture and sampler)
+    const spaces = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && spaces.counts?.textures === 1 && spaces.gpu?.textures <= 2 && /^Pictures past what one model may show.*: image 8 \(4,096 × 4,096 pixels\)\.$/.test(bigNote),
+      `a picture of 4096 × 4096 in two colour spaces counts twice against the model's pixels (${JSON.stringify(spaces.counts)}, GPU ${JSON.stringify(spaces.gpu)}): ${bigNote}`);
+    const mapped = (n, map) => tri4 + 'vt 0 0\nvt 1 0\nvt 0 1\nmtllib m.mtl\n' + Array.from({length: n}, (_, i) => `usemtl m${i}\nf 1/1 2/2 3/3\n`).join('');
+    const mtl = (n, map) => Array.from({length: n}, (_, i) => `newmtl m${i}\nmap_Kd ${map}\n`).join('');
+    r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from(mapped(5))}, {name: 'm.mtl', data: Buffer.from(mtl(5, 'p.png'))}, {name: 'p.png', data: png}]));
+    const shared5 = await state(q);
+    check(r.got !== 'refused' && shared5.counts?.materials === 5 && shared5.counts.textures === 1, `an OBJ whose 5 materials name one picture decodes it once (${JSON.stringify(shared5.counts)}): ${r.said}`);
+    r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from(mapped(1))}, {name: 'm.mtl', data: Buffer.from(mtl(1, 'p.png'))}, {name: 'p.png', data: sized(8193, 1)}]));
+    big = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && big.counts?.textures === 0 && /too large for the previewer.*: p\.png \(8,193 × 1 pixels\)/.test(bigNote), `an OBJ map of 8193 pixels a side is listed, not decoded: ${bigNote}`);
+    r = await serve('zip', zipOf([{name: 'm.gltf', data: Buffer.from(textured)}, {name: 'm.bin', data: Buffer.concat([tri5, Buffer.alloc(64 - tri5.length)])},
+      {name: 'textures/Base Color.png', data: sized(1, 4097)}]));
+    big = await state(q); bigNote = await notesNow();
+    check(r.got !== 'refused' && big.counts?.textures === 0 && /Base Color\.png \(1 × 4,097 pixels\)/.test(bigNote), `a glTF picture of 4097 pixels a side is listed, not decoded: ${bigNote}`);
     r = await serve('zip', zipOf([{name: 'a.obj', data: Buffer.from('mtllib m.mtl\n' + tri4 + 'f 1 2 3\n')}, {name: 'm.mtl', data: Buffer.from('newmtl a\n'.repeat(10001))}]));
     check(r.got === 'refused' && /10,000 materials/.test(r.said) && r.t < 4000, `an MTL of 10,001 materials is refused in ${r.t} ms: ${r.said}`);
     check(!q.errors.length, 'no page errors' + (q.errors.length ? ': ' + q.errors.join(' | ') : ''));
