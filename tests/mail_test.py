@@ -27,6 +27,12 @@ def free_port():
 def msg(subject, to='hello@example.com', minutes_ago=5, seen=False, sender='Ada Lovelace <ada@example.org>', **kw):
     return dict(subject=subject, to=to, minutes_ago=minutes_ago, seen=seen, **{'from': sender}, **kw)
 
+def sent(seen):
+    """The commands the plugin sent, in order. Some Pythons' imaplib asks CAPABILITY first even when the greeting
+    lists the capabilities (3.12 does, 3.13 doesn't); it only reads, so a leading one is dropped here."""
+    cmds = [r['cmd'] for r in seen]
+    return cmds[1:] if cmds[:1] == ['CAPABILITY'] else cmds
+
 class Base(unittest.TestCase):
     """A temporary settings folder (password file, mail.json) and a fake IMAP server on a free port."""
     def setUp(self):
@@ -53,7 +59,7 @@ class Base(unittest.TestCase):
     def line(self):
         return ml.line(self.fetch())
     def cmds(self):
-        return [r['cmd'] for r in self.srv.seen]
+        return sent(self.srv.seen)
 
 class Settings(Base):
     def test_defaults(self):
@@ -259,7 +265,7 @@ class Tls(Base):
         self.scenario(messages=[msg('Hi')])
         with mock.patch.object(ml, 'context', lambda: ssl.create_default_context(cafile=self.cert)):
             self.assertEqual(self.line(), '1 unread · newest to hello@example.com')
-        self.assertEqual([r['cmd'] for r in self.tls.seen], ['LOGIN', 'STATUS', 'EXAMINE', 'FETCH', 'LOGOUT'])
+        self.assertEqual(sent(self.tls.seen), ['LOGIN', 'STATUS', 'EXAMINE', 'FETCH', 'LOGOUT'])
 
 class Cache(Base):
     def test_one_look_a_minute_and_a_new_password_counts_at_once(self):
@@ -295,6 +301,7 @@ class Cache(Base):
         self.assertEqual(self.cmds().count('LOGIN'), 1, 'the others waited and shared the answer')
 
 class Secret(Base):
+    maxDiff = None
     def test_the_password_is_in_no_answer_and_no_output(self):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), mock.patch.object(ml, 'TIMEOUT', .4):

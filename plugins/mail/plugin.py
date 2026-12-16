@@ -219,6 +219,12 @@ def _status(data):
     if not total or not unseen: raise Failed('unexpected')
     return int(total.group(1)), int(unseen.group(1))
 
+def _close(conn):
+    for f in (getattr(conn, 'file', None), getattr(conn, 'sock', None)):
+        try:
+            if f is not None: f.close()
+        except Exception: pass
+
 def look(cfg, pw, until, box=None):
     """One read-only look at the inbox: {unread, total, messages}, or Failed(state). No text from an exception is kept:
     a server's error answer could echo what was sent."""
@@ -243,6 +249,7 @@ def look(cfg, pw, until, box=None):
         finally:
             try: conn.logout()            # every look ends with LOGOUT; the stage stays the one that failed
             except Exception: pass
+            _close(conn)                  # logout() leaves the socket open when its own LOGOUT fails
     except Failed: raise
     except ssl.SSLCertVerificationError: raise Failed('cert') from None
     except (socket.timeout, TimeoutError): raise Failed('slow') from None
