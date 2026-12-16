@@ -45,22 +45,33 @@ def fetch(loc):
             'unit': loc['units'].upper(), 'precip': cur.get('precipitation', 0), 'clouds': cur.get('cloud_cover', 0),
             'wind': cur.get('wind_speed_10m', 0), 'south': loc['lat'] < 0, 'at': int(time.time()), 'source': 'Open-Meteo'}
 
+def _cached():
+    """The saved reading, or {} when there is none or it isn't one (not an object, no numeric 'at'): a damaged
+    cache is fetched again, never trusted and never a crash."""
+    try:
+        with open(CACHE, encoding='utf-8') as f: d = json.load(f)
+    except (OSError, ValueError, RecursionError): return {}
+    if not isinstance(d, dict) or isinstance(d.get('at'), bool) or not isinstance(d.get('at'), (int, float)): return {}
+    return d
+
 def current():
-    """The weather, from the cache when it is fresh; never raises. {'sky': None} means 'no weather, season only'."""
+    """The weather, from the cache when it is fresh; never raises. {'sky': None} means 'no weather, season only'.
+    A copy each time: the caller turns it into JSON after the lock is let go, while another request may refresh _mem."""
     loc = where()
     if not loc: return {'sky': None, 'reason': 'no location set'}
     with _lock:
-        if _mem.get('at', 0) > time.time() - TTL: return _mem
+        if _mem.get('at', 0) > time.time() - TTL: return dict(_mem)
         if not _mem:
-            try: _mem.update(json.load(open(CACHE)))
-            except Exception: pass
-            if _mem.get('at', 0) > time.time() - TTL: return _mem
+            _mem.update(_cached())
+            if _mem.get('at', 0) > time.time() - TTL: return dict(_mem)
         try:
             data = fetch(loc)
             _mem.clear(); _mem.update(data)
             os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-            tmp = CACHE + '.tmp'; json.dump(data, open(tmp, 'w')); os.replace(tmp, CACHE)
+            tmp = CACHE + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f: json.dump(data, f)
+            os.replace(tmp, CACHE)
         except Exception:
             if not _mem: return {'sky': None, 'reason': 'weather unavailable'}
             _mem['stale'] = True; _mem['at'] = time.time() - TTL + 300     # keep the last reading, try again in 5 min
-        return _mem
+        return dict(_mem)

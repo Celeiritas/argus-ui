@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.74.3 — 2026-12-16
+## 4.74.4 — 2026-12-16
 
 The model previewer's protections from the three review rounds of the parallel 4.74.2 (https://github.com/Celeiritas/argus-ui/pull/102), ported into this 4.74.2's FBX worker. Its 20-second limit and its reading an FBX twice are unchanged. Each protection closes a small crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server. The before and after times below are this desktop's, headless Chromium with software WebGL, 4.74.2 against 4.74.3.
 
@@ -12,6 +12,14 @@ The model previewer's protections from the three review rounds of the parallel 4
 - The blob addresses FBXLoader makes for pictures inside an FBX are let go when the previewer closes.
 - Memory plugin 1.6.3.
 - Tests: `tests/library-models.test.js` has the parallel 4.74.2's checks for each of these, with its crafted files from `tests/fbx-binary.js`, adapted to the 20-second worker: each crafted file is refused within 4 to 6 s and honest ones open (a rigged and animated FBX, a material in two slots, 2 links repeated 64 times, 4 Models on 50 bones, 100 glTF instances). The slow-skin FBX now names a property on each repeated link, so it still runs into the 20-second limit rather than the repeat count.
+
+## 4.74.3 — 2026-12-15
+
+Two fragile readers found in a tech-debt sweep, each with a test that fails without it.
+
+- **Medusa's record can no longer be lost.** `frozen.json` (what each paused task had on, so Resume can put it back) was read as "nothing frozen" when it could not be parsed, and the next Pause wrote the whole file back with only that one task in it: every other paused task's way back was gone, and those tasks stayed stopped and disabled with nothing on the page saying so. A file that is `null` stopped the Watch page from loading at all. Now a missing file is still nothing frozen; a file that can't be read, or isn't `{task: record}`, shows as nothing frozen (the page keeps working) with one log line, and Pause, Resume and Run refuse with *Medusa's record of paused tasks (frozen.json) can't be read, so nothing was changed. Fix it or move it aside, then try again.* and leave the file exactly as it was.
+- **A damaged weather cache no longer breaks the scene's weather for good.** A `~/.cache/argus-ui/sky.json` whose `at` was not a number (or `null`) made every `api/sky` request fail until the file was deleted by hand. It is now ignored and fetched again. Each answer is also a copy, so a refresh in another request can't change a reading while it is being sent, and the cache file is closed before it replaces the old one.
+- Tests: `tests/frozen_test.py` and `tests/sky_test.py` (no browser; `bash tests/run.sh frozen`, `bash tests/run.sh sky`, and in CI's models job).
 
 ## 4.74.2 — 2026-12-14
 

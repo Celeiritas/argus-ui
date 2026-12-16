@@ -191,7 +191,7 @@ run(async browser => {
     await p.waitForTimeout(100);
 
     // ---- swap a texture (another of the model's, then a picture from this device) and put it back; nothing is sent
-    const sent = []; p.on('request', q => { if (!/^blob:/.test(q.url())) sent.push(q.url()); });     // a blob: is this page's own, read here (4.74.3)
+    const sent = []; p.on('request', q => { if (!/^blob:/.test(q.url())) sent.push(q.url()); });     // a blob: is this page's own, read here (4.74.4)
     const before = await p.evaluate(() => window.mnemosyneModel.sample());
     check(red(before), 'the cube shows its red brick texture: ' + before);
     const brick = p.locator('#texture-list .tex').first();
@@ -519,7 +519,7 @@ run(async browser => {
     check(r.got === 'refused' && /could not be opened/.test(r.said) && r.t < 4000, `the same with BlendShape ids of 1e21 and more (String writes 1e+21) is refused as damaged in ${r.t} ms: ${r.said}`);
     const rebuilt = [geometry([]), model(2), ['Deformer', [['L', 10], ['S', 'B\0\x01Deformer'], ['S', 'BlendShape']], [['Version', [['I', 100]]]]]];
     const relinks = [[1, 2], [2, 0]];
-    for (let j = 0; j < 150; j++) relinks.push([10, 1, ['S', 'p' + j]]);      // each names another property: not an exact repeat (4.74.3)
+    for (let j = 0; j < 150; j++) relinks.push([10, 1, ['S', 'p' + j]]);      // each names another property: not an exact repeat (4.74.4)
     for (let j = 0; j < 150; j++) {
       rebuilt.push(['Deformer', [['L', 1000 + j], ['S', 'C\0\x01SubDeformer'], ['S', 'BlendShapeChannel']], [['DeformPercent', [['D', 0]]], ['FullWeights', [['d', [100], false]]]]]);
       relinks.push([1000 + j, 10]);
@@ -600,7 +600,7 @@ run(async browser => {
     const stripes = await state(q);
     check(r.got !== 'refused' && stripes.counts?.triangles === 1000 && stripes.counts?.materials === 2, `an FBX of 1,000 material groups opens (${r.got}, ${JSON.stringify(stripes.counts)}): ${r.said}`);
     check(stripes.worker?.draws === 1000, `and its worker counted 1,000 draws (${JSON.stringify(stripes.worker)})`);
-    // 4.74.3 (from the review rounds of the parallel 4.74.2): what a model takes to draw once it is built, counted in
+    // 4.74.4 (from the review rounds of the parallel 4.74.2): what a model takes to draw once it is built, counted in
     // every format before the first frame (and by the worker for an FBX). Bone slots: FBXLoader binds a skeleton of all
     // of a Skin's bones to each Model of its geometry (meshes x bones), GLTFLoader all of a skin's joints to each primitive
     const {sharedSkin, reused} = require('./fbx-binary');
@@ -649,7 +649,7 @@ run(async browser => {
       check(got === 'refused' && /more than 6 million triangles/.test(said), `without a worker, what an FBX draws is counted on the page before the first frame: ${said}`);
       await z.close();
     }
-    // 4.74.3 (from the review rounds of the parallel 4.74.2): past 16 lights of its own, a model is shown in the
+    // 4.74.4 (from the review rounds of the parallel 4.74.2): past 16 lights of its own, a model is shown in the
     // previewer's light (3,000 made the view blank), and that is said
     const {lit} = require('./fbx-binary');
     r = await serve('fbx', lit(3000));
@@ -657,7 +657,7 @@ run(async browser => {
     check(r.got !== 'refused' && unlit.counts?.triangles === 1 && /3,000 lights of its own/.test(lightNote), `an FBX of 3,000 lights opens in the previewer's light, said in its notes (${r.t} ms): ${lightNote}`);
     r = await serve('fbx', lit(16));
     check(r.got !== 'refused' && !(await q.locator('#note-list').innerText().catch(() => '')).includes('lights'), 'an FBX of 16 lights keeps them, with no note');
-    // 4.74.3: what FBXLoader multiplies by how the objects are linked is counted from the bytes, so each of these is
+    // 4.74.4: what FBXLoader multiplies by how the objects are linked is counted from the bytes, so each of these is
     // refused at once rather than at the worker's 20 s. An animation's keys per link (a track for every link of a curve
     // node into its layer, its keys matched one by one): 20,000 keys linked 700 times or 30 times (12 billion keys
     // squared), or 1,000 keys linked 4,001 times (4 million keys); 20,000 keys linked once open
@@ -767,7 +767,7 @@ run(async browser => {
       const got = (await state(q)).textures.join();
       check(r.got !== 'refused' && got === want, `a glTF texture of ${JSON.stringify(image)} is labelled ${JSON.stringify(want)}: ${JSON.stringify(got)} (${r.said})`);
     }
-    // 4.74.3 (from the review rounds of the parallel 4.74.2): GLTFLoader copies out each buffer view it reads, so views
+    // 4.74.4 (from the review rounds of the parallel 4.74.2): GLTFLoader copies out each buffer view it reads, so views
     // over the same bytes are each a copy (400 over one 30 MB region crashed the tab): views that add up to more than
     // 160 MB are refused at once
     const sized = (w, h, body = true) => { const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 6;
@@ -790,7 +790,7 @@ run(async browser => {
     check(r.got === 'refused' && /buffer views add up to more than 160 MB/.test(r.said) && r.t < 4000, `a GLB of 41 picture views over one 4 MB region (164 MB of copies) is refused in ${r.t} ms: ${r.said}`);
     r = await serve('glb', fat(2));
     check(r.got !== 'refused' && (await state(q)).counts?.triangles === 1, `the same of 2 views opens: ${r.said}`);
-    // 4.74.3, from review 2 of the parallel 4.74.2: pictures. One picture named by many textures is decoded once (an FBX TGA named by 40 Textures
+    // 4.74.4, from review 2 of the parallel 4.74.2: pictures. One picture named by many textures is decoded once (an FBX TGA named by 40 Textures
     // was decoded 40 times: 11.4 s, 2.76 GB); a picture of more than 4096 pixels a side, or past eight of 4096 × 4096
     // for the whole model, is not decoded but listed, in every format; the model still opens
     const {pictured} = require('./fbx-binary');
