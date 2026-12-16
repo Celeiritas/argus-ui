@@ -461,6 +461,41 @@ class Headers(Base):
     def test_bind_default(self):
         self.assertEqual(a.BIND, '127.0.0.1', 'without ARGUS_BIND the server listens on this machine only')
 
+class Hosts(unittest.TestCase):
+    def test_only_this_machines_own_local_name(self):
+        # 4.74.5: any other .local name is answered by whoever on the network claims it (mDNS), so a neighbour could rebind it
+        short = a._hn.split('.')[0]
+        for ok in ('localhost', short, short + '.local', short.upper() + '.LOCAL:8095', 'host.tailnet.ts.net', '127.0.0.1', '[::1]:8095'):
+            self.assertTrue(a.host_ok(ok), ok)
+        for bad in ('evil.local', 'evil.local:8095', 'x' + short + '.local', short + '.local.evil.example', 'evil.example', ''):
+            self.assertFalse(a.host_ok(bad), bad)
+
+class Connections(unittest.TestCase):
+    """4.74.5: a connection that sends nothing is closed after H.timeout, and past the server's limit a new one is closed
+    at once, so idle connections can no longer use up the service's threads."""
+    @staticmethod
+    def closed(s):
+        try: return s.recv(100)                     # b'' once the server closed it, or a reset when it left our bytes unread
+        except ConnectionResetError: return b''
+
+    def test_idle_connections_are_bounded_and_closed(self):
+        old = a.H.timeout; a.H.timeout = 1; self.addCleanup(setattr, a.H, 'timeout', old)
+        srv = a.Server(('127.0.0.1', 0), a.H, limit=4); port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        idle = [socket.create_connection(('127.0.0.1', port), timeout=5) for _ in range(4)]
+        for s in idle: s.sendall(b'GET / HTTP/1.1\r\nHost: localhost\r\n')       # never finished
+        time.sleep(.3)
+        extra = socket.create_connection(('127.0.0.1', port), timeout=5)
+        extra.sendall(b'GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n')
+        self.assertEqual(self.closed(extra), b'', 'past the limit a connection is closed unanswered')
+        extra.close()
+        for s in idle: self.assertEqual(self.closed(s), b'', 'an idle connection is closed after the timeout')
+        for s in idle: s.close()
+        time.sleep(.3)
+        c = http.client.HTTPConnection('127.0.0.1', port, timeout=5); c.request('GET', '/api/health', headers={'Host': 'localhost'})
+        self.assertEqual(c.getresponse().status, 200, 'the slots are free again'); c.close()
+
 class FakedHeaderOnADirectConnection(unittest.TestCase):
     """The server in its own process, started with ARGUS_SERVE_UID set to a user id that is NOT this test's: the test's own
     connection then is "a program on this machine", and the Tailscale-User-Login it sends must count for nothing."""

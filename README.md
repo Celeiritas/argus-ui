@@ -93,7 +93,8 @@ docs/                   scene and layer order, Mentor, LeafyPlugins, themes, UX 
 There is no login, so the server protects itself in other ways:
 - **Your network only.** Serve it on your LAN or tailnet (`tailscale serve`, never `funnel`). By default it accepts only this machine, so other devices reach it through `tailscale serve` over HTTPS. To use plain http on a LAN instead, install with `BIND=0.0.0.0`.
 - **No cross-site actions.** Actions must be JSON from the page itself (checked with `Sec-Fetch-Site` / `Origin`), so another website you visit can't freeze or run your tasks.
-- **No DNS rebinding.** It only answers to this machine's hostname, IP addresses, `*.ts.net` and `*.local` names, plus any in `ARGUS_ALLOWED_HOSTS` (comma separated).
+- **No DNS rebinding.** It only answers to this machine's hostname (and its own `<hostname>.local`), IP addresses and `*.ts.net` names, plus any in `ARGUS_ALLOWED_HOSTS` (comma separated). Any other `.local` name is refused: whoever on the network claims one answers for it.
+- **No connection floods.** A connection that sends nothing for 30 seconds is closed, and at most 128 are served at once.
 - **Can't delete anything.** Freeze only stops and disables; thaw re-enables exactly what was on. `argus-ui` itself can't be frozen. A task that's running asks for confirmation before it's interrupted.
 - **Plugins are sandboxed.** A plugin's page gets an opaque origin (sandboxed frame plus a `Content-Security-Policy: sandbox` header on its files), so it can't post to the powers or read your tasks, even when opened in its own tab. Its files are served from its own folder only.
 - Static files can't escape the `static/` folder, request bodies are capped, and text from unit descriptions can't break out of the page's script.
