@@ -1,6 +1,6 @@
 // Mnemosyne's model previewer (4.74.2, docs/mnemosyne-models.md): an FBX's checks, shared by the page (model.js) and
 // the worker that reads an FBX first under a time limit (model-worker.js), so both refuse and cut polygons alike;
-// and an OBJ's face count, which uses the same limits.
+// an OBJ's face count, which uses the same limits; and what any model takes to draw once it is built (4.74.3).
 import * as THREE from './vendor/three/build/three.module.js';
 import { Unzlib } from './vendor/three/examples/jsm/libs/fflate.module.js';
 
@@ -29,6 +29,46 @@ export function inflatesTo(src, size) {
 // triangles, whatever the file's size (review, 4.74.0: a 62 KB FBX and an 8 MB OBJ each took 2-3 GB)
 export const MAX_CORNERS = 18000000, MAX_INDICES = 8000000;
 export const TOO_MANY = 'This model would draw more than 6 million triangles, too many for the previewer. Download the model file to open it in a 3D program.';
+// What drawing it takes, once it is built (4.74.3, from the review rounds of the parallel 4.74.2), counted on what a
+// loader returns in every format, by the worker for an FBX and again on the page before the first frame:
+// - draw calls: three.js draws each mesh, line or point cloud once, and a mesh of several materials once for each group
+//   of its geometry. FBXLoader starts a group wherever a polygon's material differs from the one before it, so a million
+//   triangles alternating two materials are a million draws (review, 4.74.1: about 0.9 s a frame on a desktop). Held to
+//   the parts a glTF or OBJ may have (MAX_NODES).
+export function drawCalls(root) {
+  let n = 0;
+  root.traverse(o => {
+    if (!o.isMesh && !o.isLine && !o.isPoints) return;
+    const groups = o.geometry?.groups?.length || 0;
+    n += Array.isArray(o.material) && groups ? groups : 1;     // as the renderer counts them: groups only with materials to match
+  });
+  return n;
+}
+// - corners drawn: each mesh, line or point cloud draws its geometry's indices (or vertices, within its draw range) once
+//   for each instance, and a geometry shared by many meshes is drawn by each (one 2-million-triangle geometry on 19,000
+//   FBX Models never reached a first frame in 90 s; glTF EXT_mesh_gpu_instancing). Held to the 6 million triangles
+//   counted from the file (MAX_CORNERS).
+// - bone slots: a skinned mesh updates a matrix for every bone of its skeleton each frame, and FBXLoader binds a
+//   Skeleton of every bone of a Skin to each Model of each geometry the Skin is on (8,000 meshes x 12,000 bones from
+//   9.6 MB: 14 s to the first frame, 5 s a frame, 7 GB). 500,000 at most: about 25 ms of a desktop frame and 32 MB of
+//   matrices; an honest rigged character is a few meshes x 50 to 300 bones, a crowd of a hundred stays under 100,000.
+export const MAX_BONE_SLOTS = 500000;
+export const TOO_MANY_BONES = 'This model binds its meshes to more than 500,000 bones in all, too many for the previewer to move. Download the model file to open it in a 3D program.';
+export function checkDrawn(root) {
+  let corners = 0, boneSlots = 0;
+  root.traverse(o => {
+    if (o.isSkinnedMesh && o.skeleton) boneSlots += o.skeleton.bones.length;
+    if (!o.isMesh && !o.isLine && !o.isPoints) return;
+    const g = o.geometry, pos = g?.attributes?.position;
+    if (!pos) return;
+    let c = g.index ? g.index.count : pos.count;
+    if (Number.isFinite(g.drawRange?.count)) c = Math.min(c, g.drawRange.count);
+    corners += c * (o.isInstancedMesh ? o.count : 1);
+  });
+  if (corners > MAX_CORNERS) throw new Refusal(TOO_MANY);
+  if (boneSlots > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+  return {corners, boneSlots};
+}
 // FBXLoader cuts each polygon of more than three corners into triangles with earcut, whose time grows with the square of
 // a polygon's corners when they repeat or crowd together, and with their cube when its edges cross (reviews, 4.74.0
 // and 4.74.1: 20,000 repeated corners took 14 s from an 874-byte file, a star of 4,096 corners 84 s). Its calls are

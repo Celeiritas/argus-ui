@@ -599,6 +599,56 @@ run(async browser => {
     r = await serve('fbx', striped(1000));
     const stripes = await state(q);
     check(r.got !== 'refused' && stripes.counts?.triangles === 1000 && stripes.counts?.materials === 2, `an FBX of 1,000 material groups opens (${r.got}, ${JSON.stringify(stripes.counts)}): ${r.said}`);
+    check(stripes.worker?.draws === 1000, `and its worker counted 1,000 draws (${JSON.stringify(stripes.worker)})`);
+    // 4.74.3 (from the review rounds of the parallel 4.74.2): what a model takes to draw once it is built, counted in
+    // every format before the first frame (and by the worker for an FBX). Bone slots: FBXLoader binds a skeleton of all
+    // of a Skin's bones to each Model of its geometry (meshes x bones), GLTFLoader all of a skin's joints to each primitive
+    const {sharedSkin, reused} = require('./fbx-binary');
+    r = await serve('fbx', sharedSkin(501, 1000));
+    check(r.got === 'refused' && /more than 500,000 bones/.test(r.said) && r.t < 6000, `an FBX of 501 Models sharing one geometry skinned to 1,000 bones (501,000 bone slots) is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', sharedSkin(4, 50));
+    const crowd = await state(q);
+    check(r.got !== 'refused' && crowd.counts?.bones === 50 && crowd.counts.meshes === 4 && crowd.worker?.boneSlots === 200,
+      `4 Models skinned to the same 50 bones open (${JSON.stringify(crowd.counts)}, worker ${JSON.stringify(crowd.worker)}): ${r.said}`);
+    const skinnedGltf = (joints, primitives) => JSON.stringify({asset: {version: '2.0'}, scene: 0, scenes: [{nodes: [0, 1]}],
+      nodes: [{mesh: 0, skin: 0}, {children: Array.from({length: joints}, (_, i) => i + 2)}, ...Array.from({length: joints}, () => ({}))],
+      skins: [{joints: Array.from({length: joints}, (_, i) => i + 2)}], meshes: [{primitives: Array.from({length: primitives}, () => ({attributes: {POSITION: 0}}))}],
+      buffers: [{byteLength: 36, uri: 'data:application/octet-stream;base64,' + Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer).toString('base64')}],
+      bufferViews: [{buffer: 0, byteLength: 36}], accessors: [{bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}]});
+    r = await serve('gltf', skinnedGltf(1000, 501));
+    check(r.got === 'refused' && /more than 500,000 bones/.test(r.said) && r.t < 4000, `a glTF mesh of 501 primitives skinned to 1,000 joints is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('gltf', skinnedGltf(50, 4));
+    check(r.got !== 'refused' && (await state(q)).counts?.bones === 50, `a glTF mesh of 4 primitives skinned to 50 joints opens: ${r.said}`);
+    // triangles drawn: a geometry drawn by many Models (or instances) is drawn by each
+    r = await serve('fbx', reused(200, 30001));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 6000, `an FBX of one 30,001-triangle geometry on 200 Models (6 million drawn) is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('fbx', reused(4, 100));
+    const sharedGeometry = await state(q);
+    check(r.got !== 'refused' && sharedGeometry.counts?.triangles === 400 && sharedGeometry.worker?.corners === 1200,
+      `one of 100 triangles on 4 Models opens (${JSON.stringify(sharedGeometry.counts)}, worker ${JSON.stringify(sharedGeometry.worker)}): ${r.said}`);
+    const instanced = (triangles, count) => {
+      const pos = Buffer.from(new Float32Array(Array.from({length: triangles}, () => [0, 0, 0, 1, 0, 0, 0, 1, 0]).flat()).buffer);
+      const at = Buffer.from(new Float32Array(Array.from({length: count}, (_, i) => [i % 100, Math.floor(i / 100), 0]).flat()).buffer), all = Buffer.concat([pos, at]);
+      return JSON.stringify({asset: {version: '2.0'}, extensionsUsed: ['EXT_mesh_gpu_instancing'], scene: 0, scenes: [{nodes: [0]}],
+        nodes: [{mesh: 0, extensions: {EXT_mesh_gpu_instancing: {attributes: {TRANSLATION: 1}}}}], meshes: [{primitives: [{attributes: {POSITION: 0}}]}],
+        buffers: [{byteLength: all.length, uri: 'data:application/octet-stream;base64,' + all.toString('base64')}],
+        bufferViews: [{buffer: 0, byteLength: pos.length}, {buffer: 0, byteOffset: pos.length, byteLength: at.length}],
+        accessors: [{bufferView: 0, componentType: 5126, count: triangles * 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0]}, {bufferView: 1, componentType: 5126, count, type: 'VEC3'}]});
+    };
+    r = await serve('gltf', instanced(1000, 6001));
+    check(r.got === 'refused' && /more than 6 million triangles/.test(r.said) && r.t < 6000, `a glTF of 1,000 triangles drawn as 6,001 instances is refused in ${r.t} ms: ${r.said}`);
+    r = await serve('gltf', instanced(10, 100));
+    const copies = await state(q);
+    check(r.got !== 'refused' && copies.counts?.triangles === 1000, `the same of 10 triangles as 100 instances opens (${JSON.stringify(copies.counts)}): ${r.said}`);
+    {
+      const z = await page(b, 1440, 900);                    // without a worker, the page counts what is built itself
+      await z.addInitScript(() => { delete window.Worker; });
+      await z.route(/original\.model/, x => x.fulfill({status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: reused(200, 30001)}));
+      await z.goto(BASE + 'plugins/memory/reader/model.html?' + new URLSearchParams({id: fake, revision: fake, format: 'fbx'}));
+      const got = await ready(z), said = await z.locator('#say').textContent();
+      check(got === 'refused' && /more than 6 million triangles/.test(said), `without a worker, what an FBX draws is counted on the page before the first frame: ${said}`);
+      await z.close();
+    }
     r = await serve('stl', 'solid t facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 vertex 0 1 0 endloop endfacet endsolid t');
     const line = await state(q);
     check(r.got !== 'refused' && line.counts?.triangles === 1, `an ASCII STL written on one line opens (${JSON.stringify(line.counts)})`);

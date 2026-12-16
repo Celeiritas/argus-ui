@@ -7,7 +7,8 @@
 import * as THREE from './vendor/three/build/three.module.js';
 import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
 import { Inflate, strFromU8 } from './vendor/three/examples/jsm/libs/fflate.module.js';
-import { Refusal, BROKEN, MB, MAX_UNPACKED, INFLATE_STEP, MAX_NODES, MAX_NAMES, TOO_MANY_PARTS, text, cutting, fbxText, fbxArrays, objShape } from './model-fbx.js';
+import { Refusal, BROKEN, MB, MAX_UNPACKED, INFLATE_STEP, MAX_NODES, MAX_NAMES, TOO_MANY_PARTS, MAX_BONE_SLOTS, TOO_MANY_BONES, text, cutting, fbxText, fbxArrays, objShape,
+  drawCalls, checkDrawn } from './model-fbx.js';
 
 const HEX = /^[a-f0-9]{64}$/;
 const FORMATS = ['glb', 'gltf', 'fbx', 'obj', 'stl', 'zip'];
@@ -227,6 +228,14 @@ function cleanGltf(doc, notes) {
   const primitives = (Array.isArray(doc.meshes) ? doc.meshes : []).reduce((n, m) => n + (Array.isArray(m?.primitives) ? m.primitives.length : 0), 0);
   if ((Array.isArray(doc.nodes) && doc.nodes.length > MAX_NODES) || primitives > MAX_NODES)   // each is drawn on its own (review: 400,000 nodes used 867 MB, 600,000 primitives 746 MB)
     throw new Refusal(TOO_MANY_PARTS);
+  // GLTFLoader binds a skeleton of every joint of a node's skin to each primitive of its mesh (bone slots: model-fbx.js
+  // checkDrawn, counted again once built), so they are counted before it builds them (4.74.3: 10,000 x 10,000 from 698 KB)
+  const list = x => Array.isArray(x) ? x : [], skins = list(doc.skins), meshes = list(doc.meshes);
+  let slots = 0;
+  for (const n of list(doc.nodes)) {
+    if (!n || typeof n !== 'object' || !Number.isInteger(n.skin) || !Number.isInteger(n.mesh)) continue;
+    if ((slots += list(skins[n.skin]?.joints).length * list(meshes[n.mesh]?.primitives).length) > MAX_BONE_SLOTS) throw new Refusal(TOO_MANY_BONES);
+  }
   for (const a of Array.isArray(doc.accessors) ? doc.accessors : []) {
     if (!a || typeof a !== 'object') continue;
     const item = (GLTF_ITEMS[a.type] || 16) * (GLTF_BYTES[a.componentType] || 4), sparse = a.sparse && typeof a.sparse === 'object' ? a.sparse : {};
@@ -313,7 +322,7 @@ async function parse(bytes, fmt) {
   let files = new Map(), main = '', unpacked = bytes.byteLength, inner = fmt;
   if (fmt === 'zip') { ({files, main, unpacked} = unzip(bytes)); inner = extOf(main); }
   const ctx = {files, bases: [], blobs: new Map(), names: new Map(), missing: new Set(), refused: new Set(), unsupported: new Set()};
-  model.refs = ctx;
+  model.refs = ctx; model.worker = null;
   const data = fmt === 'zip' ? files.get(main) : bytes, dir = dirOf(main);
   const manager = new THREE.LoadingManager();
   manager.setURLModifier(resolver(ctx));
@@ -333,7 +342,8 @@ async function parse(bytes, fmt) {
     const [{FBXLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/FBXLoader.js'), import('./vendor/three/examples/jsm/loaders/TGALoader.js')]);
     manager.addHandler(/\.tga$/i, new TGALoader(manager));
     if (data.byteLength < 18 || text(data.subarray(0, 18)) !== 'Kaydara FBX Binary') fbxText(plainText(data, 'FBX'));
-    if (!await timed(data)) fbxArrays(data);              // the worker checked them, or there is no worker: here
+    model.worker = await timed(data);
+    if (!model.worker) fbxArrays(data);                   // the worker checked them, or there is no worker: here
     root = cutting(() => new FBXLoader(manager).parse(own(data), pathFor(ctx, dir))); animations = root.animations || [];
   } else if (inner === 'obj') {
     const [{OBJLoader}, {MTLLoader}, {TGALoader}] = await Promise.all([import('./vendor/three/examples/jsm/loaders/OBJLoader.js'),
@@ -369,6 +379,10 @@ async function parse(bytes, fmt) {
     root.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({name: 'STL surface', color: 0xb9b2a6, roughness: 0.8, metalness: 0,
       vertexColors: Boolean(geometry.hasColors)})));
   } else throw new Refusal(SAY.broken);
+  // what it takes to draw, as built, before the first frame, in every format (4.74.3; model-fbx.js): an FBX's worker
+  // counted the same, so this refuses only where there was no worker, or in another format
+  if (drawCalls(root) > MAX_NODES) throw new Refusal(TOO_MANY_PARTS);
+  checkDrawn(root);
   if (busy) await Promise.race([settled, new Promise(ok => setTimeout(ok, 20000))]);
   return {inner, main, unpacked, files: files.size || 1, root, animations, associations};
 }
@@ -436,7 +450,7 @@ function count(root, animations, associations = null) {
 }
 
 // ---- the view ------------------------------------------------------------------------------------------------------
-const model = {bytes: null, fmt: '', info: null, refs: null, uris: new Set(), counts: null, materials: [], textures: [], fromDevice: false, kept: false};
+const model = {bytes: null, fmt: '', info: null, refs: null, uris: new Set(), counts: null, materials: [], textures: [], fromDevice: false, kept: false, worker: null};
 const canvas = $('#view');
 let renderer = null, scene = null, camera = null, controls = null, root = null, studio = null, plain = null;
 let frames = 0, pending = false, dirty = false, wireframe = false, plainLight = false, disposed = false, lastGpu = null, ro = null;
@@ -779,7 +793,7 @@ window.mnemosyneModel = {                     // for tests and the curious: what
     counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
     swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
     missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
-    gpu: renderer ? {...renderer.info.memory} : lastGpu}),
+    gpu: renderer ? {...renderer.info.memory} : lastGpu, worker: model.worker}),
   sample(x = 0.5, y = 0.5, r = 12) {           // the average colour of a square of the view, drawn now
     if (!renderer || disposed) return null;
     draw();
