@@ -98,7 +98,7 @@ The owner's decisions (2026-11-16) replace *Sections or Open* (4.45.0): **the ba
      a panel to pick and tune the background, docs/scene.md "Wallpaper") and Edit Today (the owner's).
   An empty part has no heading. Esc, Close or a tap outside gives focus back to More.
 - **An integration** (a recipe app, a workout log) is a section when LeafyGrove reads from it, through status v2 (below);
-  Mealie is the first (4.53.0, docs/mealie.md). Its own site is in Media when `media.json` names it, never twice.
+  Mealie is the first (4.53.0, docs/mealie.md); Mail reads the Purelymail inbox (4.75.0, docs/mail.md). Its own site is in Media when `media.json` names it, never twice.
 
 ## What the server is doing now (4.44.0)
 One line above the list, in a band of its own across Today (not a row of the list), for the owner only, written by the server
