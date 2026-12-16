@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.74.8 — 2026-12-16
+
+Mentor's requests go through the same plugin helper as Memory's (`api.get` / `api.post`), so a server error is handled one way everywhere.
+
+- A server error now always counts as an error, even when its JSON body doesn't say `ok: false`. Before, a 500 with a message for the next card showed **All caught up** ("Nothing is due here"). Now it shows the server's sentence with **Try again**. A page that isn't JSON (a gateway's error page) or no answer at all still shows "Couldn't reach Mentor".
+- Mentor plugin 1.2.3.
+- Tests: `tests/mentor-today.test.js`: a 500 `{msg}` for the next card shows that sentence with Try again, not All caught up.
+
 ## 4.74.7 — 2026-12-16
 
 The model previewer's protections from the three review rounds of the parallel 4.74.2 (https://github.com/Celeiritas/argus-ui/pull/102), ported into this 4.74.2's FBX worker. Its 20-second limit and its reading an FBX twice are unchanged. Each protection closes a small crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server. The before and after times below are this desktop's, headless Chromium with software WebGL, 4.74.2 against 4.74.7.
