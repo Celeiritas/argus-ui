@@ -220,6 +220,13 @@ run(async b => {
     await shot(rm, 'mentor-offline-375');
     await rm.unroute('**/api/mentor/next*'); await rm.keyboard.press('Enter'); await rm.waitForTimeout(800);
     check(await rm.locator('#offpanel').count() === 0 && await rm.locator('#mpanel .panel').count() > 0, 'Enter on Try again asks again and draws what comes');
+    // 4.74.8: a server error with JSON that doesn't say ok: false is still an error, said in the server's words, never
+    // "All caught up" (before, a 500 {msg} for the next card read as nothing due)
+    await rm.route('**/api/mentor/next*', r => r.fulfill({status: 500, json: {msg: 'The lesson database is locked.'}}));
+    await rm.locator('[data-view=today]').click(); await rm.waitForTimeout(500); await rm.locator('[data-view=practice]').click(); await rm.waitForTimeout(700);
+    check(await rm.locator('#offpanel').count() === 1 && /The lesson database is locked\./.test(await rm.locator('#offpanel').textContent()) && !/All caught up/.test(await rm.locator('#mpanel').textContent()),
+      'a 500 for the next card shows the server\'s sentence with Try again, not "All caught up"');
+    await rm.unroute('**/api/mentor/next*');
     await rm.route('**/api/mentor/stats*', r => r.abort());
     await rm.locator('[data-view=modules]').click(); await rm.waitForTimeout(700);
     o = await off(); check(o.panel === 1 && o.focus === 'retry', 'Lessons with no answer: the same panel, not an empty view');

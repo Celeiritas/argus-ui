@@ -20,8 +20,16 @@
   // the person studying (the "Who is studying?" picker, remembered on this device) goes with every request; the server
   // ignores it for a learner, who always studies as herself
   const who = p => M.learner ? p + (p.includes('?') ? '&' : '?') + 'learner=' + encodeURIComponent(M.learner) : p;
-  const get = async p => (await fetch(url('api/mentor/' + who(p)), {cache: 'no-store'})).json();
-  const send = async (p, body) => (await fetch(url('api/mentor/' + p), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(M.learner ? {...body, learner: M.learner} : body)})).json();
+  // 4.74.8: requests go through the plugin api (api.get / api.post, as Memory's do), which answers {ok, status, data} and never
+  // throws. answer() keeps the shape Mentor's callers expect: the server's JSON, always with ok: false when the status was an
+  // error (a 500 whose body forgot to say so no longer reads as success), and a throw only when nothing usable came back
+  // (no answer, or a page that is not JSON, such as a gateway's error page), which each caller turns into "Couldn't reach Mentor".
+  const answer = r => {
+    if (!r || r.data == null || typeof r.data !== 'object') throw new Error(r && r.status ? `Mentor answered ${r.status} without JSON` : 'Mentor did not answer');
+    return r.ok ? r.data : {...r.data, ok: false};
+  };
+  const get = async p => answer(await API.get(who(p)));
+  const send = async (p, body) => answer(await API.post(p, M.learner ? {...body, learner: M.learner} : body));
   const studying = () => M.view === 'practice' || M.view === 'session';
   // answer modes (4.38): "think it, reveal it, rate it" is the default on a phone for cards answered in words; typing is
   // one tap away and stays the default on a wide screen. The choice is remembered on this device
