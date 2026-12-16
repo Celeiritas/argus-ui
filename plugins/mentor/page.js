@@ -234,8 +234,10 @@
     const seq = M.seq = (M.seq || 0) + 1;         // two quick picker changes: only the last request may draw
     const S = M.view === 'session' ? M.timed : null;
     const back = S && M.restore; M.restore = null;    // 4.56: a resumed session first asks its saved card again
-    if (back && !M.again) { let r = {}; try { r = await get('next?replay=' + encodeURIComponent(back.card)); } catch (e) {}
-      if (seq !== M.seq || !studying()) return; if (r.card) { M.again = r.card; M.typed = back.text; } }
+    if (back && !M.again) { let r = null; try { r = await get('next?replay=' + encodeURIComponent(back.card)); } catch (e) {}
+      if (seq !== M.seq || !studying()) return;
+      if (!r || r.ok === false) { M.restore = back; return unreachable(() => next(extra), r && r.msg); }   // 4.74.6: the saved card (and its typed text) waits for Try again
+      if (r.card) { M.again = r.card; M.typed = back.text; } }
     const again = M.again; M.again = null;
     const replaying = !again && M.replay.length > 0, replayId = replaying ? M.replay[0] : null;
     // a timed session ends between cards: the time is up (the card on screen was finished) and no "5 more" are left
@@ -764,7 +766,7 @@
       : waiting ? `<section class="go" aria-labelledby="go-h"><h2 id="go-h" class="sr" tabindex="-1">Study now</h2>
         ${resume || `<button type="button" class="primary gobtn" id="go10">Study ${t.minutes} minutes</button>`}
         <p class="meta" id="golist">${esc(waiting)}${pins.length ? ', from your pinned tracks first' : ''}</p>
-        ${pins.length ? '' : `<p class="help">Nothing is pinned yet, so a session mixes every track that is not on the shelf, with ${plural(t.new_left, 'new card')} at most today. Pin up to ${t.pin_max} tracks under Shelf to choose what you study.</p>`}
+        ${pins.length ? '' : `<p class="help">Nothing is pinned yet, so a session mixes every track that is not on the shelf, with ${plural(t.new_left, 'new card')} at most today. Pin up to ${t.pin_max} tracks under Browse tracks to choose what you study.</p>`}
         <p class="links">${fresh}${focusBtn}</p><div id="focusBox" hidden></div></section>`
       : `<section class="go done" aria-labelledby="go-h"><h2 id="go-h" class="lesson-title" tabindex="-1">${t.later ? 'All done for now.' : 'All done for today.'}</h2>
         <p class="meta" id="golist">${t.later ? `${plural(t.later, 'card')} come${t.later === 1 ? 's' : ''} back later today. ` : ''}${t.next_due ? `Next: ${esc(when(t.next_due))}.` : 'Nothing is scheduled to come back yet.'}</p>
@@ -779,7 +781,7 @@
           <button type="button" data-study="${esc(x.id)}">Study this<span class="sr">: ${esc(x.name)}</span></button></article>`; }).join('')}</section>` : ''}
       <section class="week" aria-labelledby="wk-h"><h3 id="wk-h" class="label">This week · ${plural(total, 'minute')}</h3>
         <ol class="dots">${t.week.map((d, i) => `<li><span class="dot d${dotSize(d.minutes)}" aria-hidden="true"></span><small aria-hidden="true">${esc(dayName(d.day, i))}</small><span class="sr">${esc(dayName(d.day, i))}: ${plural(d.minutes, 'minute')}</span></li>`).join('')}</ol></section>
-      <details class="shelf" id="shelf" ${M.shelfOpen ? 'open' : ''}><summary>Shelf: ${plural(shelf.length, 'track')} <span aria-hidden="true">·</span> Browse</summary>
+      <details class="shelf" id="shelf" ${M.shelfOpen ? 'open' : ''}><summary>Browse tracks${shelf.length ? ` <span aria-hidden="true">·</span> ${shelf.length} on the shelf` : ''}</summary>
         <p class="help">A track on the shelf is hidden from study and from every count. Its history is kept, and taking it off the shelf brings it back as it was.</p>
         ${pins.length ? `<h3 class="label">Pinned</h3><ul class="tlist">${pins.map(row).join('')}</ul>` : ''}
         ${rest.length ? `<h3 class="label">Not pinned</h3><ul class="tlist">${rest.map(row).join('')}</ul>` : ''}
