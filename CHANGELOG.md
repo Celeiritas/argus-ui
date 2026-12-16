@@ -6,6 +6,16 @@
 - Only the file's change time is read, never the file. It comes after the unit, the drive and the container in the order of the proof, a late round counts only when it is seen twice in a row like every failure, and a file that cannot be looked at is unknown, never an alarm.
 - Tests: `tests/watch_works_test.py` gains `CheckIn` (never, recent, too old and back, one round, no permission, the order, the real stat, refusals, the words for how often).
 
+## 4.74.5 — 2026-12-15
+
+A security review of the server and the bin (the file previewers had five reviews in 4.74.0 to 4.74.2): three ways to tie up or reach the server that the earlier reviews did not cover.
+
+- Idle connections no longer use up the server's threads. Each connection held a thread for as long as it stayed open, with no time limit, so 800 connections that never finished a request held 800 threads; a few thousand (from this machine, the tailnet or a LAN with `BIND=0.0.0.0`) could reach the service's task limit, and then Argus could not answer or start `systemctl`. A connection that sends nothing for 30 seconds is now closed (`H.timeout`), and at most 128 are served at once: one more is closed unanswered (`Server`, for the main listener and every plugin's own address).
+- Only this machine's own `.local` name is answered. Any `*.local` name had been accepted, and whoever on the network claims a `.local` name answers for it (mDNS), so a neighbour could point one at 127.0.0.1 after the owner's browser on this machine had loaded its page there, then read the state and post powers as the owner when there is no people file (DNS rebinding). `<hostname>.local` still works; other names can go in `ARGUS_ALLOWED_HOSTS`.
+- The bin's unfinished uploads are bounded. Each new upload had been allowed 64 MB of parts for an hour, however many were started, and they did not count against the bin's 10 GB. At most 8 are now kept (a ninth drops the oldest, which is asked to send again), and the size each says it will reach counts against the bin's room, so an upload that would not fit is refused at its first chunk. A refused upload drops nothing.
+- Memory plugin 1.6.3.
+- Tests: `tests/gate_test.py`: `evil.local` and look-alikes are refused, this machine's `.local` name, `*.ts.net` and IP addresses are answered; past the connection limit a connection is closed unanswered, idle ones are closed after the timeout, and the slots are free again afterwards. `tests/library_bin_test.py`: a ninth unfinished upload drops the oldest (whose next chunk is asked to start again), and an upload that would not fit beside the kept ones is refused without dropping any.
+
 ## 4.74.4 — 2026-12-15
 
 Mentor never leaves you stuck when the server doesn't answer.
