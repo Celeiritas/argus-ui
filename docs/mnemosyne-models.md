@@ -65,8 +65,10 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
 - The previewer opens a model file up to **40 MB**, so a phone stays usable; a larger one is refused with its size,
   before it is downloaded, and **Download the model file** is offered instead.
 - The previewer also refuses an OBJ, MTL, text FBX or ASCII STL of more than 40 MB or 4 million lines (once
-  unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, and a glTF whose accessors would
-  make more than 160 MB of geometry: each would freeze or crash a phone's tab. An OBJ whose faces, or an FBX
+  unpacked, inside a ZIP), a binary FBX of more than 25,000 compressed arrays or 160 MB unpacked, a glTF whose accessors would
+  make more than 160 MB of geometry, and a glTF whose buffer views add up to more than 160 MB (4.74.7: GLTFLoader copies
+  out each view it reads, so 400 views over one 30 MB region crashed the tab; an honest file's views divide its buffers
+  between them): each would freeze or crash a phone's tab. An OBJ whose faces, or an FBX
   whose polygons, would draw more than 6 million triangles (counted from the file before it is built, as the loader
   reads it, an FBX's morph targets counting its indices again for each), an FBX with a polygon of more than 512
   corners that is not convex (or more than 200,000) or whose large polygons take more than 3 s to cut into
@@ -79,9 +81,66 @@ the plan's phase 2 (`docs/plans/2026-12-14-mnemosyne-model-viewer.md`) has the r
   packed arrays are unpacked there to be checked), with no picture loaded, which the page stops once it has taken **20 seconds on this device**; only then by the page, to be drawn.
   FBXLoader has costs that small crafted files multiply (skin clusters, skeleton binding, animation curves and
   layers), and a page cannot stop a loader it runs itself, so the page is held at most about as long as the worker
-  took. The worker also counts draws: an FBX of more than 20,000 (a mesh is drawn once for each run of polygons
-  that share a material) is refused. A browser that cannot start a module worker (older than Chrome 80, Firefox 114,
-  Safari 15) checks and reads an FBX on the page, as before. An honest FBX costs about twice its reading time.
+  took. The worker also counts what the model would draw (below) and refuses past the limits. A browser that cannot
+  start a module worker (older than Chrome 80, Firefox 114, Safari 15) checks and reads an FBX on the page, as before,
+  with every check below. An honest FBX costs about twice its reading time.
+- **Draws** (4.74.7, in every format): a model that would take more than 20,000 draws to show is refused as made of
+  more than 20,000 parts: each mesh, line or point cloud is one draw, and a mesh of several materials one for each
+  group of its geometry (FBXLoader starts a group wherever a polygon's material differs from the one before, so
+  100,000 triangles alternating two materials are 100,000 draws; a million took 0.9 s a frame).
+- **What it draws, counted once it is built** (4.74.7), in every format, in the FBX worker and again on the page
+  before the first frame: the corners each mesh, line or point cloud draws (its indices or vertices, within its draw
+  range), once for every instance and for every Model that shares its geometry, at most 6 million triangles (one
+  2-million-triangle geometry on 19,000 FBX Models never finished its first frame; a glTF mesh with
+  `EXT_mesh_gpu_instancing` the same); and **bone slots**, the bones of every skinned mesh's skeleton, at most
+  **500,000** ("This model binds its meshes to more than 500,000 bones in all, too many for the previewer to move.").
+  FBXLoader binds a skeleton of all of a Skin's bones to each Model of its geometry, and three.js updates each bone of
+  each every frame: 8,000 meshes × 12,000 bones (9.6 MB) took 14 s to the first frame, 5 s a frame and 7 GB. 500,000
+  is about 25 ms of a desktop frame and 32 MB of matrices; an honest rigged character is a few meshes × 50 to 300
+  bones, a crowd of a hundred of them under 100,000. Bone slots are also counted from an FBX's links and a glTF's
+  skins before either is read.
+- **FBX links, counted from the bytes** (4.74.7), binary or text, before FBXLoader reads the file (in the worker, or on
+  the page without one), so a crafted file is refused at once rather than at the 20 s limit:
+  - **Skin weights**: more than 8 million vertex weights in Skin Clusters are refused ("This model binds more than 8
+    million vertex weights to its bones …"). They are counted on their own, no longer with the polygon indices (which
+    made a large honest skinned model read as too many triangles), and again for each link of a Cluster into its Skin
+    and of the Skin to a geometry, as FBXLoader builds them (a Cluster linked into its Skin 12 times from 64 KB made
+    48 million weights).
+  - **Repeated links**: FBXLoader keeps every link it reads and walks each copy. A link is the same as another, as
+    FBXLoader reads it, when both ends and its first property are (it drops the link's type and any property after
+    the first). An exporter may repeat one (a Material linked to its Model again for each slot it fills: FBXLoader
+    builds the slots from the links in order), so up to **64 repeats of one link and 1,000 in all** are allowed and
+    counted one by one like any other link; past that an FBX is refused ("This FBX repeats the same link between two
+    objects far more often than 3D programs do …"). Links of the same two objects that name different properties are
+    not repeats.
+  - **Animations**: FBXLoader makes a track of every link of an animation curve node into its layer, for every stack
+    the layer is in, and matches each track's keys one by one, so its work grows with the keys squared (100,000 keys
+    linked 65 times, 1.2 MB, held the page more than 10 minutes without a worker). More than **4 million keys** in
+    tracks, more than **10 billion keys squared** summed over the tracks (65 tracks of 30,000 keys, 58 billion, took
+    3.4 s on a desktop; a minute of motion capture at 30 frames a second on 60 bones is about 5 billion), or more than
+    50 million steps of FBXLoader's search for each node's Model, is refused ("This FBX has more animation than the
+    previewer can build …").
+- **Pictures** (4.74.7): every picture a model names goes through the previewer's own loader: a glTF image by its
+  uri or inside the file's buffers (GLTFLoader's own picture loader is replaced, `EXT_texture_webp` and `_avif` too),
+  an MTL map, an FBX texture, inside the file or the ZIP. Each is decoded once, however many textures name it, and
+  shared by them, by its address and then by its bytes (SHA-256; where the page has no SubtleCrypto, on plain http,
+  an FNV-1a sum stands in). One TGA inside a 677 KB FBX, named by 40 Textures, was decoded 40 times: the page held 11
+  to 16 s and 2.8 to 3.2 GB; 150 glTF images of buffer views of one 4096 × 4096 picture's bytes, 92 KB, crashed the
+  tab. Its size is read from its header (PNG, JPEG, GIF, BMP, WebP, TGA) or as the browser reads it, before it is
+  decoded. A picture of more than **4096 pixels a side** ("Pictures too large for the previewer, so not shown …"),
+  or past **eight such pictures' pixels for the whole model** (134 million; 512 MB decoded; "Pictures past what one
+  model may show …"), is not decoded, the model opens without it, and the notes list it; so is one the browser reads
+  larger than its header said ("Pictures larger than their files say …"). A TGA counts twice, as three.js's TGA loader
+  keeps its pixels in the page as well as on the GPU. Past **512 pictures** a model's others are not fetched, and the
+  notes say how many (20,000 in a 7.6 MB FBX never finished opening); an FBX Texture no material uses is never
+  fetched. three.js puts a picture on the GPU once for every way a texture of it is set up (wrap, filters, flipY,
+  mipmaps, colour space), so before the first frame every texture of one picture takes the set-up of the first that
+  uses it, all but its colour space (one 4096 × 4096 picture under 108 glTF samplers had made 109 GPU textures and
+  held the page 22.7 s). A picture used both as a colour map and as a data map is on the GPU twice, so it counts twice
+  against the model's pixels. Pictures inside a file with no name of their own are listed by number ("picture 3
+  inside the model", "image 2").
+- **Lights** (4.74.7): a model with more than 16 lights of its own (3,000 FBX point lights blanked the view) is shown
+  in the previewer's light alone, and the notes say so.
 
 ## The previewer
 
@@ -113,7 +172,8 @@ reader folder: `plugins/memory/reader/model.html?id=<id>&revision=<revision>&for
   tab is hidden. With reduced motion nothing moves on its own (no easing, no turning by itself). In the Library's
   e-ink mode it is black and white paper and draws one still frame at the end of each drag.
 - **Closing** (Back to library, or leaving the page) frees the model's geometry, materials, textures and swapped
-  pictures, the controls and the renderer, and gives the graphics context back, so a phone does not keep the memory.
+  pictures (and the blob URLs made of a model's pictures), the controls and the renderer, and gives the graphics
+  context back, so a phone does not keep the memory.
 
 ## Keep on this device
 
@@ -168,7 +228,9 @@ worker keeps no pages (`web/sw.js`). Making the previewer itself work offline is
 ## Code and licences
 
 - `plugins/memory/models.py`: recognising and inspecting models (standard library only).
-- `plugins/memory/reader/model.html`, `model.css`, `model.js`: the previewer.
+- `plugins/memory/reader/model.html`, `model.css`, `model.js`: the previewer; `model-fbx.js`: what it and the FBX
+  worker check alike (refusals, an FBX's and an OBJ's counts from the file, polygon cutting, draws, corners and bone
+  slots once built); `model-worker.js`: the worker that reads an FBX first (4.74.2).
 - three.js r187 (npm `three@0.187.0`, MIT) draws the model: its core, OrbitControls, the GLTF, FBX, OBJ, MTL, STL and
   TGA loaders and the fflate it bundles (MIT). `scripts/vendor-three.sh` downloads it, checks the pinned sha512 and
   sha256, copies only those files and points their `three` import at the copied build (the strict folder allows no

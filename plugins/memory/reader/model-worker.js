@@ -4,10 +4,12 @@
 // FBXLoader has cost paths that small crafted files multiply (skin clusters, skeleton binding, animation curves and
 // layers: 13-82 s from 118 KB to 7.8 MB, reviews of 4.74.0 and 4.74.1); checking them one at a time did not converge.
 // Here nothing is drawn and no picture is loaded: every texture is an empty one, and nothing is requested. What comes
-// back is how many draw calls the model would take, or why it was refused.
+// back is what the model would take to draw (draw calls, corners, bone slots: checkDrawn refuses past its limits here
+// too, so a file that reads fast but draws slowly is never read on the page; 4.74.7) and what it holds, or why it was
+// refused.
 import * as THREE from './vendor/three/build/three.module.js';
 import { FBXLoader } from './vendor/three/examples/jsm/loaders/FBXLoader.js';
-import { Refusal, cutting, fbxArrays } from './model-fbx.js';
+import { Refusal, cutting, fbxArrays, drawCalls, checkDrawn } from './model-fbx.js';
 
 globalThis.window ??= {innerWidth: 1, innerHeight: 1};      // FBXLoader reads a camera's aspect from the window's size
 const EMPTY = 'data:application/octet-stream;base64,';
@@ -21,11 +23,14 @@ self.onmessage = ({data}) => {
   try {
     fbxArrays(new Uint8Array(data));
     const root = cutting(() => new FBXLoader(manager).parse(data, ''));
-    // three.js draws a mesh once for each of its geometry's groups: FBXLoader makes a group wherever the material
-    // changes from one polygon to the next (a million groups took about 0.9 s a frame: review 3 of 4.74.1)
-    let draws = 0;
-    root.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) draws += Math.max(1, o.geometry?.groups?.length || 0); });
-    self.postMessage({draws});
+    // three.js draws a mesh of several materials once for each of its geometry's groups: FBXLoader makes a group
+    // wherever the material changes from one polygon to the next (a million groups took about 0.9 s a frame: review 3
+    // of 4.74.1). The page refuses past 20,000 (MAX_NODES); corners and bone slots are refused here (checkDrawn).
+    const {corners, boneSlots} = checkDrawn(root);
+    let bones = 0, tracks = 0, keys = 0;
+    root.traverse(o => { if (o.isBone) bones++; });
+    for (const clip of root.animations || []) for (const track of clip.tracks) { tracks++; keys += track.times.length; }
+    self.postMessage({draws: drawCalls(root), corners, boneSlots, bones, tracks, keys});
   } catch (e) {
     self.postMessage(e instanceof Refusal ? {refusal: e.message, link: e.link || ''} : {broken: true});
   }
