@@ -1,8 +1,8 @@
 # Changelog
 
-## 4.74.6 — 2026-12-16
+## 4.74.7 — 2026-12-16
 
-The model previewer's protections from the three review rounds of the parallel 4.74.2 (https://github.com/Celeiritas/argus-ui/pull/102), ported into this 4.74.2's FBX worker. Its 20-second limit and its reading an FBX twice are unchanged. Each protection closes a small crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server. The before and after times below are this desktop's, headless Chromium with software WebGL, 4.74.2 against 4.74.6.
+The model previewer's protections from the three review rounds of the parallel 4.74.2 (https://github.com/Celeiritas/argus-ui/pull/102), ported into this 4.74.2's FBX worker. Its 20-second limit and its reading an FBX twice are unchanged. Each protection closes a small crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server. The before and after times below are this desktop's, headless Chromium with software WebGL, 4.74.2 against 4.74.7.
 
 - What a model takes to draw is counted once it is built, in every format, before the first frame: in the FBX worker, and again on the page. Draw calls are held to 20,000, as before for an FBX, now counted as three.js counts them (a mesh's groups count only when it has several materials). Triangles drawn are held to the 6 million limit, counting every instance and every Model that reuses a geometry: one 2-million-triangle geometry on 19,000 FBX Models never reached a first frame; now it is refused in 2.0 s. Bone slots (the bones of every skinned mesh's skeleton, summed) are held to 500,000, and counted before reading from an FBX's links and a glTF's skins: 8,000 FBX meshes sharing a 12,000-bone skin crashed the tab after 24 s; now refused in 0.8 s. A glTF of 10,000 joints on 10,000 primitives held the page 8.5 s; now refused in 0.1 s.
 - An FBX's links are counted from the bytes before FBXLoader reads them, so these are refused at once instead of at the 20-second limit, with or without a worker. A link repeated as FBXLoader reads it (both ends and its first property) is allowed 64 times, 1,000 in all, so a material filling two slots of one model still opens. Skin Cluster weights have their own limit of 8 million, no longer added to the polygon count, and are counted again for each link: a 63 KB file of 48 million weights held the page 5.8 s and 1.8 GB; now refused in 0.5 s. Animation keys are counted per link, at most 4 million keys, 10 billion keys squared and 50 million link-by-Model steps: a 1.2 MB file of 100,000 keys linked 65 times ran into the 20-second limit; now refused in 0.3 s.
@@ -12,6 +12,15 @@ The model previewer's protections from the three review rounds of the parallel 4
 - The blob addresses FBXLoader makes for pictures inside an FBX are let go when the previewer closes.
 - Memory plugin 1.6.4.
 - Tests: `tests/library-models.test.js` has the parallel 4.74.2's checks for each of these, with its crafted files from `tests/fbx-binary.js`, adapted to the 20-second worker: each crafted file is refused within 4 to 6 s and honest ones open (a rigged and animated FBX, a material in two slots, 2 links repeated 64 times, 4 Models on 50 bones, 100 glTF instances). The slow-skin FBX now names a property on each repeated link, so it still runs into the 20-second limit rather than the repeat count.
+
+## 4.74.6 — 2026-12-16
+
+Two small Mentor follow-ups to 4.74.4.
+
+- **Continue where you stopped** keeps the card you were on when the server can't be reached just then: it shows "Couldn't reach Mentor" with **Try again**, and Try again brings back that card with the text you had typed. Before, the saved card was dropped and a different one came.
+- On Today, the row that opens the list of tracks says **Browse tracks** (with "· 2 on the shelf" only when something is on the shelf) instead of "Shelf: 0 tracks · Browse", and the hint under Study 10 minutes says to pin tracks under Browse tracks.
+- Mentor plugin 1.2.2.
+- Tests: `tests/mentor-today.test.js`: Continue where you stopped with the saved card's request refused shows Try again, focused, and Try again brings back the same card and text; the row reads Browse tracks, and "Browse tracks · 1 on the shelf" after Shelve.
 
 ## 4.74.5 — 2026-12-15
 
