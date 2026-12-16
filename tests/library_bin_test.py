@@ -783,7 +783,7 @@ class RoutesTest(BinCase):
         manifest = json.loads((R / 'plugins' / 'memory' / 'plugin.json').read_text(encoding='utf-8'))
         body = json.dumps(self.chunk(b'x' * binmod.CHUNK, 0, binmod.CHUNK))
         self.assertGreaterEqual(manifest['max_body'], len(body.encode('utf-8')))
-        self.assertEqual(manifest['version'], '1.6.2')
+        self.assertEqual(manifest['version'], '1.6.3')
 
 
 class CliTest(BinCase):
