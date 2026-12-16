@@ -5,7 +5,7 @@
 // layers: 13-82 s from 118 KB to 7.8 MB, reviews of 4.74.0 and 4.74.1); checking them one at a time did not converge.
 // Here nothing is drawn and no picture is loaded: every texture is an empty one, and nothing is requested. What comes
 // back is what the model would take to draw (draw calls, corners, bone slots: checkDrawn refuses past its limits here
-// too, so a file that reads fast but draws slowly is never read on the page; 4.74.4) and what it holds, or why it was
+// too, so a file that reads fast but draws slowly is never read on the page; 4.74.5) and what it holds, or why it was
 // refused.
 import * as THREE from './vendor/three/build/three.module.js';
 import { FBXLoader } from './vendor/three/examples/jsm/loaders/FBXLoader.js';

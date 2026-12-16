@@ -205,11 +205,25 @@
     v === 'modules' ? modulesView() : v === 'today' ? todayView() : next();
   }
   async function stats() {
-    const s = await get('stats' + (M.deck ? '?deck=' + encodeURIComponent(M.deck) : ''));
+    let s; try { s = await get('stats' + (M.deck ? '?deck=' + encodeURIComponent(M.deck) : '')); } catch (e) { return false; }   // 4.74.4: the counts wait for the next card
+    if (!s || !s.modules) return false;
     M.stats = s; M.modules = s.modules || M.modules; fillPicker();
     const m = M.deck && moduleOf(M.deck), read = m ? m.learn.filter(l => l.seen).length : 0, all = m ? m.learn.length : 0;
     $('#mstats').innerHTML = (m && all ? `<span class="lp"><span class="lpbar" role="progressbar" aria-label="Lesson cards read" aria-valuemin="0" aria-valuemax="${all}" aria-valuenow="${read}"><span style="width:${Math.round(100 * read / all)}%"></span></span><span>${read} of ${all} lesson cards read</span></span>` : '')
       + `<span>${s.learn ? `<b>${s.learn}</b> to learn · ` : ''}<b>${s.due}</b> due · <b>${s.new}</b> new${s.steps ? ` · <b>${s.steps}</b> back later today` : ''}${s.checks ? ` · <b>${s.checks}</b> module check question${s.checks === 1 ? '' : 's'}` : ''}</span>`;
+    return true;
+  }
+  // 4.74.4: the server did not answer (a phone between networks, the server restarting): one panel with Try again, never a
+  // dead end. Before, a lost request for the next card left the rated card on screen with a Save and continue that did nothing.
+  // Focus goes to Try again (unless it had left Mentor's part of the page), so Enter tries again; the sentence is its description.
+  // A refusal with its own sentence (the server answered "no") says that sentence instead.
+  function unreachable(retry, msg) {
+    clearIdle(); const a = document.activeElement, mine = !a || a === document.body || ROOT.contains(a);   // focus elsewhere (moved on) stays there
+    $('#mpanel').innerHTML = `<div class="panel done" id="offpanel"><p class="kicker">${msg ? 'Not available right now' : 'Not reached'}</p><h2 class="lesson-title">${msg ? 'Mentor could not answer' : "Couldn't reach Mentor"}</h2>
+      <p class="coach" id="offline">${msg ? esc(msg) : 'Check that the server is on and this device is online, then try again.'} What you saved is kept.</p>
+      <div class="row"><button type="button" class="primary" id="retry" aria-describedby="offline">Try again</button></div></div>`;
+    $('#retry').onclick = () => { $('#retry').setAttribute('aria-busy', 'true'); $('#retry').textContent = 'Trying again…'; retry(); };
+    if (mine) $('#retry').focus();
   }
   const clearIdle = () => { if (M.idle) clearTimeout(M.idle); M.idle = null; };
 
@@ -223,13 +237,18 @@
     if (back && !M.again) { let r = {}; try { r = await get('next?replay=' + encodeURIComponent(back.card)); } catch (e) {}
       if (seq !== M.seq || !studying()) return; if (r.card) { M.again = r.card; M.typed = back.text; } }
     const again = M.again; M.again = null;
-    const replaying = !again && M.replay.length > 0;
+    const replaying = !again && M.replay.length > 0, replayId = replaying ? M.replay[0] : null;
     // a timed session ends between cards: the time is up (the card on screen was finished) and no "5 more" are left
     if (S && !again && !replaying && S.done && S.more <= 0) return summary();
-    const r = again ? {card: again} : replaying ? await get('next?replay=' + encodeURIComponent(M.replay.shift()))
-      : S ? await get('next?session=1' + (S.early ? '&extra=1' : '') + (S.reviewOnly ? '&reviews=1' : ''))
-      : await get('next?' + (M.deck ? 'deck=' + encodeURIComponent(M.deck) + '&' : '') + (extra ? 'extra=1' : ''));
+    let r;
+    try {
+      r = again ? {card: again} : replaying ? await get('next?replay=' + encodeURIComponent(replayId))
+        : S ? await get('next?session=1' + (S.early ? '&extra=1' : '') + (S.reviewOnly ? '&reviews=1' : ''))
+        : await get('next?' + (M.deck ? 'deck=' + encodeURIComponent(M.deck) + '&' : '') + (extra ? 'extra=1' : ''));
+    } catch (e) { r = null; }
     if (seq !== M.seq || !studying()) return;
+    if (!r || r.ok === false) return unreachable(() => next(extra), r && r.msg);     // the mistake to replay stays first in line
+    if (replaying) M.replay.shift();
     if (S && !r.card) return summary(true);
     if (S && S.done && !replaying && !again) S.more--;
     M.card = r.card; if (M.card) M.card.replaying = replaying; M.result = null; M.hints = 0; M.reflections = []; M.step = 0; M.notes = [];
@@ -715,7 +734,7 @@
     const seq = M.seq = (M.seq || 0) + 1;
     let t, saved = null; try { [t, saved] = await Promise.all([get('today'), get('session').then(r => { if (Number.isInteger(r.seen)) M.seen = r.seen; return r.session; }).catch(() => null)]); } catch (e) { t = null; }
     if (seq !== M.seq || M.view !== 'today') return;
-    if (!t || !t.tracks) { $('#mpanel').innerHTML = `<div class="panel"><p class="coach">Couldn't reach Mentor. Check that the server is on, then try again.</p></div>`; return; }
+    if (!t || !t.tracks) return unreachable(todayView);
     M.today = t;
     const F = t.focus, P = F && F.plan;
     const pins = t.tracks.filter(x => x.pinned), shelf = t.tracks.filter(x => x.shelved), rest = t.tracks.filter(x => !x.pinned && !x.shelved);
@@ -923,7 +942,10 @@
   // Lessons as a course map: one Continue, the reviews due, then each project's lessons as one framed list (a row each:
   // name, one line, progress, one action); everything else (breakdown, Learn cards to read again, sources) one click away
   function modulesView() {
-    stats().then(() => {
+    const seq = M.seq = (M.seq || 0) + 1;
+    stats().then(ok => {
+      if (seq !== M.seq || M.view !== 'modules') return;
+      if (!ok) return unreachable(modulesView);
       const s = M.stats, mods = M.modules, owner = !M.people || M.people.role === 'owner';    // a learner never sees the owner's steps
       const tally = m => Object.values(m.cards || {}).reduce((t, c) => ({n: t.n + c.n, seen: t.seen + c.seen}), {n: 0, seen: 0});
       const action = m => { const t = tally(m); return m.to_learn === m.learn.length && !t.seen ? 'Start' : m.to_learn || t.seen < t.n ? 'Continue' : 'Review'; };
@@ -967,7 +989,8 @@
       $$('[data-export]').forEach(b => b.onclick = () => exportLessons(b.dataset.export === 'all'));
       $$('[data-study]').forEach(b => b.onclick = () => { M.deck = b.dataset.study; save('mentor-deck', M.deck); fillPicker(); setView('practice'); });
       const ra = $('#reviewAll'); if (ra) ra.onclick = () => { M.deck = null; save('mentor-deck', null); fillPicker(); setView('practice'); };
-      $$('[data-read]').forEach(b => b.onclick = async () => { const {card} = await get('next?card=' + encodeURIComponent(b.dataset.read)); if (card) { M.card = card; M.result = null; learnCard(card, true); } });
+      $$('[data-read]').forEach(b => b.onclick = async () => { let card = null; try { ({card} = await get('next?card=' + encodeURIComponent(b.dataset.read))); } catch (e) { return toast("Couldn't reach Mentor to open that lesson card. Check that the server is on, then try again."); }
+        if (card) { M.card = card; M.result = null; learnCard(card, true); } });
     });
   }
 

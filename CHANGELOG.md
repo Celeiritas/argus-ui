@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.74.4 — 2026-12-16
+## 4.74.5 — 2026-12-16
 
 The model previewer's protections from the three review rounds of the parallel 4.74.2 (https://github.com/Celeiritas/argus-ui/pull/102), ported into this 4.74.2's FBX worker. Its 20-second limit and its reading an FBX twice are unchanged. Each protection closes a small crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server. The before and after times below are this desktop's, headless Chromium with software WebGL, 4.74.2 against 4.74.3.
 
@@ -12,6 +12,15 @@ The model previewer's protections from the three review rounds of the parallel 4
 - The blob addresses FBXLoader makes for pictures inside an FBX are let go when the previewer closes.
 - Memory plugin 1.6.3.
 - Tests: `tests/library-models.test.js` has the parallel 4.74.2's checks for each of these, with its crafted files from `tests/fbx-binary.js`, adapted to the 20-second worker: each crafted file is refused within 4 to 6 s and honest ones open (a rigged and animated FBX, a material in two slots, 2 links repeated 64 times, 4 Models on 50 bones, 100 glTF instances). The slow-skin FBX now names a property on each repeated link, so it still runs into the 20-second limit rather than the repeat count.
+
+## 4.74.4 — 2026-12-15
+
+Mentor never leaves you stuck when the server doesn't answer.
+
+- If the request for the next card was lost (a phone between networks, the server restarting), the card you had just rated stayed on screen, and its **Save and continue** did nothing, so the only way on was to reload. Your rating was saved, but nothing said so. Now Study says "Couldn't reach Mentor", that what you saved is kept, and offers **Try again**, which gets the next card. A mistake you were replaying stays first in line. Focus goes to Try again, so Enter tries again.
+- Lessons and Today say the same thing, with Try again, instead of an empty view (Lessons) or a sentence with no button (Today). A gateway's error page counts as no answer. When the server answers with a refusal of its own, its sentence is shown. **Read the lesson again** says when it couldn't open a card, and the Study counts wait for the next card instead of throwing an error.
+- Mentor plugin 1.2.1.
+- Tests: `tests/mentor-today.test.js` at 375 px: Study, Lessons and Today with the request refused or answered by an HTML 502 each show the panel with Try again focused, a 44 px target and no sideways scroll, and Try again (by Enter or a click) draws the view once the server answers.
 
 ## 4.74.3 — 2026-12-15
 

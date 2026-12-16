@@ -56,7 +56,7 @@ const triGeometry = (extra = [], idx = [0, 1, -3]) => ['Geometry', [['L', 1], ['
 const modelOf = (id, type = 'Mesh') => ['Model', [['L', id], ['S', 'M\0\x01Model'], ['S', type]], [['Version', [['I', 232]]]]];
 function skinned(n, m) {
   const links = [[1, 2], [2, 0], [100, 1], [101, 100], [3, 101]];       // a bone (3) for the one cluster (101)
-  // each repeat names another property, as FBXLoader keeps each: an exact repeat is refused at once (4.74.4)
+  // each repeat names another property, as FBXLoader keeps each: an exact repeat is refused at once (4.74.5)
   for (let i = 0; i < n; i++) links.push([102, 100, 'p' + i]);           // and a cluster with no bone, n times
   for (let i = 0; i < m; i++) links.push([2, 0, 'p' + i]);
   return objectsOf([triGeometry(), modelOf(2),
@@ -100,7 +100,7 @@ function animated(clips, keys = 30) {
     ['Connections', [], [...[[1, 2], [2, 0], [100, 1], [101, 100], [3, 101], [3, 0], ...links].map(([c, p]) => ['C', [['S', 'OO'], ['L', c], ['L', p]]]),
       ...props.map(([c, p, what]) => ['C', [['S', 'OP'], ['L', c], ['L', p], ['S', what]]])]]]);
 }
-// 4.74.4 (from the review rounds of the parallel 4.74.2): what FBXLoader builds from links, not bytes. A scene of these objects and links (child, parent,
+// 4.74.5 (from the review rounds of the parallel 4.74.2): what FBXLoader builds from links, not bytes. A scene of these objects and links (child, parent,
 // the property an OP link names, and the link's type if not OO or OP)
 const ROOT = ['GlobalSettings', [], [['Version', [['I', 1000]]], ['Properties70', [], []]]];
 const scene = (objects, links) => fbx([ROOT, ['Objects', [], objects],
