@@ -188,6 +188,8 @@ A server plugin whose id is one of the theme's agent keys and whose manifest say
 
 **Mail** (`plugins/mail/`, docs/mail.md, 4.75.0) is the second: it reads the owner's Purelymail inbox over IMAP with an app password from a file, read-only on the wire (`EXAMINE`, `BODY.PEEK`, no `STORE`), and its tests run against a stand-in IMAP server (`tests/fixtures/fake_imap.py`), over TLS too.
 
+**Library Wall** (`plugins/mnemosyne-wall/`, docs/mnemosyne.md, 4.76.0) is a thin bridge to a standalone Mnemosyne library server: it reads the host address from `~/.config/argus-ui/mnemosyne.json` on every request, embeds `?embed=argus` alongside an Open full tab link, leaves mounted frames intact across the 15-second refresh, and leaves `plugins/memory/` untouched.
+
 Leaving a section loads a new page, so a plugin's timers and listeners end with it; there is no `hide()`.
 
 ## Checking a plugin

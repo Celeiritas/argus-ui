@@ -36,7 +36,7 @@ Nothing runs without a checks file, and the server never restarts anything by it
 | `container.mount` | Optional. The path **inside** the container where the drive (or a folder of it) is bound, for example `"/downloads"`. The container's own mount table must have a line for that path, on the same device the host has for the check's `mount`; if not, it is a **dead copy** (same words on the card). Only mount tables are read for this, never a file. Needs `mount`. |
 | `container.dir` | List a folder. **Name a folder that always has something in it**: an empty folder reads as *cannot read its drive*, because an empty folder is exactly what a container sees when it missed its drive. |
 | `http` | Optional. An address (or a list) that must answer 2xx. An object `{ "url": ..., "status": 200 }` sets another status, or `"any"` for anything below 500. |
-| `fresh` | Optional (4.76.0). `{ "file": "~/.local/state/<program>/last-run", "hours": 192 }`: a program that must **check in**. It works only while that file changed in the last `hours`. See *A program that must check in*. |
+| `fresh` | Optional (4.77.0). `{ "file": "~/.local/state/<program>/last-run", "hours": 192 }`: a program that must **check in**. It works only while that file changed in the last `hours`. See *A program that must check in*. |
 | `fix` | Optional. `{ "restart": [units], "say": "words" }`: what would fix it. Without it, a failure only tells. |
 
 **`container.runtime` names a program the server will run** (with `exec <name> ...` after it), and `unit` and `fix.restart` name units it will ask `systemctl` about or restart. So only the owner may be able to write `checks.json` and `auto-fix.json`: keep `~/.config/argus-ui/` writable by the server's own user alone.

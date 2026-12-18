@@ -1,10 +1,20 @@
 # Changelog
 
-## 4.76.0 — 2026-12-18
+## 4.77.0 — 2026-12-18
 
 - **A program that must check in** (`docs/checks.md`): a check can now say `"fresh": {"file": ..., "hours": N}`. The program updates that file after each run that did its job, and Argus says so when it has gone quiet: *has never checked in*, or *has not checked in since Dec 1*. Its card and Watch show it, Argus glares, and one `broke` event goes out (one `recovered` when it checks in again). It needs no unit, so a weekly job or a sync inside a plugin can be watched. Before, a plugin that was installed but never did its work raised nothing at all.
 - Only the file's change time is read, never the file. It comes after the unit, the drive and the container in the order of the proof, a late round counts only when it is seen twice in a row like every failure, and a file that cannot be looked at is unknown, never an alarm.
 - Tests: `tests/watch_works_test.py` gains `CheckIn` (never, recent, too old and back, one round, no permission, the order, the real stat, refusals, the words for how often).
+
+## 4.76.0 — 2026-12-18
+
+A new **Library Wall** section (`plugins/mnemosyne-wall/`, docs/mnemosyne.md) bridges LeafyGrove to a standalone Mnemosyne library server without touching `plugins/memory/`.
+
+- A thin bundled server plugin (`id: "mnemosyne-wall"`, `name: "Library Wall"`): `GET api/mnemosyne-wall/config` and `GET api/mnemosyne-wall/status`, owner only, `needs` always false.
+- Reads `~/.config/argus-ui/mnemosyne.json` (or `ARGUS_MNEMOSYNE_WALL`) on every request, with zero hardcoded hosts, ports, or paths. Validates relative `/...` and `http://`/`https://` URLs (<= 300 chars; rejects `javascript:`, `data:`, protocol-relative `//`, and control or whitespace characters), optional `"mode"` (`"iframe"` or `"tab"`), and optional `"own"` (`{"secure": bool, "port": 1..65535}`).
+- Mounts the configured server with `?embed=argus` in `iframe` mode alongside **Open full tab** and **Show full screen** (44 px hit targets, keyboard focus, `prefers-reduced-motion`, zero horizontal overflow at 375 px), preserves mounted iframes across the 15-second `refresh()`, and shows plain-English setup instructions when unconfigured.
+- Library Wall plugin 1.0.0.
+- Tests: `tests/mnemosyne_test.py` (no browser, `run.sh mnemosyne` runs it as "mnemosyne model") covering unconfigured state, valid relative/`http(s)`/`own` configs, invalid/XSS URL rejection, broken JSON, live reload, bundled loading on a real server with the `leafy-realm` theme, and learner 403; `tests/mnemosyne.test.js` (browser) covering Today's line before and after config, `?embed=argus` iframe mount, iframe preservation across `refresh()`, `tab`/`own` mode, XSS text escaping, and 375 px phone layout. `tests/shard.js` counts the new browser file at 20 s.
 
 ## 4.75.0 — 2026-12-16
 

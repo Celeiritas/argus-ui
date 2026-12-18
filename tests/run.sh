@@ -42,6 +42,8 @@ echo "{\"url\": \"http://127.0.0.1:$MEALIE_PORT\"}" > "$T/fx/mealie/mealie.json"
 # writes it, so Today says "Not set up yet"
 MAIL_PORT=${MAIL_PORT:-8093}; mkdir -p "$T/fx/mail"; echo '{"mode": "ok", "user": "you@example.com", "password": "none yet", "messages": []}' > "$T/fx/mail/scenario.json"
 echo "{\"user\": \"you@example.com\", \"host\": \"127.0.0.1\", \"port\": $MAIL_PORT, \"tls\": false}" > "$T/fx/mail/mail.json"
+# Library Wall (docs/mnemosyne.md): ARGUS_MNEMOSYNE_WALL points at a file that is absent by default until tests/mnemosyne.test.js writes it
+mkdir -p "$T/fx/mnemosyne"
 # the server's own state goes to explicit paths outside HOME (on Windows ~ follows USERPROFILE, so both point at the temp HOME)
 ST="$T/state"; mkdir -p "$ST"; export ARGUS_EVENTS="$ST/events.jsonl"
 # ARGUS_SERVE_UID: this runner counts as Tailscale Serve, so the real identity check runs and a test that sends
@@ -50,6 +52,7 @@ HOME="$T/home" USERPROFILE="$T/home" ARGUS_SERVE_UID=$(id -u) ARGUS_WATCH_STATE=
   ARGUS_SUMMARY=0 ARGUS_PUSH_TEST_ORIGIN="http://127.0.0.1:$PUSH_PORT" ARGUS_WATCH_INTERVAL=1 ARGUS_MOUNTINFO="$T/fx/watch/host-good.mountinfo" FAKE_PODMAN_DIR="$T/pod" ARGUS_CONTROLLERS_SYSROOT="$T/fx/controllers-sysfs/four" ARGUS_CONTROLLERS="$T/fx/controllers.json" ARGUS_MODES="$T/fx/modes.json" \
   ARGUS_DEVICES="$T/fx/devices/active.json" ARGUS_TAILSCALE="$T/fx/fake_tailscale.py" ARGUS_DEVICES_CACHE=1   ARGUS_MEALIE="$T/fx/mealie/mealie.json" ARGUS_MEALIE_TOKEN="$T/fx/mealie/token.txt" \
   ARGUS_MAIL="$T/fx/mail/mail.json" ARGUS_MAIL_PASSWORD_FILE="$T/fx/mail/password.txt" \
+  ARGUS_MNEMOSYNE_WALL="$T/fx/mnemosyne/mnemosyne.json" \
   $PYTHON "$T/pkg/argus_ui.py" > "$T/server.log" 2>&1 & PID=$!
 # a stand-in local model server for tests/mentor-ai.test.js (docs/mentor-ai.md); off for every other check
 MODEL_PORT=${MODEL_PORT:-8098}; $PYTHON "$T/fx/fake_model.py" $MODEL_PORT > "$T/model.log" 2>&1 & MPID=$!; export MODEL_PORT
@@ -187,6 +190,13 @@ fi
 if [ -z "$1" ] || [ "$1" = mail ]; then
   echo "== mail model"
   st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/mail_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK|skipped" <<<"$out" || true; else echo "$out"; fail=1; fi
+fi
+# Library Wall standalone bridge (docs/mnemosyne.md): config validation, status lines, real server and roles (tests/mnemosyne_test.py);
+# the browser side is tests/mnemosyne.test.js
+if [ -z "$1" ] || [ "$1" = mnemosyne ]; then
+  echo "== mnemosyne model"
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/mnemosyne_test.py" 2>&1) || st=$?
   if [ $st = 0 ]; then grep -E "^Ran|^OK|skipped" <<<"$out" || true; else echo "$out"; fail=1; fi
 fi
 # "Works, not just runs" (watch.py, docs/checks.md): canned mount tables, a fake container runtime, a real server in its own process
