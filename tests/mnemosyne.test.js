@@ -1,0 +1,121 @@
+// Library Wall (docs/mnemosyne.md): the bundled mnemosyne-wall server plugin reads ARGUS_MNEMOSYNE
+// (FIXTURES/mnemosyne/mnemosyne.json), which is absent by default until this test writes it and is set aside
+// in finally so every other check sees "Not set up yet". Checks Today's line before and after config,
+// iframe mount with ?embed=argus, iframe preservation across refresh(), Open full tab link, tab/own mode,
+// XSS text escaping, and 375 px phone width with zero horizontal overflow and 44 px hit targets.
+const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const fs = require('fs'), path = require('path');
+
+const DIR = path.join(process.env.FIXTURES, 'mnemosyne');
+const CONF = path.join(DIR, 'mnemosyne.json');
+let n = 0;
+const aside = f => { if (fs.existsSync(f)) fs.renameSync(f, `${f}.set-aside-${Date.now()}-${++n}`); };
+const writeCfg = obj => { fs.mkdirSync(DIR, {recursive: true}); fs.writeFileSync(CONF, JSON.stringify(obj)); };
+
+run(async b => {
+  aside(CONF);
+  try {
+    const p = await page(b);
+    await p.route('**/mnemosyne-stub/**', r => r.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><title>Standalone Library</title><main><h1>Standalone Library Wall</h1></main>',
+    }));
+
+    const st = await (await p.request.get(BASE + 'api/state')).json();
+    const pl = st.plugins.find(x => x.id === 'mnemosyne-wall');
+    check(pl && pl.kind === 'server' && pl.name === 'Library Wall' && !pl.agent,
+      'Library Wall is a bundled server plugin with its own section, no agent collision');
+
+    const status = async () => (await (await p.request.get(BASE + 'api/mnemosyne-wall/status')).json());
+
+    // 1. Unconfigured: Today's line says Not set up yet, never Needs you; section shows plain-English setup instructions
+    check(JSON.stringify(await status()) === JSON.stringify({
+      line: 'Not set up yet: add your Library Wall address', needs: false, action: '',
+    }), 'unconfigured: status says "Not set up yet" and needs is false');
+
+    await p.goto(BASE + 'home');
+    const tile = p.locator('.news a.qline[data-id="mnemosyne-wall"]');
+    await tile.filter({hasText: 'Not set up'}).waitFor({timeout: 5000}).catch(() => {});
+    check(await tile.count() === 1 && /Not set up yet/.test(await tile.locator('.qt').textContent())
+      && await tile.locator('.qw b').textContent() === 'Library Wall',
+      'Today: Library Wall line under Sections');
+    check(await p.locator('.need', {hasText: 'Library Wall'}).count() === 0, 'and no row in "Needs you"');
+
+    await p.goto(BASE + 'mnemosyne-wall');
+    await p.locator('.mw .empty').waitFor({timeout: 5000});
+    check(/Not set up yet/.test(await p.locator('.mw .empty b').textContent())
+      && /mnemosyne\.json/.test(await p.locator('.mw .empty').textContent()),
+      'unconfigured section: plain-English setup instructions');
+
+    // 2. Configured in iframe mode: Today says Library ready, section mounts ?embed=argus iframe + Open full tab
+    writeCfg({url: '/mnemosyne-stub/', mode: 'iframe'});
+    check((await status()).line === 'Library ready', 'configured: status says "Library ready"');
+
+    await p.goto(BASE + 'home');
+    await tile.filter({hasText: 'Library ready'}).waitFor({timeout: 5000}).catch(() => {});
+    check(/Library ready/.test(await tile.locator('.qt').textContent()), 'Today: line updates to "Library ready"');
+
+    await p.goto(BASE + 'mnemosyne-wall');
+    const frame = p.locator('.mw iframe.mw-frame');
+    await frame.waitFor({timeout: 5000});
+    const src = await frame.getAttribute('src');
+    const openHref = await p.locator('.mw a.mw-open').getAttribute('href');
+    const openTarget = await p.locator('.mw a.mw-open').getAttribute('target');
+    check(/\/mnemosyne-stub\/\?embed=argus$/.test(src), `iframe src carries ?embed=argus (${src})`);
+    check(/\/mnemosyne-stub\/$/.test(openHref) && !/embed=/.test(openHref) && openTarget === '_blank',
+      `Open full tab links cleanly without embed=argus (${openHref})`);
+
+    // 3. Iframe is preserved untouched across argus-ui's 15 s refresh()
+    await frame.evaluate(el => { el.__keepMounted = 'stay'; });
+    await p.evaluate(() => refresh());
+    await p.waitForTimeout(400);
+    const preserved = await frame.evaluate(el => el.__keepMounted);
+    check(preserved === 'stay' && await p.locator('.mw iframe.mw-frame').count() === 1,
+      'mounted iframe is preserved across refresh() without reloading');
+
+    // 4. Tab mode with own origin
+    writeCfg({mode: 'tab', own: {secure: false, port: 18443}});
+    await p.goto(BASE + 'mnemosyne-wall');
+    await p.locator('.mw .mw-card').waitFor({timeout: 5000});
+    const tabHref = await p.locator('.mw a.mw-open').getAttribute('href');
+    check(tabHref === 'http://127.0.0.1:18443/' && await p.locator('.mw iframe.mw-frame').count() === 0
+      && await p.locator('.mw .mw-inline').count() === 1,
+      `tab mode with own origin opens http://127.0.0.1:18443/ with Embed here option (${tabHref})`);
+
+    // 5. XSS text escaping on error message
+    const xss = await page(b);
+    const payload = '<img src=x onerror=alert(1)> <b>bad</b>';
+    await xss.route('**/api/mnemosyne-wall/config*', r => r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ok: true, configured: false, url: '', mode: 'iframe', own: null, error: payload}),
+    }));
+    await xss.goto(BASE + 'mnemosyne-wall');
+    await xss.locator('.mw .empty.problem').waitFor({timeout: 5000});
+    const errHeading = await xss.locator('.mw .empty.problem b').textContent();
+    check(errHeading === payload && await xss.locator('.mw .mw-body img').count() === 0,
+      'markup in config error is escaped as text, never injected as HTML');
+
+    // 6. 375 px phone width: zero horizontal overflow and >= 44 px hit targets
+    writeCfg({url: '/mnemosyne-stub/', mode: 'iframe'});
+    const ph = await page(b, 375, 760);
+    await ph.route('**/mnemosyne-stub/**', r => r.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: '<!doctype html><title>Standalone Library</title><main><h1>Standalone Library Wall</h1></main>',
+    }));
+    await ph.goto(BASE + 'mnemosyne-wall');
+    await ph.locator('.mw iframe.mw-frame').waitFor({timeout: 5000});
+    const openBox = await ph.locator('.mw a.mw-open').evaluate(e => [e.offsetWidth, e.offsetHeight]);
+    const fullBox = await ph.locator('.mw .mw-full').evaluate(e => [e.offsetWidth, e.offsetHeight]);
+    check(await noOverflow(ph) && openBox[1] >= 44 && fullBox[0] >= 44 && fullBox[1] >= 44,
+      `375 px: zero horizontal overflow, Open full tab ${openBox.join('x')} px, Show full screen ${fullBox.join('x')} px`);
+    await shot(ph, 'mnemosyne-phone');
+
+    check(p.errors.length === 0 && xss.errors.length === 0 && ph.errors.length === 0,
+      'no page errors ' + p.errors.concat(xss.errors, ph.errors).join(' | '));
+  } finally {
+    aside(CONF);
+  }
+});
