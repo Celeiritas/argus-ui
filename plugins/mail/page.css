@@ -1,0 +1,26 @@
+/* Mail (plugins/mail/page.js). Type 16/14/12, weights 400/600; unread says "New" in words, never weight or colour alone. */
+.mail{max-width:760px}
+.mail .mailhead{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:flex-start;justify-content:space-between;margin:0 0 var(--s3)}
+.mail .mailhead h3{margin:0}
+.mail .mailsum{margin:var(--s1) 0 0;color:var(--powder);font-size:var(--fs-sec);overflow-wrap:anywhere}
+.mail .mailsum:empty{display:none}
+.mail .mailacts{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.mail .mailcheck,.mail .openmail{min-height:var(--hit)}
+.mail .openmail{display:inline-flex;align-items:center;padding:0 var(--s2);font-size:var(--fs-sec)}
+.mail .msgs{list-style:none;margin:0;padding:0}
+.mail .msg{padding:var(--s2) 0;border-top:1px solid var(--line);min-height:var(--hit)}
+.mail .msg:first-child{border-top:0;padding-top:0}
+.mail .msg p{margin:0;overflow-wrap:anywhere}
+.mail .who{font-size:var(--fs-body)}
+.mail .unread .from{font-weight:600}
+.mail .new{display:inline-block;margin-right:var(--s2);padding:0 var(--s1);border:1px solid var(--line);border-radius:4px;font-size:var(--fs-meta);font-weight:600}
+.mail .addr{color:var(--frost);font-size:var(--fs-meta)}
+.mail .subj{font-size:var(--fs-sec)}
+.mail .meta{color:var(--frost);font-size:var(--fs-meta)}
+.mail .none{margin:0;color:var(--frost);font-size:var(--fs-sec)}
+.mail .empty.problem{border-style:solid;border-left:4px solid var(--bad)}
+.mail .mailnote{color:var(--powder);font-size:var(--fs-sec);margin:var(--s3) 0 0}
+.mail .mailfoot{color:var(--frost);font-size:var(--fs-meta);margin:var(--s4) 0 0}
+@media (max-width:640px){
+  .mail{padding:var(--s4)}
+}

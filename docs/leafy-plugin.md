@@ -186,6 +186,8 @@ A server plugin whose id is one of the theme's agent keys and whose manifest say
 
 **Mealie** (`plugins/mealie/`, docs/mealie.md, 4.53.0) is the first integration: a bundled server plugin that reads another app (the owner's Mealie meal plan) on the server with a token from a file under `~/.config/argus-ui/`, and gives the page only what it shows, never the token. It is the worked example of an outside service: timeouts, a line for every failure, no redirects followed, nothing logged, and a stand-in server for its tests (`tests/fixtures/fake_mealie.py`).
 
+**Mail** (`plugins/mail/`, docs/mail.md, 4.75.0) is the second: it reads the owner's Purelymail inbox over IMAP with an app password from a file, read-only on the wire (`EXAMINE`, `BODY.PEEK`, no `STORE`), and its tests run against a stand-in IMAP server (`tests/fixtures/fake_imap.py`), over TLS too.
+
 Leaving a section loads a new page, so a plugin's timers and listeners end with it; there is no `hide()`.
 
 ## Checking a plugin

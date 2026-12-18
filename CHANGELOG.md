@@ -1,10 +1,51 @@
 # Changelog
 
-## 4.75.0 — 2026-12-15
+## 4.76.0 — 2026-12-18
 
 - **A program that must check in** (`docs/checks.md`): a check can now say `"fresh": {"file": ..., "hours": N}`. The program updates that file after each run that did its job, and Argus says so when it has gone quiet: *has never checked in*, or *has not checked in since Dec 1*. Its card and Watch show it, Argus glares, and one `broke` event goes out (one `recovered` when it checks in again). It needs no unit, so a weekly job or a sync inside a plugin can be watched. Before, a plugin that was installed but never did its work raised nothing at all.
 - Only the file's change time is read, never the file. It comes after the unit, the drive and the container in the order of the proof, a late round counts only when it is seen twice in a row like every failure, and a file that cannot be looked at is unknown, never an alarm.
 - Tests: `tests/watch_works_test.py` gains `CheckIn` (never, recent, too old and back, one round, no permission, the order, the real stat, refusals, the words for how often).
+
+## 4.75.0 — 2026-12-16
+
+A new **Mail** section reads the Purelymail inbox, read-only (docs/mail.md). Today gets one line, *3 unread · newest to hello@example.com* or *No new mail*, and the section lists the ten newest messages: who sent each, the subject, which of your addresses it came to and when, with **New** in words for unread ones. **Open webmail** opens Purelymail's webmail, and **Check again** asks again.
+
+- A bundled server plugin (`plugins/mail/`), like Mealie: `GET api/mail/status` and `api/mail/inbox`, owner only, `needs` always false.
+- Read-only on the wire: `LOGIN`, `STATUS`, `EXAMINE` (IMAP's read-only open), one `FETCH` of headers with `BODY.PEEK` (which leaves mail unread) and `LOGOUT`, also after a failure. It never sends `SELECT`, `STORE`, `COPY`, `MOVE`, `EXPUNGE` or `APPEND`, and never reads a message's body.
+- Its own app password, in `~/.config/argus-ui/mail-password.txt` (`chmod 600`), and the login in `~/.config/argus-ui/mail.json`, both read on every request, so a new password counts without a restart. `ARGUS_MAIL_PASSWORD_FILE` and `ARGUS_MAIL` point elsewhere; the password itself is never taken from the environment. Optional `"addresses"` in `mail.json` says which hello@ address each message came to, exactly.
+- TLS with the certificate and name checked against the system's roots; plain IMAP only to this machine. 5 seconds for a whole look, 256 KB at most, one connection at a time, a good answer kept 60 s and a failure 30 s, Check again after 5 s. A line for every failure, and the password in no answer, page or log line.
+- Mail plugin 1.0.0.
+- Tests: `tests/mail_test.py` (no browser, 33 checks, `run.sh mail` runs it as "mail model") against a new stand-in IMAP server, `tests/fixtures/fake_imap.py`, plain and over TLS, which records every command so the checks can prove nothing writes; and `tests/mail.test.js` (browser): Today's line before and after the password, the section, Check again by keyboard, 375 px, markup drawn as text, the password on no page. `tests/shard.js` counts the new browser file at 25 s.
+
+## 4.74.8 — 2026-12-16
+
+Mentor's requests go through the same plugin helper as Memory's (`api.get` / `api.post`), so a server error is handled one way everywhere.
+
+- A server error now always counts as an error, even when its JSON body doesn't say `ok: false`. Before, a 500 with a message for the next card showed **All caught up** ("Nothing is due here"). Now it shows the server's sentence with **Try again**. A page that isn't JSON (a gateway's error page) or no answer at all still shows "Couldn't reach Mentor".
+- Mentor plugin 1.2.3.
+- Tests: `tests/mentor-today.test.js`: a 500 `{msg}` for the next card shows that sentence with Try again, not All caught up.
+
+## 4.74.7 — 2026-12-16
+
+The model previewer's protections from the three review rounds of the parallel 4.74.2 (https://github.com/Celeiritas/argus-ui/pull/102), ported into this 4.74.2's FBX worker. Its 20-second limit and its reading an FBX twice are unchanged. Each protection closes a small crafted file that could freeze or crash the owner's own previewer tab; nothing reached the server. The before and after times below are this desktop's, headless Chromium with software WebGL, 4.74.2 against 4.74.7.
+
+- What a model takes to draw is counted once it is built, in every format, before the first frame: in the FBX worker, and again on the page. Draw calls are held to 20,000, as before for an FBX, now counted as three.js counts them (a mesh's groups count only when it has several materials). Triangles drawn are held to the 6 million limit, counting every instance and every Model that reuses a geometry: one 2-million-triangle geometry on 19,000 FBX Models never reached a first frame; now it is refused in 2.0 s. Bone slots (the bones of every skinned mesh's skeleton, summed) are held to 500,000, and counted before reading from an FBX's links and a glTF's skins: 8,000 FBX meshes sharing a 12,000-bone skin crashed the tab after 24 s; now refused in 0.8 s. A glTF of 10,000 joints on 10,000 primitives held the page 8.5 s; now refused in 0.1 s.
+- An FBX's links are counted from the bytes before FBXLoader reads them, so these are refused at once instead of at the 20-second limit, with or without a worker. A link repeated as FBXLoader reads it (both ends and its first property) is allowed 64 times, 1,000 in all, so a material filling two slots of one model still opens. Skin Cluster weights have their own limit of 8 million, no longer added to the polygon count, and are counted again for each link: a 63 KB file of 48 million weights held the page 5.8 s and 1.8 GB; now refused in 0.5 s. Animation keys are counted per link, at most 4 million keys, 10 billion keys squared and 50 million link-by-Model steps: a 1.2 MB file of 100,000 keys linked 65 times ran into the 20-second limit; now refused in 0.3 s.
+- A glTF whose buffer views add up to more than 160 MB is refused: 400 views over one 30 MB region crashed the tab after 11 s; now refused in 0.8 s.
+- Every picture a model names goes through one loader: decoded once per address and per identical bytes, its size read from its header first. A picture of more than 4096 pixels a side, or past 134 million pixels for the whole model (a TGA counting twice), is not shown and is listed in the notes; past 512 pictures the rest are not fetched; an FBX Texture no material uses is never fetched; glTF pictures inside the file go through it too. Before the first frame, the textures of one picture share one GPU upload for each colour space. 40 FBX Textures on one embedded TGA held the page 22.5 s and 3.1 GB; now 0.9 s and 138 MB. 150 GLB images of one 4096-pixel picture crashed the tab; now it opens in 1.2 s. One picture under 108 glTF samplers made 109 GPU textures and held the page 18.1 s; now 2 textures and 0.6 s. Eight 4096-pixel TGAs held the page 10.9 s and 658 MB; now four are shown and the rest listed, and the page pauses 1.5 s at most (339 MB).
+- A model with more than 16 lights of its own is shown in the previewer's light, and the notes say so (3,000 FBX lights made the view blank).
+- The blob addresses FBXLoader makes for pictures inside an FBX are let go when the previewer closes.
+- Memory plugin 1.6.4.
+- Tests: `tests/library-models.test.js` has the parallel 4.74.2's checks for each of these, with its crafted files from `tests/fbx-binary.js`, adapted to the 20-second worker: each crafted file is refused within 4 to 6 s and honest ones open (a rigged and animated FBX, a material in two slots, 2 links repeated 64 times, 4 Models on 50 bones, 100 glTF instances). The slow-skin FBX now names a property on each repeated link, so it still runs into the 20-second limit rather than the repeat count.
+
+## 4.74.6 — 2026-12-16
+
+Two small Mentor follow-ups to 4.74.4.
+
+- **Continue where you stopped** keeps the card you were on when the server can't be reached just then: it shows "Couldn't reach Mentor" with **Try again**, and Try again brings back that card with the text you had typed. Before, the saved card was dropped and a different one came.
+- On Today, the row that opens the list of tracks says **Browse tracks** (with "· 2 on the shelf" only when something is on the shelf) instead of "Shelf: 0 tracks · Browse", and the hint under Study 10 minutes says to pin tracks under Browse tracks.
+- Mentor plugin 1.2.2.
+- Tests: `tests/mentor-today.test.js`: Continue where you stopped with the saved card's request refused shows Try again, focused, and Try again brings back the same card and text; the row reads Browse tracks, and "Browse tracks · 1 on the shelf" after Shelve.
 
 ## 4.74.5 — 2026-12-15
 

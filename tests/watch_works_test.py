@@ -312,7 +312,7 @@ def good_env(**kw):
 
 
 class CheckIn(Base):
-    """4.75.0: "fresh", a program that must check in. It may have no unit at all (a weekly job, a plugin's sync): Argus only looks at
+    """4.76.0: "fresh", a program that must check in. It may have no unit at all (a weekly job, a plugin's sync): Argus only looks at
     when its check-in file last changed, and says so on its card when that is too long ago or never."""
     COACH = dict(id='chiron-sync', title='Chiron', job='chiron-sync', url='chiron', fresh=dict(file='/state/chiron/last-sync', hours=192))
 
