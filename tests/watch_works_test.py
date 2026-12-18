@@ -311,6 +311,73 @@ def good_env(**kw):
     d = {k: (dict(v) if isinstance(v, dict) else set(v)) for k, v in GOOD.items()}; d.update(kw); return FakeEnv(**d)
 
 
+class CheckIn(Base):
+    """4.77.0: "fresh", a program that must check in. It may have no unit at all (a weekly job, a plugin's sync): Argus only looks at
+    when its check-in file last changed, and says so on its card when that is too long ago or never."""
+    COACH = dict(id='chiron-sync', title='Chiron', job='chiron-sync', url='chiron', fresh=dict(file='/state/chiron/last-sync', hours=192))
+
+    class Env(FakeEnv):
+        def __init__(self, files=None, **kw): super().__init__(**kw); self.files = dict(files or {})
+        def mtime(self, path):
+            v = self.files.get(path)
+            if isinstance(v, Exception): raise v
+            return v
+
+    def test_never_checked_in_is_an_alert_with_its_own_words(self):
+        self.checks(self.COACH); e = self.Env(); self.rounds(e)
+        r = self.result('chiron-sync')
+        self.assertIs(r['works'], False); self.assertEqual(r['code'], 'never-fresh'); self.assertEqual(r['reason'], 'has never checked in')
+        self.assertFalse(r['drive'], 'a check-in check is not a drive check')
+        self.assertEqual(self.kinds(), ['broke']); self.assertEqual(self.events[0]['title'], 'Chiron has never checked in')
+        self.assertIn('every 8 days', self.events[0]['body'])
+        a = watch.alert_list(watch.snapshot(), lambda j: True)[0]
+        self.assertEqual((a['job'], a['level'], a['message']), ('chiron-sync', 'alert', 'Chiron has never checked in.'))
+
+    def test_a_recent_check_in_works_and_an_old_one_says_since_when(self):
+        self.checks(self.COACH); e = self.Env()
+        e.files['/state/chiron/last-sync'] = e.t - 3 * 86400; self.rounds(e)
+        self.assertIs(self.result('chiron-sync')['works'], True); self.assertEqual(self.events, [])
+        old = e.t - 9 * 86400; e.files['/state/chiron/last-sync'] = old; self.rounds(e)
+        r = self.result('chiron-sync')
+        self.assertEqual(r['code'], 'stale'); self.assertEqual(r['reason'], 'has not checked in since ' + watch.day(old))
+        self.assertEqual(self.kinds(), ['broke'])
+        e.files['/state/chiron/last-sync'] = e.t; watch.step(e)        # it checked in again: works at once, one event
+        self.assertIs(self.result('chiron-sync')['works'], True); self.assertEqual(self.kinds(), ['broke', 'recovered'])
+
+    def test_one_late_round_is_not_yet_a_failure(self):
+        self.checks(self.COACH); e = self.Env(); watch.step(e)
+        self.assertIsNone(self.result('chiron-sync')['works']); self.assertEqual(self.events, [])
+
+    def test_a_file_that_cannot_be_looked_at_is_unknown(self):
+        self.checks(self.COACH); e = self.Env(files={'/state/chiron/last-sync': PermissionError('no')}); self.rounds(e)
+        self.assertIsNone(self.result('chiron-sync')['works']); self.assertEqual(self.events, [])
+
+    def test_the_unit_and_drive_come_first(self):
+        c = dict(self.COACH, unit='chiron', mount='/mnt/media')
+        self.checks(c); e = self.Env(active=False); self.rounds(e)
+        self.assertEqual(self.result('chiron-sync')['code'], 'unit-down')
+        watch.RESULTS.clear(); watch.PREV.clear()
+        e = self.Env(host='host-missing'); self.rounds(e)
+        self.assertTrue(self.result('chiron-sync')['code'].startswith('drive-'))
+
+    def test_the_real_env_reads_only_the_files_time(self):
+        d = tempfile.mkdtemp(prefix='fresh-'); f = os.path.join(d, 'last-sync')
+        try:
+            self.assertIsNone(watch.Env().mtime(f))
+            put(f, 'x'); os.utime(f, (1000, 1000)); self.assertEqual(watch.Env().mtime(f), 1000)
+        finally: shutil.rmtree(d, ignore_errors=True)
+
+    def test_refusals(self):
+        for fr in ('x', dict(hours=24), dict(file='relative/path', hours=24), dict(file='/a'), dict(file='/a', hours=0),
+                   dict(file='/a', hours=True), dict(file='/a', hours=24 * 400)):
+            self.checks(dict(id='a', title='t', fresh=fr)); self.assertEqual(watch.load_checks()[0], [], fr)
+        for fr in (dict(file='/a', hours=1.5), dict(file='~/a', hours=168)):
+            self.checks(dict(id='a', title='t', fresh=fr)); self.assertEqual(len(watch.load_checks()[0]), 1, fr)
+
+    def test_how_often_in_words(self):
+        self.assertEqual([watch.every(h) for h in (24, 192, 12, 1.5, 1)], ['1 day', '8 days', '12 hours', '1.5 hours', '1 hour'])
+
+
 class SelfRepairLimits(Base):
     """B1: restarts only for "runs but cannot read its drive", once per check in 24 hours, the mark on disk first, a unit once per round."""
     def test_b1_no_restart_for_a_slow_web_answer_or_a_unit_that_is_down(self):
