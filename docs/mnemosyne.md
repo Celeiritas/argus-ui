@@ -27,7 +27,7 @@ One line from `GET api/mnemosyne-wall/status` (status v2, `docs/home.md`). It ne
 
 ## Setting it up on `{{SERVER}}`
 
-Create `~/.config/argus-ui/mnemosyne.json` on `{{SERVER}}` (or point `ARGUS_MNEMOSYNE` at another file). The plugin reads it
+Create `~/.config/argus-ui/mnemosyne.json` on `{{SERVER}}` (or point `ARGUS_MNEMOSYNE_WALL` at another file). The plugin reads it
 on every request, so changes take effect without restarting LeafyGrove.
 
 ### Same-host reverse proxy (inline iframe with `?embed=argus`)
@@ -71,7 +71,7 @@ also offers **Embed here** if you want to test inline framing.
 ## Tests
 
 - `python3 tests/mnemosyne_test.py -v` (no browser, any OS; `tests/run.sh mnemosyne` runs it as `mnemosyne model`): defaults and
-  `ARGUS_MNEMOSYNE` override, unconfigured state, valid relative and `http(s)://` URLs, `own` origin, invalid/XSS URL rejection,
+  `ARGUS_MNEMOSYNE_WALL` override, unconfigured state, valid relative and `http(s)://` URLs, `own` origin, invalid/XSS URL rejection,
   broken JSON, live re-read, real server subprocess with the `leafy-realm` theme, and learner `403`.
 - `bash tests/run.sh mnemosyne` (browser, `tests/mnemosyne.test.js`): Today line before and after configuration, `?embed=argus`
   iframe mount and **Open full tab** link, iframe preservation across `refresh()`, `tab`/`own` mode, XSS text escaping, and

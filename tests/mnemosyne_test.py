@@ -2,7 +2,7 @@
 
     python3 tests/mnemosyne_test.py -v        (tests/run.sh runs it under "== mnemosyne model")
 
-Covers: default settings path and ARGUS_MNEMOSYNE override, unconfigured state, valid relative and http(s) URLs,
+Covers: default settings path and ARGUS_MNEMOSYNE_WALL override, unconfigured state, valid relative and http(s) URLs,
 own-origin mode, invalid/XSS URL rejection, broken JSON, live reload on every request, status lines, running
 as a bundled plugin on a real server with the leafy-realm theme, and owner-only role enforcement."""
 import http.client, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
@@ -31,7 +31,7 @@ class ConfigAndStatus(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='mnemosyne-test-')
         self.conf = os.path.join(self.tmp, 'mnemosyne.json')
-        self.env = {'ARGUS_MNEMOSYNE': self.conf}
+        self.env = {'ARGUS_MNEMOSYNE_WALL': self.conf}
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -44,8 +44,8 @@ class ConfigAndStatus(unittest.TestCase):
         home = os.path.expanduser('~')
         default = os.path.join(home, '.config', 'argus-ui', 'mnemosyne.json')
         self.assertEqual(mw.where({}), default)
-        self.assertEqual(mw.where({'ARGUS_MNEMOSYNE': ''}), default, 'empty env var counts as unset')
-        self.assertEqual(mw.where({'ARGUS_MNEMOSYNE': '/custom/mnemosyne.json'}), '/custom/mnemosyne.json')
+        self.assertEqual(mw.where({'ARGUS_MNEMOSYNE_WALL': ''}), default, 'empty env var counts as unset')
+        self.assertEqual(mw.where({'ARGUS_MNEMOSYNE_WALL': '/custom/mnemosyne.json'}), '/custom/mnemosyne.json')
 
     def test_unconfigured_when_missing_or_empty(self):
         with mock.patch.dict(os.environ, self.env):
@@ -278,7 +278,7 @@ class Roles(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=home, USERPROFILE=home, ARGUS_STATIC=static, ARGUS_BUNDLED=bundled,
                    ARGUS_PLUGINS=os.path.join(cls.tmp, 'mine'), ARGUS_PEOPLE=people, ARGUS_SERVE_UID=str(me),
-                   ARGUS_DEV='1', ARGUS_MNEMOSYNE=cfg_file, ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'),
+                   ARGUS_DEV='1', ARGUS_MNEMOSYNE_WALL=cfg_file, ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'),
                    ARGUS_REGISTRY=os.path.join(cls.tmp, 'agents'), ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'),
                    ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
         cls.env = mock.patch.dict(os.environ, env, clear=True)

@@ -1,4 +1,4 @@
-// Library Wall (docs/mnemosyne.md): the bundled mnemosyne-wall server plugin reads ARGUS_MNEMOSYNE
+// Library Wall (docs/mnemosyne.md): the bundled mnemosyne-wall server plugin reads ARGUS_MNEMOSYNE_WALL
 // (FIXTURES/mnemosyne/mnemosyne.json), which is absent by default until this test writes it and is set aside
 // in finally so every other check sees "Not set up yet". Checks Today's line before and after config,
 // iframe mount with ?embed=argus, iframe preservation across refresh(), Open full tab link, tab/own mode,

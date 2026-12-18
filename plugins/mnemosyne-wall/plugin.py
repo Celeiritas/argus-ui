@@ -2,7 +2,7 @@
 # A bundled server plugin (docs/leafy-plugin.md): GET api/mnemosyne-wall/status (Today's line) and
 # GET api/mnemosyne-wall/config (the section). Never touches plugins/memory/.
 #
-# Deployment settings stay on the server in ~/.config/argus-ui/mnemosyne.json (ARGUS_MNEMOSYNE points elsewhere),
+# Deployment settings stay on the server in ~/.config/argus-ui/mnemosyne.json (ARGUS_MNEMOSYNE_WALL points elsewhere),
 # read on every request so changes take effect without a restart. Zero hostnames, ports, or paths are hardcoded.
 import json, os, re
 from urllib.parse import urlsplit
@@ -19,9 +19,9 @@ LINES = {
 
 
 def where(env=None):
-    """Settings file path, read on every request. ARGUS_MNEMOSYNE points elsewhere; empty counts as unset."""
+    """Settings file path, read on every request. ARGUS_MNEMOSYNE_WALL points elsewhere; empty counts as unset."""
     env = os.environ if env is None else env
-    override = os.path.expanduser(env.get('ARGUS_MNEMOSYNE') or '')
+    override = os.path.expanduser(env.get('ARGUS_MNEMOSYNE_WALL') or '')
     if override:
         return override
     return os.path.join(os.path.expanduser('~'), '.config', 'argus-ui', 'mnemosyne.json')
