@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.76.0 — 2026-12-18
+
+A new **Library Wall** section (`plugins/mnemosyne-wall/`, docs/mnemosyne.md) bridges LeafyGrove to a standalone Mnemosyne library server without touching `plugins/memory/`.
+
+- A thin bundled server plugin (`id: "mnemosyne-wall"`, `name: "Library Wall"`): `GET api/mnemosyne-wall/config` and `GET api/mnemosyne-wall/status`, owner only, `needs` always false.
+- Reads `~/.config/argus-ui/mnemosyne.json` (or `ARGUS_MNEMOSYNE_WALL`) on every request, with zero hardcoded hosts, ports, or paths. Validates relative `/...` and `http://`/`https://` URLs (<= 300 chars; rejects `javascript:`, `data:`, protocol-relative `//`, and control or whitespace characters), optional `"mode"` (`"iframe"` or `"tab"`), and optional `"own"` (`{"secure": bool, "port": 1..65535}`).
+- Mounts the configured server with `?embed=argus` in `iframe` mode alongside **Open full tab** and **Show full screen** (44 px hit targets, keyboard focus, `prefers-reduced-motion`, zero horizontal overflow at 375 px), preserves mounted iframes across the 15-second `refresh()`, and shows plain-English setup instructions when unconfigured.
+- Library Wall plugin 1.0.0.
+- Tests: `tests/mnemosyne_test.py` (no browser, `run.sh mnemosyne` runs it as "mnemosyne model") covering unconfigured state, valid relative/`http(s)`/`own` configs, invalid/XSS URL rejection, broken JSON, live reload, bundled loading on a real server with the `leafy-realm` theme, and learner 403; `tests/mnemosyne.test.js` (browser) covering Today's line before and after config, `?embed=argus` iframe mount, iframe preservation across `refresh()`, `tab`/`own` mode, XSS text escaping, and 375 px phone layout. `tests/shard.js` counts the new browser file at 20 s.
+
 ## 4.75.0 — 2026-12-16
 
 A new **Mail** section reads the Purelymail inbox, read-only (docs/mail.md). Today gets one line, *3 unread · newest to hello@example.com* or *No new mail*, and the section lists the ten newest messages: who sent each, the subject, which of your addresses it came to and when, with **New** in words for unread ones. **Open webmail** opens Purelymail's webmail, and **Check again** asks again.

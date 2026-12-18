@@ -1,0 +1,25 @@
+/* Library Wall (plugins/mnemosyne-wall/page.js). Type 16/14/12, weights 400/600; 44 px hit targets; zero overflow at 375 px. */
+.mw{width:100%;min-width:0}
+.mw .mw-head{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:flex-start;justify-content:space-between;margin:0 0 var(--s3)}
+.mw .mw-head h3{margin:0;font-size:var(--fs-body);font-weight:600}
+.mw .mw-sum{margin:var(--s1) 0 0;color:var(--powder);font-size:var(--fs-sec);overflow-wrap:anywhere}
+.mw .mw-sum:empty{display:none}
+.mw .mw-acts{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.mw .mw-open,.mw .mw-full,.mw .mw-inline,.mw .mw-check{min-height:var(--hit);min-width:var(--hit)}
+.mw .mw-open{display:inline-flex;align-items:center;justify-content:center;padding:0 var(--s3);border:1px solid var(--line);border-radius:8px;font-size:var(--fs-sec);font-weight:600;text-decoration:none;transition:border-color var(--t2)}
+.mw .mw-open:hover{border-color:var(--powder)}
+.mw .mw-open:focus-visible,.mw button:focus-visible,.mw .mw-frame:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
+.mw .mw-wrap{width:100%;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--night)}
+.mw .mw-frame{display:block;width:100%;height:clamp(420px,calc(100dvh - 260px),960px);border:0;background:var(--night)}
+.mw .mw-card{padding:var(--s4);border:1px solid var(--line);border-radius:12px;background:var(--card);max-width:640px}
+.mw .mw-card p{margin:0;color:var(--powder);font-size:var(--fs-sec);overflow-wrap:anywhere}
+.mw .empty{overflow-wrap:anywhere}
+.mw .empty code{font-size:var(--fs-meta);overflow-wrap:anywhere}
+.mw .empty.problem{border-style:solid;border-left:4px solid var(--bad)}
+@media (max-width:640px){
+  .mw{padding:var(--s4)}
+  .mw .mw-frame{height:clamp(360px,70dvh,760px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .mw .mw-open,.mw button{transition:none}
+}
