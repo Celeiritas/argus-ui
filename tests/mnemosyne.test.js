@@ -24,23 +24,23 @@ run(async b => {
 
     const st = await (await p.request.get(BASE + 'api/state')).json();
     const pl = st.plugins.find(x => x.id === 'mnemosyne-wall');
-    check(pl && pl.kind === 'server' && pl.name === 'Library Wall' && !pl.agent,
-      'Library Wall is a bundled server plugin with its own section, no agent collision');
+    check(pl && pl.kind === 'server' && pl.name === "Mnemosyne's Library" && pl.icon === 'icon.png' && !pl.agent,
+      "Mnemosyne's Library is a bundled server plugin with icon.png and its own section, no agent collision");
 
     const status = async () => (await (await p.request.get(BASE + 'api/mnemosyne-wall/status')).json());
 
     // 1. Unconfigured: Today's line says Not set up yet, never Needs you; section shows plain-English setup instructions
     check(JSON.stringify(await status()) === JSON.stringify({
-      line: 'Not set up yet: add your Library Wall address', needs: false, action: '',
+      line: 'Not set up yet: add a library address', needs: false, action: '',
     }), 'unconfigured: status says "Not set up yet" and needs is false');
 
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mnemosyne-wall"]');
     await tile.filter({hasText: 'Not set up'}).waitFor({timeout: 5000}).catch(() => {});
     check(await tile.count() === 1 && /Not set up yet/.test(await tile.locator('.qt').textContent())
-      && await tile.locator('.qw b').textContent() === 'Library Wall',
-      'Today: Library Wall line under Sections');
-    check(await p.locator('.need', {hasText: 'Library Wall'}).count() === 0, 'and no row in "Needs you"');
+      && await tile.locator('.qw b').textContent() === "Mnemosyne's Library",
+      "Today: Mnemosyne's Library line under Sections");
+    check(await p.locator('.need', {hasText: "Mnemosyne's Library"}).count() === 0, 'and no row in "Needs you"');
 
     await p.goto(BASE + 'mnemosyne-wall');
     await p.locator('.mw .empty').waitFor({timeout: 5000});

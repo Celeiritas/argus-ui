@@ -1,10 +1,11 @@
 {
   "id": "mnemosyne-wall",
-  "name": "Library Wall",
-  "subtitle": "Standalone library",
+  "name": "Mnemosyne's Library",
+  "subtitle": "Personal library",
+  "icon": "icon.png",
   "kind": "server",
   "server": "plugin.py",
   "page": "page.js",
   "style": "page.css",
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

@@ -52,13 +52,13 @@ class ConfigAndStatus(unittest.TestCase):
             code, cfg = mw.get('config', {}, None)
             self.assertEqual(code, 200)
             self.assertEqual(cfg, {'ok': True, 'configured': False, 'url': '', 'mode': 'iframe', 'own': None, 'error': ''})
-            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add your Library Wall address', 'needs': False}))
+            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add a library address', 'needs': False}))
 
         self.write(json.dumps({}))
         with mock.patch.dict(os.environ, self.env):
             code, cfg = mw.get('config', {}, None)
             self.assertEqual((code, cfg['configured'], cfg['error']), (200, False, ''))
-            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add your Library Wall address', 'needs': False}))
+            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add a library address', 'needs': False}))
 
         self.write(json.dumps({'url': '   '}))
         with mock.patch.dict(os.environ, self.env):
@@ -115,8 +115,8 @@ class ConfigAndStatus(unittest.TestCase):
                 self.assertEqual(code, 200, repr(bad))
                 self.assertFalse(cfg['configured'], repr(bad))
                 self.assertEqual(cfg['url'], '', repr(bad))
-                self.assertEqual(cfg['error'], 'Library Wall settings could not be read', repr(bad))
-                self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library Wall settings could not be read', 'needs': False}), repr(bad))
+                self.assertEqual(cfg['error'], "Mnemosyne's Library settings could not be read", repr(bad))
+                self.assertEqual(mw.get('status', {}, None), (200, {'line': "Mnemosyne's Library settings could not be read", 'needs': False}), repr(bad))
 
     def test_invalid_mode_and_own_rejected(self):
         bad_configs = [
@@ -137,34 +137,34 @@ class ConfigAndStatus(unittest.TestCase):
             with mock.patch.dict(os.environ, self.env):
                 code, cfg = mw.get('config', {}, None)
                 self.assertEqual((code, cfg['configured']), (200, False), d)
-                self.assertEqual(cfg['error'], 'Library Wall settings could not be read', d)
-                self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Library Wall settings could not be read', d)
+                self.assertEqual(cfg['error'], "Mnemosyne's Library settings could not be read", d)
+                self.assertEqual(mw.get('status', {}, None)[1]['line'], "Mnemosyne's Library settings could not be read", d)
 
     def test_broken_json_and_non_object(self):
         for text in ('{', '[1, 2]', 'null', '"hello"', '42'):
             self.write(text)
             with mock.patch.dict(os.environ, self.env):
                 code, cfg = mw.get('config', {}, None)
-                self.assertEqual((code, cfg['configured'], cfg['error']), (200, False, 'Library Wall settings could not be read'), text)
-                self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library Wall settings could not be read', 'needs': False}), text)
+                self.assertEqual((code, cfg['configured'], cfg['error']), (200, False, "Mnemosyne's Library settings could not be read"), text)
+                self.assertEqual(mw.get('status', {}, None), (200, {'line': "Mnemosyne's Library settings could not be read", 'needs': False}), text)
 
     def test_live_reload_without_restart(self):
         with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Not set up yet: add your Library Wall address')
+            self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Not set up yet: add a library address')
             self.write(json.dumps({'url': '/mnemosyne/'}))
             self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Library ready')
             self.write('{broken')
-            self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Library Wall settings could not be read')
+            self.assertEqual(mw.get('status', {}, None)[1]['line'], "Mnemosyne's Library settings could not be read")
             os.remove(self.conf)
-            self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Not set up yet: add your Library Wall address')
+            self.assertEqual(mw.get('status', {}, None)[1]['line'], 'Not set up yet: add a library address')
 
     def test_unknown_route_and_safe_error_guard(self):
         self.assertEqual(mw.get('unknown', {}, None), (404, {'ok': False, 'msg': 'not found'}))
         with mock.patch.object(mw, 'settings', side_effect=RuntimeError('boom')):
-            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library Wall settings could not be read', 'needs': False}))
+            self.assertEqual(mw.get('status', {}, None), (200, {'line': "Mnemosyne's Library settings could not be read", 'needs': False}))
             code, cfg = mw.get('config', {}, None)
             self.assertEqual((code, cfg['ok'], cfg['configured']), (200, True, False))
-            self.assertEqual(cfg['error'], 'Library Wall settings could not be read')
+            self.assertEqual(cfg['error'], "Mnemosyne's Library settings could not be read")
 
 
 def server_files(tmp):
@@ -229,7 +229,7 @@ class OnTheServer(unittest.TestCase):
     def test_bundled_plugin_live_config_and_assets(self):
         code, body = self.get('api/mnemosyne-wall/status')
         self.assertEqual((code, json.loads(body)),
-                         (200, {'line': 'Not set up yet: add your Library Wall address', 'needs': False, 'action': ''}))
+                         (200, {'line': 'Not set up yet: add a library address', 'needs': False, 'action': ''}))
         code, body = self.get('api/mnemosyne-wall/config')
         self.assertEqual((code, json.loads(body)['configured']), (200, False))
 
@@ -243,12 +243,18 @@ class OnTheServer(unittest.TestCase):
 
         code, state = self.get('api/state')
         self.assertEqual(code, 200)
-        ids = [p['id'] for p in json.loads(state).get('plugins', [])]
-        self.assertIn('mnemosyne-wall', ids, 'the bundled plugin loads alongside leafy-realm mnemosyne agent')
+        plugins = json.loads(state).get('plugins', [])
+        pl = next((p for p in plugins if p['id'] == 'mnemosyne-wall'), None)
+        self.assertIsNotNone(pl, 'the bundled plugin loads alongside leafy-realm mnemosyne agent')
+        self.assertEqual(pl['name'], "Mnemosyne's Library")
+        self.assertEqual(pl['icon'], 'icon.png')
 
         self.assertEqual(self.get('plugins/mnemosyne-wall/plugin.py')[0], 404, 'plugin.py is never served')
         self.assertEqual(self.get('plugins/mnemosyne-wall/page.js')[0], 200)
         self.assertEqual(self.get('plugins/mnemosyne-wall/page.css')[0], 200)
+        icon_code, icon_bytes = self.get('plugins/mnemosyne-wall/icon.png')
+        self.assertEqual(icon_code, 200)
+        self.assertTrue(icon_bytes.startswith(b'\x89PNG\r\n\x1a\n'))
 
         self.log.flush()
         with open(self.logpath, encoding='utf-8', errors='replace') as f:

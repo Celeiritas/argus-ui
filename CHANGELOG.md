@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.76.1 — 2026-12-19
+
+Renamed the bundled `mnemosyne-wall` plugin from **Library Wall** to **Mnemosyne's Library** and added its matching 128×128 LeafyRealm circular medallion icon (`plugins/mnemosyne-wall/icon.png`).
+
+- Updated `plugins/mnemosyne-wall/plugin.json` (`name: "Mnemosyne's Library"`, `subtitle: "Personal library"`, `icon: "icon.png"`, `version: "1.1.0"`), section heading, iframe title, and status lines.
+- Tests: updated `tests/mnemosyne_test.py` and `tests/mnemosyne.test.js` to verify the new display name and verify `plugins/mnemosyne-wall/icon.png` serves cleanly as PNG.
+
 ## 4.76.0 — 2026-12-18
 
 A new **Library Wall** section (`plugins/mnemosyne-wall/`, docs/mnemosyne.md) bridges LeafyGrove to a standalone Mnemosyne library server without touching `plugins/memory/`.
