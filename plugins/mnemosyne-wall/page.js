@@ -79,7 +79,7 @@ leafy.register('mnemosyne-wall', (() => {
     el.dataset.mwSrc = embedHref;
     acts.innerHTML = `<a class="mw-open" href="${esc(fullHref)}" target="_blank" rel="noopener noreferrer">Open full tab<span class="sr"> (opens in a new tab)</span></a>
       <button type="button" class="mw-full">Show full screen</button>`;
-    body.innerHTML = `<div class="mw-wrap"><iframe class="mw-frame" src="${esc(embedHref)}" title="Library Wall"
+    body.innerHTML = `<div class="mw-wrap"><iframe class="mw-frame" src="${esc(embedHref)}" title="Mnemosyne's Library"
       allow="fullscreen" allowfullscreen referrerpolicy="no-referrer" loading="eager"></iframe></div>`;
     const frame = el.querySelector('.mw-frame');
     el.querySelector('.mw-full').onclick = () => {
@@ -115,7 +115,7 @@ leafy.register('mnemosyne-wall', (() => {
   return {
     async show(el, api) {
       el.innerHTML = `<div class="mw panel">
-        <div class="mw-head"><div><h3>Library Wall</h3><p class="mw-sum" aria-live="polite"></p></div>
+        <div class="mw-head"><div><h3>Mnemosyne's Library</h3><p class="mw-sum" aria-live="polite"></p></div>
           <div class="mw-acts"></div></div>
         <div class="mw-body"></div></div>`;
       await draw(el, api, true);

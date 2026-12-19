@@ -1,10 +1,17 @@
 # Changelog
 
-## 4.77.0 — 2026-12-18
+## 4.77.0 — 2026-12-19
 
 - **A program that must check in** (`docs/checks.md`): a check can now say `"fresh": {"file": ..., "hours": N}`. The program updates that file after each run that did its job, and Argus says so when it has gone quiet: *has never checked in*, or *has not checked in since Dec 1*. Its card and Watch show it, Argus glares, and one `broke` event goes out (one `recovered` when it checks in again). It needs no unit, so a weekly job or a sync inside a plugin can be watched. Before, a plugin that was installed but never did its work raised nothing at all.
 - Only the file's change time is read, never the file. It comes after the unit, the drive and the container in the order of the proof, a late round counts only when it is seen twice in a row like every failure, and a file that cannot be looked at is unknown, never an alarm.
 - Tests: `tests/watch_works_test.py` gains `CheckIn` (never, recent, too old and back, one round, no permission, the order, the real stat, refusals, the words for how often).
+
+## 4.76.1 — 2026-12-19
+
+Renamed the bundled `mnemosyne-wall` plugin from **Library Wall** to **Mnemosyne's Library** and added its matching 128×128 LeafyRealm circular medallion icon (`plugins/mnemosyne-wall/icon.png`).
+
+- Updated `plugins/mnemosyne-wall/plugin.json` (`name: "Mnemosyne's Library"`, `subtitle: "Personal library"`, `icon: "icon.png"`, `version: "1.1.0"`), section heading, iframe title, and status lines.
+- Tests: updated `tests/mnemosyne_test.py` and `tests/mnemosyne.test.js` to verify the new display name and verify `plugins/mnemosyne-wall/icon.png` serves cleanly as PNG.
 
 ## 4.76.0 — 2026-12-18
 

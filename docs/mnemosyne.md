@@ -1,6 +1,6 @@
-# Library Wall: standalone Mnemosyne bridge (4.76.0)
+# Mnemosyne's Library: standalone Mnemosyne bridge (4.76.1)
 
-The **Library Wall** section (`<base>/mnemosyne-wall`) is a thin bundled server plugin (`plugins/mnemosyne-wall/`,
+The **Mnemosyne's Library** section (`<base>/mnemosyne-wall`) is a thin bundled server plugin (`plugins/mnemosyne-wall/`,
 `docs/leafy-plugin.md`) that bridges LeafyGrove to a standalone Mnemosyne library server without importing its database,
 connectors, or UI into LeafyGrove and without touching `plugins/memory/` (the built-in backups and local library plugin).
 
@@ -16,8 +16,8 @@ One line from `GET api/mnemosyne-wall/status` (status v2, `docs/home.md`). It ne
 | State | Today's line |
 |---|---|
 | `mnemosyne.json` has a valid `url` or `own` origin | *Library ready* |
-| no `mnemosyne.json`, or neither `url` nor `own` is set | *Not set up yet: add your Library Wall address* |
-| `mnemosyne.json` is unreadable, broken JSON, or fails validation | *Library Wall settings could not be read* |
+| no `mnemosyne.json`, or neither `url` nor `own` is set | *Not set up yet: add a library address* |
+| `mnemosyne.json` is unreadable, broken JSON, or fails validation | *Mnemosyne's Library settings could not be read* |
 
 ## API
 

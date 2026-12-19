@@ -63,7 +63,7 @@ run(async b => {
     await more.click(); await p.waitForTimeout(250); await p.locator('#moreClose').click(); await p.waitForTimeout(200);
     check(!await sheet.isVisible(), `${w}: Close closes it`);
     await more.click(); await p.waitForTimeout(250);
-    await p.locator('#moreList .srow', {hasText: 'Mnemosyne'}).click(); await p.waitForURL(/\/memory$/); await p.waitForTimeout(600);
+    await p.locator('#moreList .srow[data-id=memory]').click(); await p.waitForURL(/\/memory$/); await p.waitForTimeout(600);
     check(await p.locator('#tabbar [data-more]').evaluate(e => e.classList.contains('on')) && /Mnemosyne/.test(await p.locator('#tabbar [data-more] small').textContent()), `${w}: inside More, the More slot is current and names the place`);
     await p.locator('#tabbar [data-more]').click(); await p.waitForTimeout(300);
     check(/255, 226, 122/.test(await p.locator('#moreSheet .srow.on').evaluate(e => getComputedStyle(e).boxShadow)), `${w}: in the sheet, the current place has a gold left edge`);
