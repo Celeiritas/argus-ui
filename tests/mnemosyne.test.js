@@ -31,7 +31,7 @@ run(async b => {
 
     // 1. Unconfigured: Today's line says Not set up yet, never Needs you; section shows plain-English setup instructions
     check(JSON.stringify(await status()) === JSON.stringify({
-      line: "Not set up yet: add your Mnemosyne's Library address", needs: false, action: '',
+      line: 'Not set up yet: add a library address', needs: false, action: '',
     }), 'unconfigured: status says "Not set up yet" and needs is false');
 
     await p.goto(BASE + 'home');

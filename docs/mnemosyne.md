@@ -16,7 +16,7 @@ One line from `GET api/mnemosyne-wall/status` (status v2, `docs/home.md`). It ne
 | State | Today's line |
 |---|---|
 | `mnemosyne.json` has a valid `url` or `own` origin | *Library ready* |
-| no `mnemosyne.json`, or neither `url` nor `own` is set | *Not set up yet: add your Mnemosyne's Library address* |
+| no `mnemosyne.json`, or neither `url` nor `own` is set | *Not set up yet: add a library address* |
 | `mnemosyne.json` is unreadable, broken JSON, or fails validation | *Mnemosyne's Library settings could not be read* |
 
 ## API

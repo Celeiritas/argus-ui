@@ -13,7 +13,7 @@ UNSAFE_URL = re.compile(r'[\s"\'<>\\`]')
 
 LINES = {
     'ready': 'Library ready',
-    'setup': "Not set up yet: add your Mnemosyne's Library address",
+    'setup': 'Not set up yet: add a library address',
     'config': "Mnemosyne's Library settings could not be read",
 }
 
