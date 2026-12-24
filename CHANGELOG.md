@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.79.0 — 2026-12-24
+
+Old news never looks new. Before, a page whose server had gone away read the same after 38 seconds, green marks and all, and a section that broke simply vanished from Today.
+
+- **When the server stops answering**, one line under the bar says since when: *The server has not answered since 9:41 PM. What you see is from then.* (with the server's own name). It comes at the second miss in a row, within 35 seconds, on every page, and stays in sight on a scrolled one. The green marks go grey, Today's heading and More speak of that time (*Nothing needed you at 9:41 PM*), and the buttons that send are off: a press says why nothing was sent. The next good answer clears it all.
+- **An error is not an answer.** A server error was taken as the page's state; now it counts as a miss, and so does no answer within 12 seconds.
+- **When one section breaks**, it keeps its place on Today: *Zeus did not answer. Last said at 9:41 PM: 1 deploy waiting.* The heading adds *2 parts did not answer*, and never says *Nothing needs you* meanwhile. Mentor, which never needs you, keeps its marked line but is not counted.
+- **A page nobody sees asks nothing**, and asks at once when it is seen again.
+- For plugins (`docs/leafy-plugin.md`): a section's status can say `"failed": true` (LeafyGrove says it for a plugin that breaks) and `"news": false`; a page script has `api.live` and the event `leafy-live`.
+- Tests: `tests/silence.test.js` (browser) and a check of the status answer in `tests/connect_test.py`.
+
 ## 4.78.0 — 2026-12-24
 
 Every request gets an answer, so a page no longer loses a second or more while it opens.

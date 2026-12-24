@@ -16,7 +16,8 @@ opens on: the bare address `<base>/`, and `<base>/home`, its old address, which 
 2. **One line that says the state in words**: *Nothing needs you*, *1 thing needs you*, *3 things need you*, or *Asking every
    section…* while the sections are still answering. It counts what the bar counts: every task in trouble, every alert, and
    each section that needs you (its `count`, else one), never a quiet section or a task marked known ("Quiet", below). A
-   learner sees "The realm is quiet." under it when nothing needs her.
+   learner sees "The realm is quiet." under it when nothing needs her. *2 parts did not answer* is added when sections are
+   silent, and *Nothing needs you* never shows then ("When the server does not answer", below).
    It is the heading of the list:
 3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from (the god's name and only
    that, e.g. *Zeus*; for a task or an alert, whose it is and where: *Hermes · Argus*, 4.45.0), one sentence, and one
@@ -145,8 +146,9 @@ The `mealie` address also links each recipe in the Mealie section to its page in
 `GET api/<id>/status` → `{"line": "…", "needs": true, "action": "Study 5 due cards"}`. `line` is required for anything to show;
 `needs` (only `true` counts) puts the plugin in the rows and gives it a mark in the bar; `action` is the button's label,
 verb-first, at most 32 characters, and defaults to "Open <name>"; the server cuts a longer `action` (32) or `line` (160)
-after the last whole word, with "…" (`clip()`, 4.45.0; before, it cut inside a word). LeafyGrove passes on only these three fields and never errors
-(`{"line": null}` when a plugin has nothing or fails). A plugin that answers only `{"line"}` keeps working and simply never
+after the last whole word, with "…" (`clip()`, 4.45.0; before, it cut inside a word). LeafyGrove passes on only these fields, `count`,
+`failed` and `news` (docs/leafy-plugin.md) and never errors: `{"line": null}` when a plugin has nothing, with `"failed": true`
+when it broke (4.79.0, "When the server does not answer", below). A plugin that answers only `{"line"}` keeps working and simply never
 needs you. **A new section (workouts, meals, music) gets its line on Today by answering this, nothing else.** Mentor answers
 `needs` when cards are due; Memory (docs/memory.md) when the newest snapshot is older than 8 days or the job failed. To the
 owner, the server answers for a quiet section (Mentor, "Quiet" below) with its line, `needs: false`, no `action` and no
@@ -288,6 +290,21 @@ the link a section that opens elsewhere: a pill at the end of the computer's top
 ("One way to each place", above). Any other link is a row under **Other pages** in More, with the opens-elsewhere mark. Keep
 the file on the host; never commit it (a real path or name there is the host's, not the repository's). `group` (4.45.0) is
 no longer used.
+
+## When the server does not answer (4.79.0)
+Old news never looks new. `live` in `web/js/core.js` holds when the server last gave its state (`since`) and whether that still
+counts as now (`ok`). A miss is no answer within 12 seconds, an error status, or something that is not JSON.
+- **The server is silent**: at the first miss more than 20 seconds after the last good answer (the second in a row; the first on
+  a page that was hidden for a while) one line under the bar says *<name> has not answered since 9:41 PM. What you see is from
+  then.*, on every page; it stays at the top of a scrolled page. The page keeps what it has. The green marks go grey
+  (`html.silent`), the heading here speaks of then (*Nothing needed you at 9:41 PM*), and so do More's lines. The buttons that
+  send (`SENDERS`) are off: they keep their place and keyboard focus (`aria-disabled`), and a press says why nothing was sent.
+  The next good answer takes all of it back.
+- **One section is silent** while the server answers (its status broke, or never came): its row or line stays and says *Zeus did
+  not answer. Last said at 9:41 PM: 1 deploy waiting*, without the last part when this page never heard from it. It has a line
+  even when Edit Today hides it, since the heading counts it (*2 parts did not answer*). A quiet section is not counted: it never needs him.
+  A section that refuses (403, 404) has nothing to say and is not silent.
+- **A page nobody sees** (another tab, a locked phone) asks nothing. It asks at once when it is seen again.
 
 ## Behaviour
 - The page refreshes every 15 seconds like the others: it draws at once from what it knows, then asks the server plugins
