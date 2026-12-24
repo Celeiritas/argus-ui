@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.80.0 — 2026-12-24
+
+One true list of what needs you. The morning message could say *Nothing waits for you* while Today listed four things: each counted for itself, and the message never looked at failed tasks or at the sections.
+
+- **One list, made in one place** (`server/needs.py`, `docs/home.md`). Today, the numbers on the bar, Argus's page and the 08:00 summary read it, so they show the same number. A section that needs you without giving a number counts as one everywhere; before, its mark had no number and More left it out of its sum.
+- **The summary starts with what needs you**, in Today's words: *4 things need you*, then the first three. *Nothing waits for you* appears only when the list is empty and every part answered. The backups' own extra line is gone, because backups are on the list.
+- **Yellow, not red, for a failed task that its timer runs again**, with the time: *Next try by itself: Sun 4:00 AM.* It still counts.
+- **Plain names for tasks**: `tasks.json` on the host gives a task a title and one sentence. The service's name moves under Details.
+- **A one-time job at work is busy**, also a oneshot or one started with `systemd-run`; it is never called *always on*.
+- **A check can rest** (`"quiet_while": ["<unit>"]`, `docs/checks.md`): while a backup stops a program on purpose there is no alarm and no question.
+- **Backups in plainer words**: *No word from your PC's backup for 16 days.* A newest snapshot that is empty, or under half the usual size, *looks wrong* and needs you.
+- Argus's label for a screen reader names what is wrong in the same words as the list.
+- Tests: `tests/needs_test.py` (the list, the server's part in it, the summary, and the package installed and started) and `tests/needs.test.js` (one saved state: Today, the bar and the summary show the same number).
+
 ## 4.79.0 — 2026-12-24
 
 Old news never looks new. Before, a page whose server had gone away read the same after 38 seconds, green marks and all, and a section that broke simply vanished from Today.
