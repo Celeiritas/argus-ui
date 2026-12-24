@@ -52,8 +52,9 @@ const home = (() => {
   const knownBtn = it => { const j = it?.known && (S.jobs || []).find(x => x.job === it.known);
     return j && role() === 'owner' ? `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>` : ''; };
   // a row's words: the first sentence at reading size, the rest under it a size smaller (visual review 2026-11-17: a four-line
-  // backup row pushed its button down a phone's screen). The first is the row's title, so it ends without a full stop (4.86.0)
-  const lead = t => { const s = String(t || ''), m = s.match(/^(.+?[.!?])\s+(\S[\s\S]*)$/); return (m ? [m[1], m[2]] : [s, '']).map((x, i) => i ? x : x.replace(/([^.])\.$/, '$1')); };
+  // backup row pushed its button down a phone's screen). The first is the row's title, so it ends without a full stop (4.86.0).
+  // "4 a.m. and" and "drive no. 2" end no sentence (lead() in server/needs.py goes by the same rule)
+  const lead = t => { const s = String(t || ''), m = s.match(/^(.+?[.!?])(?<!\b\p{L}{1,2}\.(?=\s+\d))\s+(?!\p{Ll})(\S[\s\S]*)$/u); return (m ? [m[1], m[2]] : [s, '']).map((x, i) => i ? x : x.replace(/([^.])\.$/, '$1')); };
   // under a broken thing's title: what else is known about it, one line each. What Argus did and what to do is on his page (4.86.0)
   const more = it => [it.detail, it.told, it.also.length && `Also waiting for this drive: ${it.also.join(', ')}`, it.unsure].filter(Boolean);
   // one strong button on the page: the top row's main button is filled gold (its fix when it has one, else its way there);

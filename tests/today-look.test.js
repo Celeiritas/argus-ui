@@ -39,6 +39,7 @@ async function sizes(b) {
   for (const w of [320, 390]) {
     const c = await b.newContext({viewport: {width: w, height: 844}, isMobile: true, hasTouch: true}), p = await c.newPage(); p.errors = []; await serve(p, m); await today(p);
     await p.addStyleTag({content: ':root{--fs-body:32px!important;--fs-sec:28px!important;--fs-h2:36px!important;--fs-h1:48px!important}'}); await p.waitForTimeout(400);
+    await p.waitForFunction(() => parseFloat(getComputedStyle(document.body).paddingBottom) > 100, null, {timeout: 8000}).catch(() => {});   // the page has heard of the second row
     const f = await faults(p), bar = await box(p, '.tabbar'), pad = await p.evaluate(() => parseFloat(getComputedStyle(document.body).paddingBottom));
     check(await noOverflow(p) && !f.cut.length && !f.over.length, `${w}: words at 200 %: no sideways scroll, no name cut ${JSON.stringify(f)}`);
     check(Math.abs(pad - bar.h) <= 2 && bar.h > 100, `${w}: the bar has a second row and the page ends above it (${bar.h}, ${pad})`); await shot(p, `look-${w}-200`); await c.close();
@@ -71,6 +72,13 @@ async function rows(b) {
     if (w < 600) check(Math.abs(a.x - t) <= 1 && a.w < 200, `${w}: the button stands under the words, on their edge`);
     await shot(p, `look-${w}`); await p.close();
   }
+  // a full stop inside a sentence ends no title, and the server's list splits at the same place
+  const texts = [['The nightly sort stopped at 4 a.m. and left 3 files behind.', 'The nightly sort stopped at 4 a.m. and left 3 files behind', ''], ['Copy to drive no. 2 failed. Look at it.', 'Copy to drive no. 2 failed', 'Look at it.'], ['No word from your PC. 2 copies are old.', 'No word from your PC. 2 copies are old', '']];
+  const q = await page(b), t = make({alerts: texts.map(([message], i) => ({file: `a${i}.json`, job: 'hermes-sort', level: 'alert', message, since: '', link: ''}))}, Object.fromEntries(texts.map(([line], i) => [`s${i}`, {line, needs: true}])));
+  await serve(q, t); await q.goto(AT); await q.locator('.need').nth(2).waitFor();
+  for (const [i, [, title, rest]] of texts.entries()) { const [first, ...more] = await q.locator(`.need[data-key="alert-a${i}.json"] .nb p`).evaluateAll(es => es.map(e => e.lastChild.textContent)), r = t.rows.find(x => x.id === `needs-s${i}`);
+    check(first === title && more.join() === rest && r.title.replace(/\.$/, '') === title && r.detail === rest, `"${title}" is one title, here and in the server's list (${first} | ${more} | ${r.title})`); }
+  await q.close();
   // what must still be said on Today: a restart on its way or that did not help, what waits for the same drive, and that Argus could not look
   const watch = (id, more) => ({id, title: id, job: '', unit: id, mount: '', works: false, code: 'no-answer', drive: false, fix: true, fix_say: id, reason: 'does not answer', title_line: `${id} runs, but does not answer`, note: '', since: '2026-12-24T03:00:00-07:00', unsure: '', fixing: false, queued: false, ...more});
   const p = await open(b, 1440, 900, make({watch: [watch('Alpha', {fixing: true}), watch('Beta', {queued: true}), watch('Gamma', {note: 'You restarted Gamma at 4:52 AM, and it did not help.', unsure: 'Argus has not been able to look again since 5:52 AM.'}),

@@ -21,6 +21,15 @@ def cost(row):
     return 0 if row['level'] != 'needs' else {'memory': 1, 'throne': 2}.get(row['place'], 3)
 
 
+def lead(text):
+    """(the first sentence, the rest), as lead() in web/js/home.js: "4 a.m. and" and "drive no. 2" end no sentence."""
+    for m in re.finditer(r'(?<=[.!?])\s+(?=\S)', text):
+        before, after = text[:m.start()], text[m.end():]
+        if after[0].islower() or after[0].isdigit() and re.search(r'\b[^\W\d_]{1,2}\.$', before): continue
+        return before, after
+    return text, ''
+
+
 def is_about(j, name): return bool(name) and name in (j['job'], j.get('base'))
 
 
@@ -71,7 +80,7 @@ def collect(state, statuses=None):
     rows = broken(state)
     for section, s in (statuses or {}).items():
         if s.get('needs'):
-            first, _, rest = re.sub(r'(?<=[.!?])\s+', '\n', s['line'].strip(), count=1).partition('\n')
+            first, rest = lead(s['line'].strip())
             rows.append(row('needs-' + section, 'needs', first, rest, section, s.get('count') or 1))
     return sorted(rows, key=cost)
 
