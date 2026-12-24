@@ -30,10 +30,10 @@ api.fx.burst(row.querySelector('.tick'), {colors: ['#8EC9E8', '#E6ECF1'], n: 10,
 await api.fx.motes(parcel, shelf, {color: '#8EC9E8'});
 ```
 
-## `holdConfirm(button, onDone, {ms = 3000, name})`
+## `holdConfirm(button, onDone, {ms = 3000, name, short})`
 For anything that changes what runs: approve a deploy, roll back, release a held delivery. It returns `{cancel}`.
 
-- **Press and hold** for 3 seconds: a ring fills and the label counts down ("Hold… 3", "2", "1"). At the end the label says "Working…" while `onDone()` runs, then comes back.
+- **Press and hold** for 3 seconds: a ring fills and the label counts down ("Hold… 3", "2", "1"). At the end the label says "Working…" while `onDone()` runs, then comes back. The button keeps the width it had; one too narrow for those words (the mode switch) takes `short`: the number alone beside the ring, then "…" (4.86.0; the words in e-ink mode, which has no ring).
 - **Let go early, or slide off the button:** nothing is sent, and a toast says so.
 - **Keyboard:** hold Space or Enter. A short press sends nothing.
 - **Screen readers and switches** send a single click that can't be held. Such a click (one with no press behind it) arms the button ("Click again to …") and a second click within 5 seconds confirms. That keeps a deliberate second step without shutting anyone out.
