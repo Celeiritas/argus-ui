@@ -93,7 +93,7 @@ def compose(events, rows, now, need=(), silent=0, hushed=None):
         latest.setdefault(s, e['kind']); last.setdefault(s, e)
         if e['kind'] in ('broke', 'needs-yes') and s not in stopped: stopped.append(s)
     stopped.reverse()                                  # oldest first reads more naturally
-    broken = [r['id'] for r in rows if r.get('works') is False]
+    broken, looked = [r['id'] for r in rows if r.get('works') is False], sum(r.get('works') is not None for r in rows)
     fixed = [s for s in stopped if latest.get(s) == 'fixed']
     mine = [s for s in fixed if last[s].get('by') == 'owner']       # he restarted it from the page (an event before 4.40 has no `by`:
     his = [s for s in fixed if s not in mine]                        # only Argus's own repairs wrote `fixed` then)
@@ -108,8 +108,8 @@ def compose(events, rows, now, need=(), silent=0, hushed=None):
         head = f'Yesterday: {many} {plural(many, "thing", "things")} stopped working, {"you" if mine else "Argus"} fixed {plural(many, "it", "them")}'
     elif stopped:                                      # one whose end nobody saw (a check that rests now) is not said to work
         head = f'Yesterday: {many} {plural(many, "thing", "things")} stopped working' + (f', and {plural(many, "it works", "all work")} again' if len(fixed) + len(back) == many else '')
-    else:
-        head = 'Yesterday: everything worked'
+    else:                                              # the title is often all he reads: no good news in it that nobody saw
+        head = 'Argus could not check everything' if silent else 'Yesterday: everything worked'
     said = []
     if n:
         said.append(' '.join(sentence(r['title']) for r in need[:3]))
@@ -120,8 +120,8 @@ def compose(events, rows, now, need=(), silent=0, hushed=None):
     if his: said.append(f'Argus restarted {names(his, title)} as you allowed, and {plural(len(his), "it works", "they work")} now.')
     if back: said.append(f'{names(back, title)} came back by {plural(len(back), "itself", "themselves")}.')
     if not stopped and not broken and not n:
-        said.append(f'Argus checked {len(rows)} {plural(len(rows), "thing", "things")} all day, and nothing stopped working.' if rows
-                    else 'Nothing stopped working in the last 24 hours.')
+        if looked: said.append(f'Argus checked {looked} {plural(looked, "thing", "things")} all day, and nothing stopped working.')
+        elif not silent: said.append('Nothing stopped working in the last 24 hours.')
     if not n: said.append(f'{silent} {plural(silent, "part", "parts")} did not answer, so something may wait for you.' if silent else 'Nothing waits for you.')
     return {'title': head, 'body': ' '.join(said), 'url': 'argus' if (broken or stopped) and not n else ''}
 

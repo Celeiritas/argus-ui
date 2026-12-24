@@ -9,7 +9,7 @@ const seen = async (p, sel, ms) => p.locator(sel).first().waitFor({timeout: ms})
 const json = (route, body) => route.fulfill({json: body});
 // a page whose sections all have nothing to ask, so Today is calm
 async function calm(p) {
-  await p.route('**/api/state', async r => { const j = await (await r.fetch()).json(); Object.assign(j, {alerts: [], watch: [], needs: [], jobs: j.jobs.filter(x => x.state !== 'failed')}); await json(r, j); });
+  await p.route('**/api/state', async r => { const j = await (await r.fetch()).json(); Object.assign(j, {alerts: [], watch: [], needs: [], unseen: [], jobs: j.jobs.filter(x => x.state !== 'failed')}); await json(r, j); });
   await p.route('**/api/*/status', r => json(r, {line: 'All fine here', needs: false}));
 }
 const SILENT = /^The server does not answer\. What you see is from \d{1,2}:\d\d [AP]M\.$/, ASKING = /^What you see is from \d{1,2}:\d\d [AP]M\. Asking again…$/;
@@ -111,6 +111,23 @@ async function parts(b) {
   await p.close();
 }
 
+// a check Argus has no answer about: he is a part too, and his line says which one
+async function unseen(b) {
+  const p = await page(b, 390, 844); await calm(p); let titles = ['Media player', 'Book server'], needs = [];
+  await p.route('**/api/state', async r => { const j = await (await r.fetch()).json(); await json(r, {...j, alerts: [], watch: [], needs, unseen: titles}); });
+  const now = async () => { await p.evaluate(() => refresh()); await p.waitForTimeout(800); return heading(p); };
+  const news = () => p.locator('.news .qline[data-id=argus]').textContent({timeout: 1000}).then(t => t.replace(/\s+/g, ' '), () => '');
+  await p.goto(BASE); await p.waitForTimeout(1500);
+  check(await now() === '1 part did not answer' && await p.locator('.needs.calm').count() === 0, `never "Nothing needs you" while Argus could not look ("${await heading(p)}")`);
+  check(/Argus has no answer about Media player, Book server\./.test(await news()), `his line says about what: "${await news()}"`);
+  needs = [needRow('task-hermes-rename', 'Hermes rename failed')];
+  check(await now() === '1 thing needs you · 1 part did not answer' && await news() !== '', `also beside a thing that is broken ("${await heading(p)}")`);
+  check(await noOverflow(p), 'unseen: no sideways scrolling at 390 px'); await shot(p, 'silence-unseen-390');
+  titles = []; needs = [];
+  check(await now() === 'Nothing needs you' && await news() === '', `and nothing of it once he knows ("${await heading(p)}")`);
+  check(p.errors.length === 0, 'unseen: no page errors ' + p.errors.join(' | ')); await p.close();
+}
+
 // a server that takes every request and answers none, right after a press: the press waits, the news still gets old
 async function hangs(b, at, press, still) {
   const p = await page(b), name = `hanging ${at || 'today'}`; await p.goto(BASE + at); await p.waitForTimeout(2500);
@@ -125,7 +142,8 @@ async function hangs(b, at, press, still) {
   await Promise.all(out.map(r => r.abort().catch(() => {})));   // a request still held when its page closes goes on to the server, and the press would run a task there
   await p.close();
 }
-const hold = async p => { const k = p.locator('#modePill button[data-mode-to]').first(); await k.evaluate(e => { window.pressed = e; }); await k.focus(); await p.keyboard.down('Enter'); await p.waitForTimeout(3300); await p.keyboard.up('Enter'); };
+const hold = async p => { const k = p.locator('#modePill button[data-mode-to]').first(); await k.evaluate(e => { window.pressed = e; }); await k.focus(); await p.keyboard.down('Enter');
+  await p.waitForFunction(() => window.pressed.getAttribute('aria-busy') === 'true', null, {timeout: 9000}).catch(() => {}); await p.keyboard.up('Enter'); };   // held until it is sent: 3 s of a slow page are longer
 const held = p => p.evaluate(() => window.pressed.isConnected && window.pressed.getAttribute('aria-busy') === 'true');
 const run1 = async p => { const k = p.locator('.card[data-canrun=true]:not([data-state=running]) button[data-act=bolt]').first(); await k.evaluate(e => { window.pressed = e; }); await k.click(); await p.waitForTimeout(1500); };
 const struck = p => p.evaluate(() => window.pressed.isConnected && busy);
@@ -249,6 +267,6 @@ async function sends(b) {
   await p.close();
 }
 run(async b => {
-  await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), hidden(b), sends(b)]);
+  await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), unseen(b), hidden(b), sends(b)]);
   await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backLate(b), backPart(b), slowPart(b), onPlugin(b)]);
 });

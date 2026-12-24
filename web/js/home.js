@@ -9,7 +9,8 @@
 //      server's line ("<name>: calm", now_line() in the server; its name, now_name, in the name colour),
 //   3. the devices line (devices.js),
 //   4. one line for each section with news (its status v2 line, api/<id>/status), called by its god's name (wordOf in core.js),
-//      ending in the chevron that says it takes you there. A section with a row above has no line; Argus's news is its rows.
+//      ending in the chevron that says it takes you there. A section with a row above has no line; Argus's news is its rows,
+//      and one line when there is something he has no answer about.
 //   The owner makes Today his own (4.50.0, Edit Today in More's Settings, today-edit.js): which sections may have a line, in his
 //   order, under his names, and the names and order of More's media and links. A learner's page has the default.
 // A row whose need is met fades out (200 ms); a new row slides in. Under reduced motion they just go and come.
@@ -64,10 +65,13 @@ const home = (() => {
   // above (Mentor's "6 cards due", Mnemosyne's last backup when it is fine), a link to its section ending in the chevron
   function newsLines(list) {
     const listed = new Set(list.map(n => n.of));
-    // a section that did not answer is there too, shown or not: the line above counts it
-    const lines = tileList().filter(e => (STATUS[e.id]?.silent || e.shown && STATUS[e.id]?.line) && !listed.has(e.id) && PLUGINS.some(p => p.id === e.id && p.kind === 'server'));
+    // a section that did not answer is there too, shown or not: the line above counts it. So is Argus while he has no answer
+    // about something (S.unseen), also beside his rows: those are about other things
+    const says = e => e.id === 'argus' ? S.unseen?.length ? asOf(`${e.word} has no answer about ${S.unseen.join(', ')}.`) : ''
+      : (STATUS[e.id]?.silent || e.shown && STATUS[e.id]?.line) && !listed.has(e.id) && PLUGINS.some(p => p.id === e.id && p.kind === 'server') ? saidBy(STATUS[e.id], e.word) : '';
+    const lines = tileList().map(e => ({...e, says: says(e)})).filter(e => e.says);
     return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 id="news-h">Sections</h2><ul class="newslist">${lines.map(e =>
-      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(saidBy(STATUS[e.id], e.word)))}</span>${needSay(e.count)}</span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
+      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(e.says))}</span>${needSay(e.count)}</span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
   }
   // the server's band: its name (now_name, from the server) in the name colour, the rest in the words colour; the same text
   // as before, so a line without that name (a learner, an older server) is drawn plain
@@ -83,8 +87,9 @@ const home = (() => {
     if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); if (role() === 'owner') return todayEdit.start(); }
     const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && (STATUS[p.id] === undefined || !STATUS[p.id]?.silent && aged(STATUS[p.id])));
     const total = list.reduce((t, n) => t + n.n, 0);              // every failed task and every alert counts, as on the bar
-    // sections that did not answer may need him; a quiet one never does. Once what shows is old, it all speaks of then
-    const silent = PLUGINS.filter(p => STATUS[p.id]?.silent && !isQuiet(p.id)).length;
+    // parts that did not answer may need him: sections (a quiet one never does), and Argus as the summary counts him (needs_now in
+    // the server). Once what shows is old, it all speaks of then
+    const silent = PLUGINS.filter(p => STATUS[p.id]?.silent && !isQuiet(p.id)).length + (S.unseen?.length ? 1 : 0);
     const you = (n, one) => !live.old ? `${n} ${one ? 'needs' : 'need'} you` : `${n} needed you at ${clock(live.since)}`;
     const state = asking && !total ? 'Asking every section…'
       : [total && you(plural(total, 'thing'), total === 1), silent && `${plural(silent, 'part')} did not answer`].filter(Boolean).join(' · ') || you('Nothing', true);

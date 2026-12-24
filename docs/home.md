@@ -17,7 +17,7 @@ opens on: the bare address `<base>/`, and `<base>/home`, its old address, which 
    section…* while the sections are still answering. It is the number of the bar and of the 08:00 summary ("One list of
    needs", below), never a quiet section or a task marked known ("Quiet", below). A
    learner sees "The realm is quiet." under it when nothing needs her. *2 parts did not answer* is added when sections are
-   silent, and *Nothing needs you* never shows then ("When the server does not answer", below).
+   silent or Argus could not look at something, and *Nothing needs you* never shows then ("When the server does not answer", below).
    It is the heading of the list:
 3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from (the god's name and only
    that, e.g. *Zeus*; for a task or an alert, whose it is and where: *Hermes · Argus*, 4.45.0), one sentence, and one
@@ -37,7 +37,8 @@ opens on: the bare address `<base>/`, and `<base>/home`, its old address, which 
    *Mentor · 6 cards due*. Its mark, its name (16 px, 600), its line (14 px) and a chevron at the end, which says the line
    goes somewhere (visual review item 12); the whole line is one link, at least 44 px, and a screen reader hears its name and
    its whole line. **One place for each fact** (4.44.0): a section with a row above has no line until that row is gone.
-   Argus (its news is the rows), Olympus and static plugins have no line. No line left, no heading.
+   Argus (its news is the rows) has one only while there is something he has no answer about. Olympus and static plugins have
+   none. No line left, no heading.
 
 **No Open list, no Sections tiles, no Edit Today on Today** (4.54.0, the owner's decisions of 2026-11-16, "One way to each
 place" below): the bars reach every section, More holds the media players, the other pages and Edit Today. Today has one
@@ -357,6 +358,9 @@ after 20 seconds (`isOld()`).
   A section that refuses (403, 404) has nothing to say and is not silent.
   Each answer is drawn as it comes, so a slow section never hides what the others just said. A section whose answer is old says
   *Last said at 9:41 PM: ...* until the next one comes, and the heading then says *Asking every section…*, not *Nothing needs you*.
+- **Argus is a part too** (4.83.0). While he does not know whether a checked thing works (`unseen` in `api/state`: its names, never
+  one that rests on purpose), he counts as one more part that did not answer, here and in the 08:00 summary, and his line says
+  *Argus has no answer about Media player.*
 - **A page nobody sees** (another tab, a minimized window) asks for the state alone, about once a minute, and draws nothing: Argus
   still counts, and chimes when something newly fails. The weather waits too. Seen again, the page draws what it heard and asks at
   once. When nothing was heard for over 20 seconds (a locked phone runs no page at all), the line says so at once: *What you see is

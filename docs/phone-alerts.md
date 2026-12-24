@@ -155,12 +155,14 @@ tired person, its body a few short sentences. What needs you comes first, from t
 | nothing happened | Yesterday: everything worked | Argus checked 3 things all day, and nothing stopped working. Nothing waits for you. |
 | a repair you allowed | Yesterday: 1 thing stopped working, Argus fixed it | Argus restarted Media player as you allowed, and it works now. Nothing waits for you. |
 | a restart you did from the page | Yesterday: 1 thing stopped working, you fixed it | You restarted Media player from the page, and it works now. Nothing waits for you. |
+| nothing happened, but a part did not answer | Argus could not check everything | Argus checked 2 things all day, and nothing stopped working. 1 part did not answer, so something may wait for you. |
 | something needs you | 2 things need you | Media player runs, but cannot read its drive. No word from your PC's backup for 16 days. |
 
 It names the first three (each cut at a word after 120 letters, so the end of the message always fits), and *And 4 more on
 Today.* It asks every section that is not quiet, all at once, for at most 12 seconds. Argus is a part too: while he
 does not know whether a checked thing works, he counts as one that did not answer: not looked at yet, or he could not look (a
-container that lets nobody in, a check that could not run). A check that rests on purpose is not one of those.
+container that lets nobody in, a check that could not run). A check that rests on purpose is not one of those. Only things with an
+answer count in *Argus checked 2 things*, and Today's heading counts the parts the same way.
 *Nothing waits for you* is there only when the list is empty **and** every part answered; otherwise *1 part did not answer, so
 something may wait for you.* The backups have no line of their own any more (4.43.0 to 4.79.0): they are on the list like the rest.
 

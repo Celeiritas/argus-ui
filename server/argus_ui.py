@@ -283,10 +283,9 @@ def statuses():
 
 def needs_now():
     """(what needs the owner now, how many parts did not answer), for the daily summary, which runs without a page open. The
-    parts are the sections, and Argus himself: he has no answer while a check is unknown and does not rest on purpose."""
+    parts are the sections, and Argus himself while there is something he has no answer about (state()'s `unseen`)."""
     said, st = statuses(), state()
-    unseen = any(w['works'] is None and w['code'] not in watch.ON_PURPOSE for w in st['watch'])
-    return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + unseen
+    return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + bool(st['unseen'])
 
 def load_server_plugins():
     """Import each server plugin's plugin.py by path and call its init(ctx) once. One that fails is logged and
@@ -803,6 +802,7 @@ def state(reach=None):
                 soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name, bool(unread)), now_name=name,
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
+                unseen=[w['title'] for w in ws if w['works'] is None and w['code'] not in watch.ON_PURPOSE],     # what Argus has no answer about: Today and the summary count him as a part that did not answer
                 alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
     d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
     try: m = modes.probe(sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none

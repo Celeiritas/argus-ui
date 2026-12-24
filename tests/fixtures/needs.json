@@ -8,6 +8,7 @@
    {"job": "mnemosyne-player", "persona": "mnemosyne", "name": "player", "title": "", "about": "", "state": "running", "last": "9:20 AM", "next": "always on", "retry": "", "works": false, "works_reason": "does not answer at its web address", "base": "", "canfreeze": true, "restarts": true, "mem": "-", "wrote": "-", "notes": ""},
    {"job": "hermes-mail", "persona": "hermes", "name": "mail", "title": "", "about": "", "state": "running", "last": "9:20 AM", "next": "always on", "retry": "", "works": null, "base": "", "canfreeze": true, "restarts": true, "mem": "-", "wrote": "-", "notes": ""}
   ],
+  "unseen": [],
   "watch": [
    {"id": "drive", "title": "The media drive", "job": "", "unit": "", "mount": "/mnt/media", "works": false, "code": "drive-missing", "drive": true, "fix": false, "reason": "The media drive is not connected", "title_line": "The media drive is not connected", "note": "", "since": "2026-12-24T03:00:00-07:00", "unsure": "", "fixing": false, "queued": false},
    {"id": "books", "title": "Book server", "job": "", "unit": "books", "mount": "/mnt/media", "works": false, "code": "drive-missing", "drive": false, "fix": false, "reason": "its drive is not connected", "title_line": "Book server runs, but its drive is not connected", "note": "", "since": "2026-12-24T03:00:00-07:00", "unsure": "", "fixing": false, "queued": false},

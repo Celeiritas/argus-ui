@@ -145,7 +145,7 @@ class TheSummary(unittest.TestCase):
     """The 08:00 message, from the server's own list and the sections it asks."""
     def setUp(self):
         self.saved = {k: getattr(a, k) for k in ('state', 'plugins', 'STATUS_LIMIT', 'STATUS_WAIT')}
-        self.st = {'personas': SAVED['state']['personas'], 'jobs': [], 'watch': [], 'alerts': []}; a.state = lambda reach=None: self.st
+        self.st = {'personas': SAVED['state']['personas'], 'jobs': [], 'watch': [], 'unseen': [], 'alerts': []}; a.state = lambda reach=None: self.st
         for f in ('summary.json', 'events.jsonl'):
             if os.path.exists(os.path.join(TMP, f)): os.remove(os.path.join(TMP, f))
         self.sections = {}; a.plugins = lambda: [{'id': k, 'kind': 'server'} for k in self.sections]
@@ -178,7 +178,7 @@ class TheSummary(unittest.TestCase):
         def broken(path, q, ctx): raise OSError('disk')
         self.section('throne', broken)
         body = self.sent()['body']
-        self.assertTrue(body.endswith('1 part did not answer, so something may wait for you.'), body); self.assertNotIn('Nothing waits', body)
+        self.assertEqual(body, '1 part did not answer, so something may wait for you.')
 
     def test_a_section_that_hangs_is_silent_and_holds_nobody_up(self):
         free = threading.Event(); a.STATUS_LIMIT = .3
@@ -207,15 +207,25 @@ class TheSummary(unittest.TestCase):
         self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': ''})
 
     def test_a_check_argus_could_not_look_at_is_no_good_news(self):
+        a.state = self.saved['state']
+        real, a.sc = a.sc, lambda *x, **kw: ''; self.addCleanup(setattr, a, 'sc', real)
+        row = lambda title, works, code: {'id': title.lower(), 'title': title, 'job': '', 'mount': '', 'drive': False, 'works': works, 'code': code, 'reason': '', 'title_line': '', 'stale': False}
+        rows = []; snap, a.watch.snapshot = a.watch.snapshot, lambda every=60: rows; self.addCleanup(setattr, a.watch, 'snapshot', snap)
+        def sent():
+            e = summary.tick(lambda: rows, NOW, a.needs_now); os.remove(os.path.join(TMP, 'summary.json')); return e['title'], e['body']
         # nothing looked at since the start, or not for a while; the look itself did not work; seen in trouble once, or between two states
         for code in ('starting', 'stale', 'cannot-look', 'error', 'unit-unknown', 'mounts-unreadable', 'pending', 'unit-between'):
             with self.subTest(code):
-                self.st['watch'] = [{'id': 'player', 'title': 'Media player', 'job': '', 'mount': '', 'drive': False, 'works': None, 'code': code}]
-                self.assertTrue(self.sent()['body'].endswith('1 part did not answer, so something may wait for you.')); os.remove(os.path.join(TMP, 'summary.json'))
+                rows[:] = [row('Player', None, code)]
+                self.assertEqual(a.state()['unseen'], ['Player'], 'Today says it from the same answer')
+                self.assertEqual(sent(), ('Argus could not check everything', '1 part did not answer, so something may wait for you.'))
+                rows.append(row('Books', True, 'ok'))
+                self.assertEqual(sent(), ('Argus could not check everything', 'Argus checked 1 thing all day, and nothing stopped working. 1 part did not answer, so something may wait for you.'))
         for code in ('resting', 'paused'):                 # quiet on purpose
             with self.subTest(code):
-                self.st['watch'][0]['code'] = code
-                self.assertTrue(self.sent()['body'].endswith('Nothing waits for you.')); os.remove(os.path.join(TMP, 'summary.json'))
+                rows[:] = [row('Player', None, code)]
+                self.assertEqual(a.state()['unseen'], [])
+                self.assertEqual(sent(), ('Yesterday: everything worked', 'Nothing stopped working in the last 24 hours. Nothing waits for you.'))
 
     def test_a_section_that_did_not_start_is_broken_and_named(self):
         for pid, name in (('gym', 'Gym'), ('mentor', 'Mentor')):         # Mentor is quiet: it never needs him
