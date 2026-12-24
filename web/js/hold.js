@@ -15,13 +15,13 @@ function holdConfirm(btn, onDone, {ms = 3000, name = '', short = false} = {}) {
   btn.innerHTML = `<span class="hold-ring" aria-hidden="true"></span><span class="hold-label"></span>`;
   const text = $('.hold-label', btn), say = s => { text.textContent = s; };
   say(label); btn.setAttribute('aria-label', `${said} (hold ${secs} seconds to confirm)`);
-  short &&= !eink.on(); let t0 = 0, raf = 0, busy = false, armed = 0, pressed = false, hStep = -1;
+  const brief = () => short && !eink.on(); let t0 = 0, raf = 0, busy = false, armed = 0, pressed = false, hStep = -1;
   const set = p => btn.style.setProperty('--p', p);
   function tick() {
     const p = Math.min(1, (performance.now() - t0) / ms); set(p);
     if (p >= 1) return finish();
     const hs = Math.floor(p * 12); if (hs > hStep) { hStep = hs; haptic.hold(p); }
-    say(`${short ? '' : 'Hold… '}${Math.ceil((1 - p) * ms / 1000)}`); raf = requestAnimationFrame(tick);
+    say(`${brief() ? '' : 'Hold… '}${Math.ceil((1 - p) * ms / 1000)}`); raf = requestAnimationFrame(tick);
   }
   function start() {
     if (busy || t0) return;
@@ -38,7 +38,7 @@ function holdConfirm(btn, onDone, {ms = 3000, name = '', short = false} = {}) {
   }
   async function finish() {
     cancelAnimationFrame(raf); t0 = 0; hStep = -1; clearTimeout(armed); armed = 0; btn.classList.remove('hold-armed'); busy = true;
-    btn.classList.remove('holding'); btn.classList.add('done'); btn.setAttribute('aria-busy', 'true'); say(short ? '…' : 'Working…');
+    btn.classList.remove('holding'); btn.classList.add('done'); btn.setAttribute('aria-busy', 'true'); say(brief() ? '…' : 'Working…');
     look.watch(null); look.react('rest'); haptic.snap();
     try { const r = await onDone(); if (r !== false) haptic.confirm(); look.react(r === false ? 'wince' : 'nod'); } catch (e) { look.react('wince'); throw e; } finally { busy = false; set(0); btn.classList.remove('done'); btn.removeAttribute('aria-busy'); btn.style.minWidth = ''; say(label); }
   }

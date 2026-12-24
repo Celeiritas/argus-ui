@@ -92,6 +92,7 @@ button.realm{font:inherit;font-weight:400;background:none;text-align:left}   /* 
 /* the end of the strip: the weather, Search and Mute sounds. Search loses its keys first when room is short (.tight), and its word on a narrow screen */
 .ends{display:flex;align-items:center;gap:var(--s2);margin-left:auto}
 .findbtn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2)}
+.ends button{border-color:var(--edge);color:var(--snow)}.ends button:hover{border-color:var(--powder)}   /* their edge reads on the bar: 5:1 */
 .findbtn svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .findbtn kbd{border:0;padding:0;font-size:var(--fs-sec);font-weight:400;color:var(--powder)}
 .realms.tight .findbtn kbd{display:none}@media (hover:none){.findbtn kbd{display:none}}
@@ -234,9 +235,10 @@ html.plated nav.chips a:not(.on){background:rgb(12 24 34 / .9);backdrop-filter:b
 html.plated nav.chips a:not(.on):hover{background:var(--card)}
 /* Today's column stands in the middle (4.86.0): the header, the two lines that can come under it, and .home (argus.css) share its edges */
 body.today header{width:min(100%,var(--col) + 2 * var(--s4));margin:0 auto;padding:var(--s2) var(--s4);grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title argus"}
-body.today .title .sub{font-size:var(--fs-sec)}
+body.today .title .sub{font-size:var(--fs-sec);color:#CFE0EB}   /* lighter than elsewhere: in the middle the light of a day sky is behind it (4.5:1, tests/lumina.test.js) */
+@media (min-width:768px) and (max-aspect-ratio:2/1){body.today header{padding-top:var(--s4)}}   /* his red glow stays clear of the bar */
 body.today :is(.people-problem,.phone-hint){max-width:var(--col)}
-@media (max-width:767.98px){body.today header{padding-left:var(--s3);padding-right:var(--s3)}}   /* as main's there */
+@media (max-width:767.98px){body.today header{padding-left:var(--s3);padding-right:var(--s3)}body.today :is(.people-problem,.phone-hint){width:calc(100% - 2 * var(--s3))}}   /* as main's there */
 /* Today on a phone (4.52.0): two short lines, the name with the Desktop/Game switch beside it and the greeting and date under
    them; Argus at 56 px beside both. Watch keeps its own header (the tools need their room). */
 @media (max-width:599.98px){

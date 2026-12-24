@@ -246,7 +246,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .need .nmark img,.need .nmark svg{width:44px;height:44px;display:block}
 .need .nb p{margin:0;color:var(--snow);font-size:var(--fs-body);font-weight:600;line-height:1.35;text-wrap:balance;overflow-wrap:break-word}.need .nb p small{display:block;color:var(--powder);font-size:var(--fs-sec);font-weight:400;line-height:1.4}
 .need .nb p.ndetail{margin-top:2px;color:var(--powder);font-size:var(--fs-sec);font-weight:400;line-height:1.4}   /* the lines under a row's title (4.54.0) */
-.need:is(.alert,.warn){box-shadow:inset 3px 0 0 var(--fault);margin-left:calc(-1 * var(--s2));padding-left:var(--s2)}   /* the bar sits in the panel's own padding, so its mark and words line up with the rows below (4.52.0) */
+.need:is(.alert,.warn){position:relative}.need:is(.alert,.warn)::before{content:"";position:absolute;left:-10px;top:var(--s3);bottom:var(--s3);width:3px;border-radius:3px;background:var(--fault)}   /* the bar stands in the panel's own padding, so its mark and words line up with the rows below (4.52.0) */
 .need .go{display:inline-flex;align-items:center;justify-content:center;min-width:124px;min-height:var(--hit);padding:0 var(--s3);border-radius:8px;background:var(--bolt);color:#081118;font-weight:600;font-size:var(--fs-sec);text-decoration:none;white-space:nowrap}
 .need .go:focus-visible{outline:2px solid var(--powder);outline-offset:3px}
 @keyframes needin{from{opacity:0;translate:-12px 0}to{opacity:1;translate:0 0}}

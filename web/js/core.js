@@ -56,8 +56,8 @@ function play(k) { if (!soundOn) return; try { const a = audio[k]; a.currentTime
 function playOr(k, fallback) { if (!soundOn) return; const a = audio[k]; if (!a || a.error || a.networkState === 3) return fallback && fallback();
   try { const n = a.cloneNode(); n.volume = a.volume; n.play().catch(() => fallback && fallback()); } catch (e) {} }
 function muteLabel() { $$('#mute,#muteMore').forEach(b => b.textContent = soundOn ? 'Mute sounds' : 'Unmute sounds'); fitRealms(); }   // the strip's, and the More sheet's on a phone
-// many sections on a laptop or a phone on its side: before the strip wraps, the pills drop their second line (still read
-// out), then the weather goes, then (4.44.0) the last pills fold into More, never Today or the place you are on. The strip
+// many sections on a laptop or a phone on its side: before the strip wraps, the weather goes (first: Search stays as it is from
+// page to page, 4.86.0), Search drops its keys, the pills their second line (still read out), then (4.44.0) the last pills fold into More, never Today or the place you are on. The strip
 // is always one row inside the screen: nothing scrolls sideways and nothing passes under Mute sounds (it replaced the
 // sideways-scrolling strip of 4.28.0). More always holds the media, the other pages and Settings, so they have a way in at
 // every width.
@@ -68,7 +68,7 @@ function fitRealms() {
   const strip = getComputedStyle(bar).display !== 'none'; drawMore(strip);   // a phone: the bottom bar and its More
   if (!strip || getComputedStyle(bar).flexDirection === 'column') return;    // the ultrawide rail is a column: room for all
   const first = pills[0], over = () => bar.scrollWidth > bar.clientWidth + 1 || mute.getBoundingClientRect().top >= first.getBoundingClientRect().bottom;
-  for (const less of ['tight', 'compact', 'bare']) if (over()) bar.classList.add(less);
+  for (const less of ['bare', 'tight', 'compact']) if (over()) bar.classList.add(less);
   for (let i = pills.length - 1; i > 0 && over(); i--) if (!pills[i].classList.contains('on')) { pills[i].classList.add('over'); drawMore(true); }
 }
 let fitAt; addEventListener('resize', () => { cancelAnimationFrame(fitAt); fitAt = requestAnimationFrame(fitRealms); });
@@ -342,7 +342,7 @@ function visible(list, who = role()) { return who === 'owner' ? list : list.filt
 // This only hides places in the page; it protects nothing. Every address and api/... still answers to anyone who can reach the
 // server: the server's own check comes with sign-in. A learner who opens a place outside her list lands on Today.
 const placeOf = () => side ? here : 'argus';
-// Status v2 of every server plugin (docs/home.md): Today's rows and cards and the counts on the bar.
+// Status v2 of every server plugin (docs/home.md): Today's rows and cards and the count on the bar.
 // id -> its last answer and when that was asked for (`at`); `silent`: it did not answer since, or broke. undefined: still asking, null: refused
 const STATUS = {}, asking = {};                               // asking: id -> its question on the way, one at a time
 function askStatus() {

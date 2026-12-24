@@ -11,7 +11,7 @@ The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, de
   place on a bar or in More has one, and Argus's bell on Today rings without a number.
 - **Where you are** is a teal line: under the place on a computer's bar, over it on a phone's, at the left edge on an ultrawide's rail.
 - **Nothing changes size or place** when it is hovered or pressed, on Today and the bars: only colours change, and the mode switch
-  keeps its width while it is held (`short`, [fx.md](fx.md)).
+  keeps its width while it is held (`short`, [fx.md](fx.md)). Two exceptions there: e-ink mode, and a screen reader's click, use words.
 - **No word under 14 px** on Today and the bars, no name on a bar cut, every word 4.5:1 or better on every wallpaper.
 - `tests/today-look.test.js` measures all of it from 195 to 2560 px wide, on one made-up evening (`tests/look.js`).
 
@@ -217,7 +217,7 @@ Backups, Playground) are kept in `WORDS` under `found_by`, with other words for 
   the page and the scene end above it, so nothing hides behind it.
 - **Wider screens**: the same places as a strip across the top (a rail down the left on an ultrawide, docs/ui-plan.md §14),
   ending in **More**, then **Search** and Mute sounds. The strip is always one row inside the screen (4.44.0): when the places do not
-  fit (a laptop, a phone on its side), Search first drops its *Ctrl K*, then the pills drop their second line (a link's or a coming one's; still read out), then the weather goes, then the last
+  fit (a laptop, a phone on its side), the weather goes first (Today has none, so Search keeps its place from page to page), then Search drops its *Ctrl K*, then the pills their second line (still read out), then the last
   pills fold into More, never Today or the place you are on; widen the window and they come back. Nothing scrolls sideways and
   nothing passes under Mute. More here holds the folded places, the media, the links to other pages and Settings (**Phone
   alerts**, Wallpaper, Edit Today), so Phone
