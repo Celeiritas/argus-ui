@@ -17,7 +17,9 @@ async function places(b, w, h, only = Object.keys(PLACES)) {
     await p.addInitScript(() => { window.moved = {all: 0, frame: 0}; new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.hadRecentInput) return;
       moved.all += e.value; if (e.sources.some(s => s.node && !s.node.parentElement?.closest('#main'))) moved.frame += e.value; })).observe({type: 'layout-shift', buffered: true}); });
     await p.route('**/static/js/core.js*', async r => { await gate; await r.continue(); });
-    await p.goto(BASE + at, {waitUntil: 'commit'}); await p.locator('#toastAct').waitFor({state: 'attached'}); await p.waitForTimeout(400);
+    await p.goto(BASE + at, {waitUntil: 'commit'}); await p.locator('#toastAct').waitFor({state: 'attached'});
+    // what a reader sees first: the browser paints nothing before the styles are there, and on a slow link they come after the words
+    await p.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length, null, {timeout: 15000, polling: 50}); await p.waitForTimeout(200);
     const first = await top(p); go(); await p.waitForFunction(() => document.querySelector('#main').childElementCount, null, {timeout: 15000}); await p.waitForTimeout(1200);
     const last = await top(p), moved = await p.evaluate(() => window.moved);
     // the heading is written by the server and the bar's word by the page, each by the same rule (word_of, wordOf)
