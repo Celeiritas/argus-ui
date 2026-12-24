@@ -1,9 +1,11 @@
-"""Every request gets an answer (4.78.0), without a browser: a nested address points the page's files at LeafyGrove's own address, and a file nobody has is a 404, never the page.
+"""Every request gets an answer (4.78.0), without a browser: a burst of new connections waits in line instead of being turned
+away, a nested address points the page's files at LeafyGrove's own address, and a file nobody has is a 404, never the page.
 
     python3 tests/connect_test.py -v        (tests/run.sh runs it under "== connections"; runs on Windows too)
 
 The server runs in this process on a free port with the real page and theme; nothing outside a temporary folder is touched."""
-import http.client, importlib.util, os, re, shutil, tempfile, threading, unittest
+import http.client, importlib.util, os, re, shutil, socket, tempfile, threading, time, unittest
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +24,24 @@ a.state_for = lambda *_: {}                       # which tasks run does not mat
 def tearDownModule(): shutil.rmtree(TMP, ignore_errors=True)
 
 def serve(srv): threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+class Burst(unittest.TestCase):
+    def test_forty_connections_at_once_all_wait_in_line(self):
+        # the server listens but takes nobody in yet, as when a page's requests arrive faster than it starts threads: past the
+        # length of the line the system drops a new connection, and the browser tries it again only a second later
+        srv = a.Server(('127.0.0.1', 0), a.H); self.addCleanup(srv.server_close)
+        def connect(_):
+            t = time.monotonic()
+            try: return socket.create_connection(srv.server_address, timeout=.9), time.monotonic() - t
+            except OSError: return None, time.monotonic() - t
+        with ThreadPoolExecutor(40) as pool: got = list(pool.map(connect, range(40)))
+        socks = [s for s, _ in got if s]
+        for s in socks: self.addCleanup(s.close)
+        self.assertEqual(len(socks), 40, 'every connection has a place in line')
+        self.assertLess(max(t for _, t in got), .9)
+        serve(srv); self.addCleanup(srv.shutdown)
+        for s in socks: s.settimeout(10); s.sendall(b'GET /static/theme.json HTTP/1.0\r\nHost: localhost\r\n\r\n')
+        for s in socks: self.assertIn(b' 200 ', s.recv(100).split(b'\r\n')[0], 'and gets its answer')
 
 class Addresses(unittest.TestCase):
     @classmethod

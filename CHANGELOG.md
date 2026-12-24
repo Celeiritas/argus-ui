@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.78.0 — 2026-12-24
+
+Every request gets an answer, so a page no longer loses a second or more while it opens.
+
+- **A longer line for new connections.** A page asks for about 50 files, each over its own connection, and the server let only 5 new ones wait. The system dropped the rest, and the browser tried those again only a second later. Now 128 can wait.
+- **A page inside a section asks for its files once.** At an address such as `<base>/ariad-node/board` the browser first looked for the styles, scripts and font one level too deep: 22 needless requests, and each was answered with the whole page. The server now writes the way up into the page itself, for each level of the address, so it is right at `/`, at `/argus/` and behind a front door that cuts `/argus` off.
+- **A file nobody has is a 404.** An address under a section that ends in `.css`, `.js`, `.png`, `.svg`, `.woff2`, `.webp`, `.json` or `.map` answers *not found*, never the page. Links to sections and their sub-pages work as before.
+- Tests: `tests/connect_test.py` (40 connections before the server takes the first, the base at every kind of address, wrong and right files); `tests/plugins.test.js` checks in a browser that a nested address asks for nothing one level too deep.
+
 ## 4.77.0 — 2026-12-19
 
 - **A program that must check in** (`docs/checks.md`): a check can now say `"fresh": {"file": ..., "hours": N}`. The program updates that file after each run that did its job, and Argus says so when it has gone quiet: *has never checked in*, or *has not checked in since Dec 1*. Its card and Watch show it, Argus glares, and one `broke` event goes out (one `recovered` when it checks in again). It needs no unit, so a weekly job or a sync inside a plugin can be watched. Before, a plugin that was installed but never did its work raised nothing at all.
