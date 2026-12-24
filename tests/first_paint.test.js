@@ -1,7 +1,7 @@
 // The right page from the first moment (4.82.0, docs/home.md "The first moment"): the server writes who a section is into the
 // page, so before any script runs the heading, the line under it, the medallion and the layout are the ones that stay. Nothing
 // jumps when the scripts arrive (core.js comes late here, as on a slow link), and a press on the bar marks the place at once.
-const {BASE, check, page, noOverflow, run} = require('./lib');
+const {BASE, check, page, noOverflow, atRest, run} = require('./lib');
 const PLACES = {'': 'LeafyGrove', argus: 'Argus', hermes: 'Argus', mentor: 'Mentor', throne: 'Zeus', memory: 'Mnemosyne', controllers: 'Daedalus', olympus: 'Olympus', phone: 'Phone alerts',
   mail: 'Mail', mealie: 'Mealie', 'mnemosyne-wall': "Mnemosyne's Library", 'demo-server': '', spartamelee: ''};     // '': whatever the test plugin calls itself
 // what a reader sees at the top: the words and the medallion that show, and the layout they stand in
@@ -13,7 +13,9 @@ const top = p => p.evaluate(() => { const h = document.getElementById('hero'), s
 async function places(b, w, h, only = Object.keys(PLACES)) {
   for (const at of only) {
     const p = await page(b, w, h), name = `${at || 'today'} ${w}`; let go; const gate = new Promise(r => { go = r; });
-    await p.addInitScript(() => { window.moved = 0; new PerformanceObserver(l => l.getEntries().forEach(e => { if (!e.hadRecentInput) window.moved += e.value; })).observe({type: 'layout-shift', buffered: true}); });
+    // how much moved in all, and because of what stands around the section's own part (#main fills as its answers come)
+    await p.addInitScript(() => { window.moved = {all: 0, frame: 0}; new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.hadRecentInput) return;
+      moved.all += e.value; if (e.sources.some(s => s.node && !s.node.parentElement?.closest('#main'))) moved.frame += e.value; })).observe({type: 'layout-shift', buffered: true}); });
     await p.route('**/static/js/core.js*', async r => { await gate; await r.continue(); });
     await p.goto(BASE + at, {waitUntil: 'commit'}); await p.locator('#toastAct').waitFor({state: 'attached'}); await p.waitForTimeout(400);
     const first = await top(p); go(); await p.waitForFunction(() => document.querySelector('#main').childElementCount, null, {timeout: 15000}); await p.waitForTimeout(1200);
@@ -21,7 +23,7 @@ async function places(b, w, h, only = Object.keys(PLACES)) {
     if (!first.line.trim()) first.line = last.line;           // kept free for the page: Today greets by the reader's clock, Phone alerts names the device
     if (PLACES[at]) check(first.h1 === PLACES[at], `${name}: the page says ${PLACES[at]} before any script runs ("${first.h1}")`);
     check(JSON.stringify(first) === JSON.stringify(last), `${name}: and the top stays as it was when they have run ${JSON.stringify(first)}${JSON.stringify(first) === JSON.stringify(last) ? '' : ' -> ' + JSON.stringify(last)}`);
-    check(moved < (w === 390 ? .1 : .05), `${name}: nothing jumps (${moved.toFixed(3)})`);
+    check(moved.frame < .05 && (w !== 1440 || moved.all < .05), `${name}: nothing jumps (${moved.frame.toFixed(3)}, with the section's own part ${moved.all.toFixed(3)})`);
     check(p.errors.length === 0 && await noOverflow(p), `${name}: no page errors, no sideways scrolling ${p.errors.join(' | ')}`);
     await p.close();
   }
@@ -37,7 +39,7 @@ async function press(b, w, h, bar) {
   await go(); check(await on() === 'mentor', `${w}: pressed, Mentor is marked before its page is there (${await on()})`);
   await p.evaluate(() => { drawn.tabs = drawn.realms = null; drawNav(); });
   check(await on() === 'mentor', `${w}: and stays marked when the bar is drawn again (${await on()})`);
-  if (bar === '#tabs') { await p.waitForTimeout(400);
+  if (bar === '#tabs') { await atRest(p, '#tabbar');
     check(await p.evaluate(() => { const c = s => { const r = document.querySelector(s).getBoundingClientRect(); return r.left + r.width / 2; }; return Math.abs(c('.tabmark') - c('#tabs [data-id=mentor]')); }) < 2, `${w}: the marker went with it`); }
   await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
   check(await on() === 'home', `${w}: back on the page the browser kept, Today is marked again (${await on()})`);

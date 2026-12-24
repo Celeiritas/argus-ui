@@ -1,7 +1,7 @@
 // On a phone (4.52.0, docs/home.md "On a phone"): Today fits one screen in the owner's order of what matters, and Watch's
 // groups that are all well fold to one line each. Wider screens keep their layout. The fixture: a failed task (so something
 // needs you), then the same page made quiet by routes, as in tests/today-layout.test.js.
-const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const {BASE, check, page, noOverflow, atRest, shot, run} = require('./lib');
 const settled = p => p.waitForFunction(() => { const h = document.querySelector('#main .home'); return h && !/Checking…|Asking every section/.test(h.textContent); });
 const settle = fn => async r => { try { await fn(r); } catch (e) { if (!/closed|disposed/i.test(String(e && e.message))) throw e; } };
 // a player and a link when the server has none (no media.json or links.json in the fixture): since 4.54.0 they are in More, not on Today
@@ -38,6 +38,7 @@ run(async b => {
   if (hd.modes) check(await t.locator('.home-server #modes').count() === 1 && hd.modes.top >= await t.locator('.home-server .now').evaluate(e => e.getBoundingClientRect().bottom), 'the Desktop/Game switch sits beneath the server status');
   // the visual review (2026-11-17): every row's picture and words start on one line, the broken row's red bar inside the card's
   // padding; the card is solid (the scene does not show through), its words 4.5:1 or more on it
+  await atRest(t, '.needlist');        // each section's row slides in as it answers
   const al = await t.evaluate(() => { const s = document.querySelector('.home>.needs.first'), sl = s.getBoundingClientRect().left + s.clientLeft;
     return [...s.querySelectorAll('.need')].map(n => ({alert: n.matches('.alert,.warn'), row: n.getBoundingClientRect().left - sl, mark: n.querySelector('.nmark').getBoundingClientRect().left, words: n.querySelector('.nb').getBoundingClientRect().left})); });
   const spread = k => Math.max(...al.map(a => a[k])) - Math.min(...al.map(a => a[k]));
