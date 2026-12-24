@@ -5,6 +5,7 @@
   * a state asks systemctl once for all the tasks and once for the mode, however many tasks there are
   * whoever asks within TASKS_CACHE seconds, a section too, gets that reading; after it, a new one
   * who waits for a reading that fails gets its error, all at once: a systemctl that hangs never makes a queue of attempts
+  * a slow systemctl is no broken one: the summary and the marks wait for what it says, and a page gets it as soon as it can
   * after every POST, and after a restart by Argus himself, the next state is read again; also when a reading was on its way
   * what decides whether he hears of a failure (the known marks) is never read from memory; a failed reading is not kept
 The server runs in this process; systemctl is a stand-in that counts. Nothing outside a temporary folder is touched."""
@@ -85,10 +86,32 @@ class OneReading(unittest.TestCase):
         self.assertEqual((self.job(), t.is_alive()), ('failed', True), 'who asks after it is read again, and does not wait for the old one')
         go.set(); t.join(10); self.assertEqual((seen, self.job()), (['ok'], 'failed'))
 
-    def test_a_reading_that_takes_long_holds_nobody_who_asks_later(self):
-        self.wait = began, go = threading.Event(), threading.Event(); self.addCleanup(go.set)
-        t = threading.Thread(target=self.job); t.start(); self.assertTrue(began.wait(10)); self.grow_old(); self.units['hermes-0'] = BAD; t0 = time.monotonic()
-        self.assertEqual(self.job(), 'failed'); self.assertLess(time.monotonic() - t0, 5); go.set(); t.join(10); self.assertEqual(self.job(), 'failed', 'the late answer never replaces the newer one')
+    def slow(self, seconds):
+        real = a.read_tasks; self.addCleanup(setattr, a, 'read_tasks', real); began = []
+        def read(): began.append(1); time.sleep(seconds); return real()
+        a.read_tasks = read; return began
+
+    def test_a_slow_systemctl_is_asked_once_and_who_can_wait_gets_what_it_says(self):
+        began, got = self.slow(1.5), []; self.addCleanup(setattr, a, 'plugins', a.plugins); a.plugins = lambda: []
+        with mock.patch.object(a.reading, 'PAGE', .3):
+            ts = [threading.Thread(target=lambda: got.append(a.needs_now())), threading.Thread(target=lambda: got.append(sorted(a.tasks()) == sorted(self.units)))]; [t.start() for t in ts]
+            for _ in range(3):         # three pages, each after the one before gave up; the reading is older than it is kept by then
+                time.sleep(.05); self.grow_old(); said = self.ask('GET', '/api/state')[1]; self.assertEqual([x['file'] for x in said['alerts']], ['tasks'], 'a page cannot wait so long')
+            [t.join(10) for t in ts]
+        self.assertCountEqual(got, [([], 0), True], 'the summary has nothing to be silent about'); self.assertEqual(len(began), 1, 'one question at a time')
+
+    def test_a_page_that_cannot_wait_gets_the_reading_before(self):
+        self.job(); self.slow(1); self.units['hermes-0'] = BAD
+        with mock.patch.object(a.reading, 'PAGE', .3):
+            self.grow_old(); d = self.ask('GET', '/api/state')[1]
+            self.assertEqual((d['alerts'], {j['state'] for j in d['jobs']}), ([], {'ok'}), 'a few seconds old, not an alarm'); self.assertEqual(a.tasks()['hermes-0'][0]['Result'], 'exit-code')
+            a.forget_tasks(); self.assertEqual([x['file'] for x in self.ask('GET', '/api/state')[1]['alerts']], ['tasks'], 'never one from before something was done'); a.tasks()
+            turn, at, answer = a.TASKS_SEEN.last; a.TASKS_SEEN.last = turn, at - a.reading.OLD, answer
+            self.assertEqual([x['file'] for x in self.ask('GET', '/api/state')[1]['alerts']], ['tasks'], 'nor one that is too old')
+
+    def test_the_marks_wait_for_a_slow_systemctl(self):
+        self.units['hermes-0'] = BAD; self.ask('POST', '/api/known', {'job': 'hermes-0', 'on': True}); self.slow(.6)
+        with mock.patch.object(a.reading, 'PAGE', .1): self.assertIn('hermes-0', a.marks_now(), 'a known failure does not buzz because systemctl is slow')
 
     def test_the_known_marks_look_for_themselves(self):
         self.units['hermes-0'] = BAD; self.assertTrue(self.ask('POST', '/api/known', {'job': 'hermes-0', 'on': True})[1]['ok']); self.assertEqual(self.job(), 'failed')
@@ -121,7 +144,7 @@ class OneReading(unittest.TestCase):
             def sc(*args, check=False):
                 if held(args): self.asked.append(('held', *args)); hangs.wait(20); raise subprocess.TimeoutExpired('systemctl', 20)
                 return real(*args, check=check)
-            with self.subTest(what), mock.patch.object(a, 'sc', sc), mock.patch.object(a.reading, 'WAIT', 1):
+            with self.subTest(what), mock.patch.object(a, 'sc', sc), mock.patch.object(a.reading, 'PAGE', 1):
                 self.asked.clear(); a.forget_tasks(); a.modes.clear_cache(); got = []; t0 = time.monotonic()
                 ts = [threading.Thread(target=lambda: got.append((self.ask('GET', '/api/state'), time.monotonic() - t0))) for _ in range(30)]
                 [t.start() for t in ts]; [t.join(40) for t in ts]

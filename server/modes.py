@@ -14,9 +14,10 @@ The host's two modes and their units live in one file on the host, never in the 
 The host rule: Argus only ever starts a switch unit (start --no-block), never a session unit itself. Starting a game session
 from a script while the desktop runs makes a hidden second session (a black screen until a reboot).
 
-probe(sc, name)              -> {"current": id | "unknown", "switching": id | None, "failed": id | None, "modes": [{"id", "label"}],
+probe(sc, name, until=None)  -> {"current": id | "unknown", "switching": id | None, "failed": id | None, "modes": [{"id", "label"}],
                                 "name"}, or None when off. ONE systemctl call for all four units, cached for CACHE_S seconds.
                                 sc None: systemctl gives no answer now, so it is not asked and the mode is unknown.
+                                until: when who asks stops waiting (reading.py); then it is what was read before, or unknown.
 switch(to, sc, sc_ok, name)  -> (HTTP code, ok, msg): one switch at a time, re-probed under its own lock.
 `sc` / `sc_ok` are the server's systemctl --user helpers (argus_ui.sc / sc_ok, with their 20 s timeout)."""
 import json, os, re, subprocess, sys, threading, time
@@ -123,11 +124,11 @@ def parse_show(text, units):
     return {d['Id']: d for d in blocks if d.get('Id') in units}
 
 
-def show(modes, sc, now):
+def show(modes, sc, now, until=None):
     """(when they were asked for, the four units' states) in ONE systemctl call; no states when systemctl fails, hangs or is not
     to be asked (sc None): then the mode is unknown."""
     us = unit_list(modes)
-    try: return _seen.get(lambda: (now, parse_show(sc('show', *us, *[x for p in PROPS for x in ('-p', p)]), us)), now) if sc else (now, {})
+    try: return _seen.get(lambda: (now, parse_show(sc('show', *us, *[x for p in PROPS for x in ('-p', p)]), us)), until, now) if sc else (now, {})
     except Exception: return now, {}
 
 
@@ -172,12 +173,12 @@ def compute(modes, states, asked, now):
     return current, switching, failed
 
 
-def probe(sc, name, now=None):
+def probe(sc, name, now=None, until=None):
     """What the pill shows, or None when the feature is off. Cached for CACHE_S seconds; never holds the server's LOCK."""
     modes = config()
     if not modes: return None
     t = time.monotonic() if now is None else now
-    asked, states = show(modes, sc, t)
+    asked, states = show(modes, sc, t, until)
     with _probe_lock: current, switching, failed = compute(modes, states, asked, t)
     return {'current': current, 'switching': switching, 'failed': failed, 'modes': [{'id': m['id'], 'label': m['label']} for m in modes], 'name': name}
 

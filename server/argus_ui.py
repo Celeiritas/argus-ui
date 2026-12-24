@@ -229,7 +229,7 @@ def plugin_ctx(pid, d):
 def plugin_jobs(prefix=''):
     """ctx.jobs(prefix): the tasks Watch shows (state, last, next, frozen ...) whose unit starts with prefix, so a server
     plugin reads what LeafyGrove already collects instead of running systemctl itself (Memory reads mnemosyne-*)."""
-    fz, seen = frozen(), tasks()
+    fz, seen = frozen(), tasks(reading.page_limit())
     return collapse([info(u, fz, seen) for u in seen if u.startswith(str(prefix))])
 
 @contextlib.contextmanager
@@ -297,7 +297,7 @@ def statuses():
 def needs_now():
     """(what needs the owner now, how many parts did not answer), for the daily summary, which runs without a page open. The
     parts are the sections, and Argus himself while there is something he has no answer about (state()'s `unseen`)."""
-    said, st = statuses(), state()
+    st = state(); said = statuses()       # in this order: the state waits for a slow systemctl, and the sections then have what it read
     return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + bool(st['unseen'])
 
 def left_out():
@@ -608,7 +608,7 @@ TASKS_SEEN = reading.Reading(TASKS_CACHE)
 
 def forget_tasks(): TASKS_SEEN.forget()       # whenever something here may have changed a task
 
-def tasks(): return TASKS_SEEN.get(read_tasks)
+def tasks(until=None): return TASKS_SEEN.get(read_tasks, until)
 
 def info(u, fz, seen):
     p, t = seen[u]; timer = t.get('LoadState') == 'loaded'
@@ -794,9 +794,10 @@ def hushed_now():
     marks, ws = marks_now(), watch.snapshot(WATCH_INTERVAL or 60)
     return lambda e: quiet.hushed(e, ws, marks)
 
-def state(reach=None):
+def state(reach=None, until=None):
+    """All the owner's page shows. until: when a page stops waiting for systemctl (reading.page_limit()); None: wait for what it says."""
     fz, unread = frozen(), []
-    try: seen = tasks()
+    try: seen = tasks(until)
     except (OSError, subprocess.SubprocessError) as e: seen, unread = {}, [no_tasks(e)]       # the pages open without them, and the list says so
     ws = watch.snapshot(WATCH_INTERVAL or 60)
     jobs, words = known_marks(watch.attach(collapse([info(u, fz, seen) for u in seen]), ws), ws), task_words()
@@ -812,7 +813,7 @@ def state(reach=None):
                 unseen=[w['title'] for w in ws if w['works'] is None and w['code'] not in watch.ON_PURPOSE],     # what Argus has no answer about: Today and the summary count him as a part that did not answer
                 alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + left_out() + (watch.refused() if WATCH_ON else []) + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
     d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
-    try: m = modes.probe(None if unread else sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
+    try: m = modes.probe(None if unread else sc, name, until=until)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
     except Exception as e: m = None; print(f'argus-ui: the Desktop / Game mode could not be read: {e}', file=sys.stderr, flush=True)
     if m: d['modes'] = m
     return d
@@ -827,7 +828,7 @@ def state_for(who, people_problem=None, reach=None):
         # his own Today (today.py): the layout he saved in Edit, and one plain line when its file cannot be used. Only here:
         # a learner's state is built from nothing below, so she never gets it (and her page has no Edit)
         lay, why = today.load()
-        return dict(state(reach), **me, people_problem=people_problem, today=lay, today_problem=why)
+        return dict(state(reach, reading.page_limit()), **me, people_problem=people_problem, today=lay, today_problem=why)
     ps = [p for p in plugins() if p['kind'] == 'server' and p['learner']]
     ids = {p['id'] for p in ps}
     return dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=[], watch=[], alerts=[], needs=[], links=[], soon=[],
@@ -1252,7 +1253,7 @@ class H(BaseHTTPRequestHandler):
             return self.out(json.dumps(push.status(self.who, self.trusted, parse_qs(urlsplit(self.path).query).get('device', [''])[0])), 'application/json')
         if p == 'api/devices':                              # the owner's (the role gate: every api/ route not listed); docs/devices.md
             fresh = parse_qs(urlsplit(self.path).query).get('fresh', [''])[0] == '1'
-            try: v = devices.view(lambda: modes.probe(sc, server_name()), fresh=fresh)
+            try: v = devices.view(lambda: modes.probe(sc, server_name(), until=reading.page_limit()), fresh=fresh)
             except Exception as e: v = devices.failed_view(e)          # a plain problem for the page; the real error in the log, once
             return self.out(json.dumps(v), 'application/json', cache='no-store')
         if p == 'api/events': return self.events(parse_qs(urlsplit(self.path).query, keep_blank_values=True))   # the owner's (the role gate: every api/ route not listed)
