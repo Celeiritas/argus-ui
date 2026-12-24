@@ -34,6 +34,7 @@ STALE_DAYS = 8          # the brain job runs weekly: a day of slack, then Home s
 SHELF = 12              # jars on the shelf (the newest); the list under it has them all
 NOTE = 'Jellyfin pauses for about a minute while the snapshot is made.'
 AHEAD = 86400           # a marker up to a day ahead of this clock is another machine's clock: it reads "just now"
+USUAL = 3               # snapshots that say how big one usually is: the ones before the newest
 MAX_BYTES = 2 ** 44     # 16 TB: no weekly PC backup is bigger; a larger number is broken and is never shown
 MAX_SETS = 999
 MARKER_MAX = 65536      # the marker is a few dozen bytes; more than this is not read
@@ -182,6 +183,16 @@ def copy(key, state, kind, say, when_=None):
     (kind, for Home's line and the tests), the one sentence the page shows, and the plain age for Home's line."""
     return dict(key=key, label=NAMES[key], state=state, kind=kind, say=say, age=when_)
 
+def looks_wrong(s):
+    """'it is empty' or 'it is 12 KB, and they are usually 118 MB' when the newest snapshot cannot be a whole one: empty, or
+    under half the usual size (the middle one of the USUAL before it); '' when nothing looks wrong."""
+    if not s: return ''
+    n = s[0]['size']
+    if n == 0: return 'it is empty'
+    usual = sorted([x['size'] for x in s[1:] if x['size']][:USUAL])
+    mid = usual[len(usual) // 2] if usual else 0
+    return f'it is {size_h(n)}, and they are usually {size_h(mid)}' if n * 2 < mid else ''
+
 def server_copy(s, now, job, stale, total_h):
     """Copy 1: the snapshots the server keeps of itself, with what its weekly (brain) job is doing."""
     last = s[0]['at'] if s else None
@@ -197,6 +208,9 @@ def server_copy(s, now, job, stale, total_h):
         return copy('server', 'no', 'none', 'The server has no snapshot of itself yet: its weekly job is paused; press Resume on its card on the Argus page first.'
                     if job and job.get('state') == 'frozen' else
                     'The server has no snapshot of itself yet: hold Back up now to take the first one.' if job else 'The server has no snapshot of itself yet, and no weekly job to take one was found.')
+    wrong = looks_wrong(s)
+    if wrong:
+        return copy('server', 'no', 'wrong', f"The server's newest snapshot of itself, from {ago(last, now)}, looks wrong: {wrong}, so {WATCH}.", a)
     if stale:
         return copy('server', 'stale', 'stale', f"The server's newest snapshot of itself is from {ago(last, now)}, older than a week, so {WATCH}.", a)
     n = len(s)
@@ -286,14 +300,15 @@ def today(v):
     """Home's line, read in two seconds: the server and the PC first (a running backup said first), then the copy outside
     the home. Every combination is in docs/memory.md."""
     sv, pc, off = (next(x for x in v['copies'] if x['key'] == k) for k in ('server', 'pc', 'offsite'))
+    silent = f"no word from your PC's backup for {pc['age'].removesuffix(' ago')}" if pc['kind'] == 'stale' else ''     # stale: always days
     if sv['kind'] == 'fresh' and pc['kind'] == 'fresh': first = f"Backups are fresh: the server {sv['age']}, your PC {pc['age']}."
-    elif sv['kind'] == 'fresh' and pc['kind'] == 'stale':        # the PC is the problem: say so first, the card shows only the start
-        first = f"Check your PC's backup: it last finished {pc['age']}; the server backed up {sv['age']}."
+    elif sv['kind'] == 'fresh' and silent:                        # the PC is the problem: say so first, in a sentence of its own
+        first = f"{silent[0].upper()}{silent[1:]}. The server backed up {sv['age']}."
     else:
         head = {'running': 'Backing up the server now' + (f" (last one: {sv['age']})" if v['stale'] and sv['age'] else ''),
-                'failed': "The server's last backup failed", 'none': 'The server has no backup yet',
+                'failed': "The server's last backup failed", 'none': 'The server has no backup yet', 'wrong': "The server's newest backup looks wrong",
                 'stale': f"The server's backup is older than a week ({sv['age']})", 'fresh': f"The server backed up {sv['age']}"}[sv['kind']]
-        first = head + '; ' + ({'fresh': f"your PC backed up {pc['age']}", 'stale': f"your PC's backup is older than a week ({pc['age']})",
+        first = head + '; ' + ({'fresh': f"your PC backed up {pc['age']}", 'stale': silent,
                                 'unread': "your PC's backup sent word this page cannot read", 'ahead': "your PC's clock looks wrong"}
                                .get(pc['kind'], "no word from your PC's backup yet")) + '.'
     second = {'running': "Copying the server's backups outside your home now.", 'failed': "The copy of the server's backups outside your home failed.",
@@ -301,35 +316,17 @@ def today(v):
               }.get(off['kind'], "The server has no copy outside your home yet.")
     return f'{first} {second}'
 
-def worries(v):
-    """(no_snap, pc_old), the two rules status() and summary_line() share. no_snap: the server has no snapshot AND its
-    mnemosyne-*-brain job exists (a paused one too: that will not fix itself; a failed first try too: it failed, so
-    there is still nothing on the shelf). A running first snapshot is not counted: it fixes itself. Without a brain
-    job there is nothing for the owner to press, so an install without one is never stuck on Check backups (R14).
-    pc_old: the PC's backup is older than STALE_DAYS."""
-    no_snap = bool(v['job']) and any(x['key'] == 'server' and (x['kind'] == 'none' or x['kind'] == 'failed' and v['last'] is None)
-                                     for x in v['copies'])
-    pc_old = any(x['key'] == 'pc' and x['kind'] == 'stale' for x in v['copies'])
-    return no_snap, pc_old
-
 def status(v):
-    """Home's line (today()), and Needs you when the newest snapshot is older than STALE_DAYS or the last run failed."""
+    """Home's line (today()), and Needs you when the last run failed, the newest snapshot is older than STALE_DAYS or looks wrong,
+    the PC's backup is older than STALE_DAYS, or the server has no snapshot AND its mnemosyne-*-brain job exists (a paused one
+    too: that will not fix itself). A running first snapshot is not counted: it fixes itself. Without a brain job there is
+    nothing for the owner to press, so an install without one is never stuck on Check backups (R14)."""
     j = v['job']
-    failed = bool(j and j['state'] == 'failed')
-    no_snap, pc_old = worries(v)                      # nothing on the shelf is bigger than an old PC backup
-    return {'line': today(v), 'needs': failed or v['stale'] or no_snap or pc_old,
-            'action': 'Look at the failed backup' if failed else 'Check backups' if v['stale'] or no_snap else "Check the PC's backup" if pc_old else ''}
-
-def summary_line(v):
-    """The ONE line the daily summary (server/summary.py) adds when backups need a look: worries(), the two rules it
-    shares with status(); '' otherwise. Not every Needs you gets a line: a stale snapshot, or a failed run that still
-    left older snapshots, sends Home to Needs you but adds nothing here. LeafyGrove calls it with view() once a day."""
-    no_snap, pc_old = worries(v)
-    pc = next((x for x in v['copies'] if x['key'] == 'pc'), {})
-    if no_snap and pc_old: return f"Backups: the server has no snapshot yet, and your PC's last backup was {pc['age']}."
-    if no_snap: return 'Backups: the server has no snapshot yet.'
-    if pc_old: return f"Backups: your PC's last backup was {pc['age']}."
-    return ''
+    server, pc = (next(x['kind'] for x in v['copies'] if x['key'] == k) for k in ('server', 'pc'))
+    failed, pc_old = bool(j and j['state'] == 'failed'), pc == 'stale'
+    look = v['stale'] or server == 'wrong' or bool(j) and server == 'none'     # the server's own backup is bigger than an old PC backup
+    return {'line': today(v), 'needs': failed or look or pc_old,
+            'action': 'Look at the failed backup' if failed else 'Check backups' if look else "Check the PC's backup" if pc_old else ''}
 
 def places_file(ctx): return os.path.join(ctx.data_dir, places.NAME)
 

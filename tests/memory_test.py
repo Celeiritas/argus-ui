@@ -337,11 +337,11 @@ class Status(Base):
         self.marker(fresh)
         self.assertEqual(line(), 'Backups are fresh: the server 2 days ago, your PC yesterday. The server has no copy outside your home yet.')
         self.marker(old)
-        self.assertEqual(line(), "Check your PC's backup: it last finished 40 days ago; the server backed up 2 days ago. The server has no copy outside your home yet.")
+        self.assertEqual(line(), "No word from your PC's backup for 40 days. The server backed up 2 days ago. The server has no copy outside your home yet.")
         self.marker({'at': '2026-11-19T03:00:00'})
         self.assertEqual(line(datetime(2026, 11, 20)), "The server's backup is older than a week (12 days ago); your PC backed up 21 hours ago. The server has no copy outside your home yet.")
         self.marker(old)
-        self.assertEqual(line(datetime(2026, 11, 20)), "The server's backup is older than a week (12 days ago); your PC's backup is older than a week (50 days ago). The server has no copy outside your home yet.")
+        self.assertEqual(line(datetime(2026, 11, 20)), "The server's backup is older than a week (12 days ago); no word from your PC's backup for 50 days. The server has no copy outside your home yet.")
         self.marker(fresh); self.jobs[1]['state'] = 'failed'
         self.assertEqual(line(), "The server's last backup failed; your PC backed up yesterday. The server has no copy outside your home yet.")
         self.jobs[1]['state'] = 'running'
@@ -364,7 +364,7 @@ class Status(Base):
         self.marker({'at': '2026-10-01T03:00:00'})                               # server fresh, PC 40 days
         st = m.status(self.view())
         self.assertTrue(st['needs']); self.assertEqual(st['action'], "Check the PC's backup")
-        self.assertTrue(st['line'].startswith("Check your PC's backup: it last finished 40 days ago; the server backed up 2 days ago."), st['line'])
+        self.assertTrue(st['line'].startswith("No word from your PC's backup for 40 days. The server backed up 2 days ago."), st['line'])
         self.marker({'at': '2026-11-09T03:00:00'})                              # the PC fresh again: calm
         self.assertEqual((m.status(self.view())['needs'], m.status(self.view())['action']), (False, ''))
         self.marker({'at': '2026-10-01T03:00:00'})                              # both old: the server's action wins
@@ -377,7 +377,7 @@ class Status(Base):
         self.marker({'at': '2026-10-01T03:00:00'})                                 # and the PC is 40 days old
         st = m.status(self.view())
         self.assertEqual((st['needs'], st['action']), (True, 'Check backups'))
-        self.assertEqual(st['line'].split('.')[0], "The server has no backup yet; your PC's backup is older than a week (40 days ago)")
+        self.assertEqual(st['line'].split('.')[0], "The server has no backup yet; no word from your PC's backup for 40 days")
         self.marker({'at': '2026-11-09T03:00:00'})                                 # PC fresh, server still none: still asks
         self.assertEqual(m.status(self.view())['action'], 'Check backups')
 
@@ -407,57 +407,49 @@ class Status(Base):
         os.remove(os.path.join(self.mn, 'last-backup.json'))
         self.assertIn("no word from your PC's backup yet", m.status(self.view())['line'])
 
+    def test_a_first_try_that_failed_needs_you_one_that_runs_does_not(self):
+        self.write(m.CONFIG, {'folder': os.path.join(self.tmp, 'empty')}); self.marker({'at': '2026-11-09T03:00:00'})
+        self.jobs[1]['state'] = 'failed'; st = m.status(self.view())
+        self.assertEqual((st['needs'], st['action']), (True, 'Look at the failed backup'))
+        self.jobs[1]['state'] = 'running'; self.assertFalse(m.status(self.view())['needs'], 'it fixes itself')
+
+    def test_the_pc_after_eight_days_is_fine_after_nine_it_is_not(self):
+        for at, needs in (('2026-11-02T03:00:00', False), ('2026-11-01T03:00:00', True)):
+            with self.subTest(at=at): self.marker({'at': at}); self.assertEqual(m.status(self.view())['needs'], needs)
+
     def test_running_over_an_old_snapshot_says_how_old(self):
         self.marker({'at': '2026-11-19T03:00:00'}); self.jobs[1]['state'] = 'running'
         self.assertEqual(m.status(self.view(datetime(2026, 11, 20)))['line'],
                          "Backing up the server now (last one: 12 days ago); your PC backed up 21 hours ago. The server has no copy outside your home yet.")
         self.assertTrue(m.status(self.view(datetime(2026, 11, 20)))['needs'])
 
-class SummaryLine(Base):
-    """4.43: the ONE line the 08:00 summary adds (server/summary.py), from worries(), the two rules it shares with Needs
-    you. Each case with a line failed on ea1170a (there was no summary_line)."""
-    def marker(self, obj): self.write(os.path.join(self.mn, 'last-backup.json'), obj)
-    def line(self, now=NOW): return m.summary_line(self.view(now))
-    def empty(self): self.write(m.CONFIG, {'folder': os.path.join(self.tmp, 'empty')})
+class LooksWrong(Base):
+    """A newest snapshot that cannot be a whole one: empty, or under half the usual size."""
+    def shelf(self, *sizes):          # newest first, one a week
+        d = tempfile.mkdtemp(dir=self.tmp); self.write(m.CONFIG, {'folder': d})
+        for i, n in enumerate(sizes):
+            with open(os.path.join(d, f'Server-brain_2026-{"11-08 11-01 10-25 10-18".split()[i]}_0400.tar.gz'), 'wb') as f: f.write(b'x' * n)
+        v = self.view()
+        return next(c for c in v['copies'] if c['key'] == 'server'), m.status(v)
 
-    def test_fine_says_nothing(self):
-        self.marker({'at': '2026-11-09T03:00:00'})
-        self.assertEqual(self.line(), '')
-        os.remove(os.path.join(self.mn, 'last-backup.json'))
-        self.assertEqual(self.line(), '', "no word from the PC yet is not a PC that is late")
+    def test_an_empty_one(self):
+        for sizes in ((0,), (0, 900, 900)):
+            with self.subTest(sizes=sizes):
+                c, st = self.shelf(*sizes)
+                self.assertEqual((c['state'], c['kind']), ('no', 'wrong'))
+                self.assertEqual(c['say'], f"The server's newest snapshot of itself, from 2 days ago (Sunday, 4:00 AM), looks wrong: it is empty, so {WATCH}.")
+                self.assertEqual((st['needs'], st['action']), (True, 'Check backups'))
+                self.assertTrue(st['line'].startswith("The server's newest backup looks wrong; "), st['line'])
 
-    def test_no_snapshot(self):
-        self.empty(); self.marker({'at': '2026-11-09T03:00:00'})
-        self.assertEqual(self.line(), 'Backups: the server has no snapshot yet.')
-        self.jobs[1]['state'] = 'frozen'
-        self.assertEqual(self.line(), 'Backups: the server has no snapshot yet.', 'a paused job: still said')
-        self.jobs[1:] = []
-        self.assertEqual(self.line(), '', 'no brain job: nothing to say (the same rule as Needs you)')
+    def test_under_half_the_usual_size(self):
+        c, st = self.shelf(449, 900, 900, 10)
+        self.assertIn('looks wrong: it is 449 bytes, and they are usually 900 bytes, so', c['say']); self.assertTrue(st['needs'])
+        for sizes in ((450, 900, 900), (900,), (900, 0), (449, 500, 500, 900)):       # half is enough; nothing to compare with; the usual one, not the biggest
+            with self.subTest(sizes=sizes): self.assertEqual(self.shelf(*sizes)[0]['kind'], 'fresh')
 
-    def test_a_failed_first_try_is_no_snapshot_a_running_one_is_not(self):
-        # review F2 (fix round 1): a brain job that fails every night with nothing on the shelf got NO line on 0b294e4,
-        # while a healthy job that had not run yet did. A running first snapshot stays quiet: it fixes itself.
-        self.empty(); self.marker({'at': '2026-11-09T03:00:00'})
-        self.jobs[1]['state'] = 'failed'
-        self.assertEqual(self.line(), 'Backups: the server has no snapshot yet.')
-        self.assertEqual(m.status(self.view())['action'], 'Look at the failed backup', 'Home keeps its own label')
+    def test_not_while_a_new_one_is_being_made(self):
         self.jobs[1]['state'] = 'running'
-        self.assertEqual(self.line(), '')
-        os.remove(m.CONFIG); self.jobs[1]['state'] = 'failed'           # back to the fixture's three snapshots
-        self.assertEqual(self.line(), '', 'a failed run that left older snapshots: Needs you, but no summary line')
-        self.assertTrue(m.status(self.view())['needs'])
-
-    def test_pc_eight_days_is_fine_nine_is_not(self):
-        self.marker({'at': '2026-11-02T03:00:00'})                    # 8 days: the card and Home still call it fresh
-        self.assertEqual(self.line(), '')
-        self.assertFalse(m.status(self.view())['needs'])
-        self.marker({'at': '2026-11-01T03:00:00'})                    # 9 days: older than STALE_DAYS
-        self.assertEqual(self.line(), "Backups: your PC's last backup was 9 days ago.")
-        self.assertEqual(m.status(self.view())['action'], "Check the PC's backup", 'the same moment Home says it')
-
-    def test_both_in_one_line(self):
-        self.empty(); self.marker({'at': '2026-11-01T03:00:00'})
-        self.assertEqual(self.line(), "Backups: the server has no snapshot yet, and your PC's last backup was 9 days ago.")
+        self.assertEqual(self.shelf(10, 900, 900)[0]['kind'], 'running')
 
 class Words(Base):
     """1.1.0: what the owner reads has no status words and never the word 'secrets', in every state the tests can make."""

@@ -149,8 +149,8 @@ run(async b => {
         server: `The server took its newest snapshot of itself 2 days ago (${stamp(day(2, 4), 2)}) and keeps 2 of them, 2.6 KB in all.`,
         pc: `Your PC's weekly backup last finished 12 days ago (${stamp(day(12, 5), 12)}), older than a week, so check its scheduled task on your PC; ${KEYS}.`,
         offsite: "The server's backups are not copied outside your home yet: the job that will do that is planned but not built."},
-        marks: '✓!✕', today: "Check your PC's backup: it last finished 12 days ago; the server backed up 2 days ago. The server has no copy outside your home yet.", needs: true,
-        action: "Check the PC's backup", verdict: "Check your PC's backup"}];
+        marks: '✓!✕', today: "No word from your PC's backup for 12 days. The server backed up 2 days ago. The server has no copy outside your home yet.", needs: true,
+        action: "Check the PC's backup", verdict: "No word from your PC's backup for 12 days."}];
     for (const s of scenarios) {
       scenario(s);
       const q = await page(b, 412, 915);
