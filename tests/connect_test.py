@@ -5,7 +5,7 @@ section that breaks says so in its status (4.79.0).
     python3 tests/connect_test.py -v        (tests/run.sh runs it under "== connections"; runs on Windows too)
 
 The server runs in this process on a free port with the real page and theme; nothing outside a temporary folder is touched."""
-import contextlib, http.client, importlib.util, io, json, os, re, shutil, socket, tempfile, threading, types, unittest
+import contextlib, http.client, importlib.util, io, json, os, re, shutil, socket, tempfile, threading, time, types, unittest, unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin
 
@@ -86,11 +86,16 @@ class Addresses(unittest.TestCase):
                 code, ctype, body = self.get(p)
                 self.assertEqual((code, ctype), (200, 'text/html; charset=utf-8')); self.assertIn('<title>LeafyGrove</title>', body)
 
+    def part(self):
+        # a server plugin called "part", as load_server_plugins() leaves one; each test gives it its get
+        a.PLUGIN_DIR['part'] = TMP; a.STATUS_LOCKS['part'] = threading.Lock()
+        for d in (a.PLUGIN_DIR, a.STATUS_LOCKS, a.SERVER_PLUGINS): self.addCleanup(d.pop, 'part', None)
+
     def test_a_section_that_breaks_is_not_one_with_nothing_to_say(self):
         def boom(): raise RuntimeError('a plugin bug')
         none, broke = {'line': None, 'needs': False, 'action': ''}, {'line': None, 'needs': False, 'action': '', 'failed': True}
         fine = {'line': 'All fine', 'needs': False, 'action': ''}
-        a.PLUGIN_DIR['part'] = TMP; self.addCleanup(a.PLUGIN_DIR.pop, 'part'); self.addCleanup(a.SERVER_PLUGINS.pop, 'part', None)
+        self.part()
         for what, get, want in (('it raises', boom, broke), ('its answer is not (status, obj)', lambda: 'x', broke), ('it answers 500', lambda: (500, {'line': 'x'}), broke),
                                 ('it says so itself', lambda: (200, {'line': 'x', 'needs': True, 'failed': True}), broke),
                                 ('it has no status', lambda: (404, {'ok': False}), none), ('it has no line', lambda: (200, {'line': None}), none),
@@ -100,5 +105,22 @@ class Addresses(unittest.TestCase):
                 a.SERVER_PLUGINS['part'] = types.SimpleNamespace(get=lambda path, query, ctx: get())
                 with contextlib.redirect_stderr(io.StringIO()): code, _, body = self.get('/argus/api/part/status')
                 self.assertEqual((code, json.loads(body)), (200, want))
+
+    def test_a_section_that_hangs_keeps_one_thread_not_all_of_them(self):
+        # pages give up on a slow status and ask again; each new ask must not enter the plugin that hangs
+        self.part(); inside, end = [], threading.Event(); self.addCleanup(end.set)
+        def get(path, query, ctx): inside.append(path); end.wait(30); return 200, {'line': 'All fine'}
+        a.SERVER_PLUGINS['part'] = types.SimpleNamespace(get=get)
+        with unittest.mock.patch.object(a, 'STATUS_WAIT', .2), contextlib.redirect_stderr(io.StringIO()):
+            first = threading.Thread(target=self.get, args=('/api/part/status',)); first.start()
+            for _ in range(200):
+                if inside: break
+                time.sleep(.01)
+            with ThreadPoolExecutor(20) as pool: got = list(pool.map(lambda _: self.get('/api/part/status'), range(a.MAX_CONNECTIONS + 12)))
+        self.assertEqual({(c, json.loads(b).get('failed')) for c, _, b in got}, {(200, True)}, 'each is told that the section did not answer')
+        self.assertEqual(inside, ['status'], 'one call is inside the plugin, however often it is asked')
+        self.assertEqual(self.get('/api/state')[0], 200, 'and the rest of LeafyGrove answers')
+        end.set(); first.join(10)
+        self.assertEqual(json.loads(self.get('/api/part/status')[2])['line'], 'All fine', 'it is asked again once the call that hung has ended')
 
 if __name__ == '__main__': unittest.main()

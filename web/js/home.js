@@ -81,11 +81,11 @@ const home = (() => {
     if (modeControl?.querySelector('.holding, .hold-armed, [aria-busy="true"]')) return;
     // Edit Today pressed in More on another page comes here as <base>/#edit: it opens once (the address loses the #edit)
     if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); if (role() === 'owner') return todayEdit.start(); }
-    const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && STATUS[p.id] === undefined);
+    const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && (STATUS[p.id] === undefined || STATUS[p.id]?.late));
     const total = list.reduce((t, n) => t + n.n, 0);              // every failed task and every alert counts, as on the bar
-    // sections that did not answer may need him; a quiet one never does. While the server is silent it all speaks of then
+    // sections that did not answer may need him; a quiet one never does. Once what shows is old, it all speaks of then
     const silent = PLUGINS.filter(p => STATUS[p.id]?.silent && !isQuiet(p.id)).length;
-    const you = (n, one) => live.ok ? `${n} ${one ? 'needs' : 'need'} you` : `${n} needed you at ${clock(live.since)}`;
+    const you = (n, one) => !live.old ? `${n} ${one ? 'needs' : 'need'} you` : `${n} needed you at ${clock(live.since)}`;
     const state = asking && !total ? 'Asking every section…'
       : [total && you(plural(total, 'thing'), total === 1), silent && `${plural(silent, 'part')} did not answer`].filter(Boolean).join(' · ') || you('Nothing', true);
     const keys = new Set(list.map(n => n.key));
@@ -115,13 +115,12 @@ const home = (() => {
       ul.insertBefore(li, ul.children[i] || null);
       li.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(12px)'}], {duration: 200, easing: 'ease-in', fill: 'forwards'}).finished.then(() => li.remove(), () => li.remove()); });
     wireFixes();                           // the fix buttons are press-and-hold (holdConfirm), as on Watch
-    if (!live.ok) sendersLook();
+    sendersLook();                         // off while the server is silent; a Mark as known still waiting for its answer keeps its busy look (round-5 N2)
     back();                                // after the leaving rows went in (inert: never a twin) and the fix buttons took their labels
-    knownBusy.forEach(j => knownLook(j, true));   // a Mark as known still waiting for its answer keeps its busy look (round-5 N2)
     if (had > 0 && !list.length) look.react('content');       // Needs you just emptied: Argus gives a slow, contented blink
     had = list.length; seen = keys;
   }
-  function show() { draw(); askStatus().then(draw); }      // the 15 s refresh calls this too: draw from what we know, then ask again
+  function show() { draw(); askStatus(); }      // the 15 s refresh calls this too: draw from what we know, then ask again (it draws the answers)
   // the greeting by the viewer's clock, then the date and the weather (core.js render() puts it under the name)
   function greet() {
     const h = new Date().getHours(), wx = ($('#wxText')?.textContent || '').trim();

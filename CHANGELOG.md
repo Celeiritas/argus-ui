@@ -4,12 +4,14 @@
 
 Old news never looks new. Before, a page whose server had gone away read the same after 38 seconds, green marks and all, and a section that broke simply vanished from Today.
 
-- **When the server stops answering**, one line under the bar says since when: *The server has not answered since 9:41 PM. What you see is from then.* (with the server's own name). It comes at the second miss in a row, within 35 seconds, on every page, and stays in sight on a scrolled one. The green marks go grey, Today's heading and More speak of that time (*Nothing needed you at 9:41 PM*), and the buttons that send are off: a press says why nothing was sent. The next good answer clears it all.
-- **An error is not an answer.** A server error was taken as the page's state; now it counts as a miss, and so does no answer within 12 seconds.
+- **When the server stops answering**, one line under the bar says so: *The server does not answer. What you see is from 9:41 PM.* (with the server's own name). It comes at the second miss in a row, within 35 seconds, on every page, also while a press still waits, and stays in sight on a scrolled page. The green marks go grey, Today's heading and More speak of that time (*Nothing needed you at 9:41 PM*), and the buttons that send are off: a press says why nothing was sent. The next good answer clears it all. One lost or slow request says nothing: the page asks again a second later.
+- **An error is not an answer.** A server error was taken as the page's state; now it counts as a miss, and so does no answer within 8 seconds. When the server refuses the page, the line gives its own words.
 - **When one section breaks**, it keeps its place on Today: *Zeus did not answer. Last said at 9:41 PM: 1 deploy waiting.* The heading adds *2 parts did not answer*, and never says *Nothing needs you* meanwhile. Mentor, which never needs you, keeps its marked line but is not counted.
-- **A page nobody sees asks nothing**, and asks at once when it is seen again.
+- **A section that hangs** keeps one thread of the server busy, not one more at each refresh until none is left for the page itself.
+- **A page nobody sees asks nothing**, and asks at once when it is seen again. When that answer takes more than a second and a half, the page says from when it is: *What you see is from 9:41 PM. Asking again…*
+- **So a page in the background no longer chimes** when a task fails: the chime plays when you look at the page again. Phone alerts are not changed.
 - For plugins (`docs/leafy-plugin.md`): a section's status can say `"failed": true` (LeafyGrove says it for a plugin that breaks) and `"news": false`; a page script has `api.live` and the event `leafy-live`.
-- Tests: `tests/silence.test.js` (browser) and a check of the status answer in `tests/connect_test.py`.
+- Tests: `tests/silence.test.js` (browser) and checks of the status answer and of a section that hangs in `tests/connect_test.py`.
 
 ## 4.78.0 — 2026-12-24
 

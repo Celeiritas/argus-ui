@@ -3,7 +3,7 @@
 #   Open it at http://<host>:8095, or anywhere on your tailnet with:  tailscale serve --bg --set-path /argus http://127.0.0.1:8095
 # Powers on the page: Medusa freezes/thaws a task (stop + pause its timer; thaw restores it), Zeus's bolt runs/restarts it.
 # Which agents exist, their names and the page title come from the theme (static/theme.json).
-import json, os, re, socket, subprocess, sys, threading, mimetypes, ipaddress, importlib.util, inspect, traceback, types
+import contextlib, json, os, re, socket, subprocess, sys, threading, mimetypes, ipaddress, importlib.util, inspect, traceback, types
 from urllib.parse import urlsplit, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
@@ -70,6 +70,8 @@ mimetypes.add_type('model/gltf-binary', '.glb'); mimetypes.add_type('application
 mimetypes.add_type('application/wasm', '.wasm'); mimetypes.add_type('font/woff2', '.woff2')
 SERVER_PLUGINS = {}      # id -> the loaded plugin.py module (load_server_plugins, at startup)
 PLUGIN_LOCKS = {}        # id -> lock: one POST at a time per plugin, like the powers' LOCK
+STATUS_LOCKS = {}        # id -> lock: one status call at a time per plugin (alone())
+STATUS_WAIT = 6          # seconds a status waits for the one before it: longer than a slow plugin takes (Mail 5), shorter than the page waits (12)
 PLUGIN_DIR = {}          # id -> the folder its plugin.py was loaded from (bundled or yours)
 PLUGIN_BODY = {}         # id -> its POST size limit ("max_body" in plugin.json, 4.23.0)
 
@@ -216,6 +218,15 @@ def backups_line():
     if p is None or not callable(getattr(p, 'summary_line', None)): raise LookupError('the Memory plugin is not loaded')
     return p.summary_line(p.view(plugin_ctx('memory', PLUGIN_DIR['memory'])))
 
+@contextlib.contextmanager
+def alone(pid):
+    """A plugin's status, one call at a time. Every open page asks for it every 15 s and gives up on a slow one, but the call
+    itself goes on: a plugin that hangs (a read on a drive that is gone) would keep one more thread and connection each time,
+    until none is left for anyone (MAX_CONNECTIONS)."""
+    if not STATUS_LOCKS[pid].acquire(timeout=STATUS_WAIT): raise TimeoutError(f'its last status call has not ended after {STATUS_WAIT} s more')
+    try: yield
+    finally: STATUS_LOCKS[pid].release()
+
 def load_server_plugins():
     """Import each server plugin's plugin.py by path and call its init(ctx) once. One that fails is logged and
     skipped; the rest of LeafyGrove starts. A newly installed server plugin needs a restart (static ones don't)."""
@@ -231,7 +242,7 @@ def load_server_plugins():
         except Exception:
             print(f'argus-ui: skipped server plugin {pid}: it failed to load\n{traceback.format_exc()}', file=sys.stderr, flush=True)
             SERVER_FAILED.add(pid); continue
-        SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
+        SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); STATUS_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
         print(f'argus-ui: loaded server plugin {pid} {p["version"]}'.rstrip() + (' (bundled)' if p['bundled'] else ''), file=sys.stderr, flush=True)
 
 # Headers on every plugin file: a sandboxed, opaque origin (even when opened in its own tab) that can't
@@ -1027,6 +1038,8 @@ class H(BaseHTTPRequestHandler):
             try:
                 if verb == 'post':
                     with PLUGIN_LOCKS[pid]: res = fn(*args, **kw)
+                elif path == 'status':
+                    with alone(pid): res = fn(*args, **kw)
                 else: res = fn(*args, **kw)
                 if verb == 'get' and path != 'status' and isinstance(res, tuple) and len(res) == 3 and isinstance(res[1], (bytes, bytearray)):
                     return self.plugin_file_answer(*res)          # (200, bytes, {'type', 'name'}): a file, 4.68.0
@@ -1038,7 +1051,7 @@ class H(BaseHTTPRequestHandler):
                 if path != 'status': return self.deny(500, 'plugin error')
         if verb == 'get' and path == 'status':        # reserved: Home's line (+ needs, a verb-first action), or null; never an error
             d = r[1] if r and 200 <= r[0] < 300 and isinstance(r[1], dict) else {}
-            # it raised, answered 500 or says so itself: "failed", so the page keeps what it last said instead of taking it for
+            # it raised, hangs, answered 500 or says so itself: "failed", so the page keeps what it last said instead of taking it for
             # a section with nothing to say (4.79.0)
             failed = callable(fn) and not r or bool(r) and r[0] >= 500 or d.get('failed') is True
             if failed: d = {}
