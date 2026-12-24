@@ -35,7 +35,7 @@ async function today(b, w, h, where = '') {
   return p;
 }
 // Today's lines (one per section with news), and More: the More button that is showing (the strip's or the bottom bar's)
-const tiles = p => p.locator('#main .newslist .qline').evaluateAll(as => as.map(a => a.dataset.id));
+const tiles = p => p.locator('#main .newslist .qline[data-id]').evaluateAll(as => as.map(a => a.dataset.id));
 const moreBtn = p => p.locator('[data-more]:visible').first();
 async function openMore(p) { await moreBtn(p).click(); await p.locator('#moreSheet[open]').waitFor({timeout: 3000}); }
 async function closeMore(p) { if (await p.locator('#moreSheet[open]').count()) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } }
