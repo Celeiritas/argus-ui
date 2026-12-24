@@ -381,7 +381,8 @@ function taskItem(j) {
 function alertItem(a) {
   const k = ownerKey(a.job), g = S.personas.find(p => p.key === k), name = g ? g.name : k, watch = g && !SIDE.includes(k);
   return {agent: k, who: g ? onArgus(k) : a.job, when: sinceText(a.since),
-    did: `Passes on what ${name} raised.`, can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
+    did: k === 'argus' ? 'Found this himself, and cannot fix it.' : `Passes on what ${name} raised.`,
+    can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : k === 'argus' ? 'Look at it on the server.' : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
     label: a.link ? `Open ${sectionName(a.link)}` : `Open ${wordOf('argus')}`, href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
 }
 // S.needs with those words: `key` and `what` are the row's id and title; the rest of a row (level, detail, place, n, also) as it came
@@ -756,7 +757,7 @@ function worksLine(j) {
 function checkRow(w) {
   const st = w.fixing ? ['busy', 'Restarting…'] : w.works === true ? ['ok', w.again ? 'Works again' : 'Works']
     : w.works === false ? ['bad', w.drive ? w.reason : w.code === 'unit-down' ? 'Not running' : `Running, but not working: ${w.reason}`]
-    : ['unknown', `Not known yet${w.reason ? `: ${w.reason}` : ''}`];
+    : ['unknown', `Not known yet${w.reason ? `: ${w.reason}` : ''}${w.note ? ` ${w.note}` : ''}`];
   return `<li class="crow ${st[0]}" data-check="${esc(w.id)}"><span class="cdot" aria-hidden="true"></span><span class="cw"><b>${esc(w.title)}</b><span>${esc(st[1])}${w.since && !w.fixing ? ` · ${esc(sinceText(w.since))}` : ''}</span></span></li>`;
 }
 // "What happened lately": the newest 10 events (api/events) as plain sentences, each with a relative and an exact time.

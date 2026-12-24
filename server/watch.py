@@ -40,6 +40,7 @@ NOT_ON_DRIVE = 'not-on-drive'   # dead-copy found through container.mount: its o
 SETTLE = 90                 # seconds a restarted program gets before "the restart did not help"
 BETWEEN = 'between'         # is_active(): starting, reloading or stopping, cannot tell yet
 MAX_FRESH_HOURS = 24 * 366  # a check-in that may be up to a year apart: anything longer is a typo
+UNSEEN = ('starting', 'stale')         # unknown because nothing has looked: not since the start, or not for a while (snapshot)
 ON_PURPOSE = ('paused', 'resting')   # why a check does not look: nothing is wrong, and nothing is asked of the owner
 
 # ---------- the words (plain, for a non-programmer) ----------
@@ -260,11 +261,22 @@ def evaluate(c, env, hold=None):
         return result(c, None, 'error', 'The check itself could not run.')
 
 
+def at_work(c, env):
+    """The first unit of the check's quiet_while that is at work now (a oneshot at work is "activating"), or None."""
+    return next((u for u in c.get('quiet_while') or [] if env.is_active(u) in (True, BETWEEN)), None)
+
+
+def stopped_for(unit, env):
+    """The job at work now that stops `unit` on purpose, or None. A check stands for its `unit`; without one, for what its fix restarts."""
+    mine = [c for c in load_checks()[0] if unit in ([c['unit']] if c.get('unit') else (c.get('fix') or {}).get('restart', []))]
+    return next(filter(None, (at_work(c, env) for c in mine)), None)
+
+
 def _evaluate(c, env, hold=None):
     unit = c.get('unit')
     if unit and env.is_frozen(unit): return result(c, None, 'paused', 'Paused on purpose (frozen).')
-    busy = next((u for u in c.get('quiet_while') or [] if env.is_active(u) in (True, BETWEEN)), None)     # a oneshot at work is "activating"
-    if busy: return result(c, None, 'resting', f'Rests until {busy} has finished.')
+    busy = at_work(c, env)
+    if busy: return result(c, None, 'resting', f'Rests until {busy} has finished.', busy=busy)
     if unit:
         a = env.is_active(unit)
         if a == BETWEEN: return result(c, None, 'unit-between', 'Starting or stopping; looking again next round.')
@@ -578,31 +590,36 @@ def handle(c, r, env, auto, trial, now, drive_down, settle, restarted):
 
 
 def repair(c, r, env, settle, restarted, say, reason, url, by='argus'):
-    """The approved restart, once: each unit at most once per round, never a frozen one, never while another fix is restarting the
-    same unit. A restart call that hangs or raises counts as a restart that did not work. Then up to `settle` seconds for the
-    program to work again (it stops early). It runs in its own thread (start_repair): it changes no saved state and raises no
-    event itself, it returns what happened, and the loop's thread applies that (apply_repair).
+    """The approved restart, once: each unit at most once per round, never a frozen one, never one that a job at work stops on
+    purpose (quiet_while, asked again here: the last round's answer can be a minute old), never while another fix is restarting
+    the same unit. A restart call that hangs or raises counts as a restart that did not work. Then up to `settle` seconds for the
+    program to work again (it stops early, also when its check begins to rest: that says nothing about the restart). It runs in
+    its own thread (start_repair): it changes no saved state and raises no event itself, it returns what happened, and the loop's
+    thread applies that (apply_repair).
     by='owner': the owner pressed the fix on the page (owner_fix); the same restart and the same wait, his words in the event."""
     id_, mine, went = c['id'], [], []
     try:
-        for u in c['fix']['restart']:
-            frozen = env.is_frozen(u)
+        busy = at_work(c, env)                    # its own program is stopped on purpose: nothing of its fix runs
+        for u in [] if busy else c['fix']['restart']:
+            frozen, job = env.is_frozen(u), stopped_for(u, env)
             with _lock:
                 if u in restarted or u in INFLIGHT: went.append(u); continue    # restarted this round already, or being restarted now
-                if frozen: continue
+                if frozen or job: busy = busy or job; continue
                 restarted.add(u); INFLIGHT.add(u); mine.append(u)
             try: ok, msg = env.restart(u)
             except Exception as e: ok, msg = False, f'{type(e).__name__}: {e}'
             if ok: went.append(u)
             else: log(f'restart of {u} failed: {msg}')
         out = dict(c=c, r=r, by=by, say=say, reason=reason, url=url, at=env.now())
+        if busy and not (went or mine): return dict(out, kind='rested', sent=False, busy=busy)
         if not went: return dict(out, kind='cmdfail')
         with _lock: SENT.add(id_)                 # from now on the page says "Restarting it now" (and the 90 seconds start)
         end = env.now() + settle
         r2 = evaluate(c, env)
-        while r2['works'] is not True and env.now() < end:
+        while r2['works'] is not True and r2['code'] != 'resting' and env.now() < end:
             env.sleep(min(3, max(0.0, end - env.now()))); r2 = evaluate(c, env)
         if r2['works'] is True: return dict(out, kind='fixed', r=r2, done=env.now())
+        if r2['code'] == 'resting': return dict(out, kind='rested', sent=True, busy=r2['busy'], r=r2)
         return dict(out, kind='nohelp', r=r2 if r2['works'] is False and r2['code'] != r['code'] else r)
     finally:
         with _lock: INFLIGHT.difference_update(mine)
@@ -658,12 +675,27 @@ def apply_repair(o):
         did = f'You restarted {say} from the page at {at}, and it works now.' if mine else f'Argus restarted {say} as you allowed, and it works now.'
         told_by('fixed', id_, f'{c["title"]} was restarted and works again', f'It could not do its job ({reason}). {did}', url, o, p)
         return o['r']
+    if o['kind'] == 'rested': return apply_rest(o, p, say, at)
     p['outcome'] = 'owner-nohelp' if mine else 'nohelp'
     if r['works'] is False and r['code'] != p.get('code'): p.update(code=r['code'], why=r.get('why', ''))
     title, detail = words(c, r['code'], r.get('why', ''))[1:]
     did = f'You restarted {say} at {at}, and it did not help.' if mine else f'Argus restarted {say} once, and it did not help. It will not try again by itself for a day.'
     told_by('broke', id_, title, f'{detail} {did}'.strip(), url, o, p)
     return r
+
+
+def apply_rest(o, p, say, at):
+    """A repair met a job that stops its program on purpose. That is no failure, so no event; what was not restarted does not count
+    as a try, and his press is answered on the card (card_note)."""
+    mine, sent = o['by'] == 'owner', o['sent']
+    if not (mine and sent): p.pop('decided', None)       # self-repair looks at it again afterwards, never right after his own restart
+    if not sent:
+        p.pop('owner_try' if mine else 'last_try', None)
+        if mine: ASKED.pop(o['c']['id'], None)
+    p.pop('outcome', None)
+    if sent: p.update(outcome='rested', said=f'{"You" if mine else "Argus"} restarted {say} at {at}, but {o["busy"]} began before Argus could see whether it helped.')
+    elif mine: p.update(outcome='rested', said=f'You asked for a restart of {say} at {at}. Nothing was restarted, because {o["busy"]} was at work.')
+    return o['r']
 
 
 def fix_say(c):
@@ -722,10 +754,10 @@ def owner_fix(c, seen, env, settle, restarted, now):
 def card_note(c, r, p, auto):
     """What Argus did about a failed check, for its card and Watch's trouble block. '' when there is nothing to say: no fix, the
     drive is the problem, a hung read, or self-repair may still act next round. Never claims a restart that did not happen."""
-    fx = c.get('fix')
+    fx, o = c.get('fix'), p.get('outcome')
+    if o == 'rested' and r['works'] is not True: return p['said']          # also while it still rests (apply_rest)
     if not fx or r['works'] is not False or r['code'] == 'read-hung': return ''
     say = fix_say(c)
-    o = p.get('outcome')
     at = clock(p['owner_try']) if isinstance(p.get('owner_try'), (int, float)) else ''
     if o == 'owner-nohelp': return f'You restarted {say} at {at}, and it did not help.'
     if o == 'owner-cmdfail': return f'You asked for a restart of {say} at {at}, but the restart did not work.'

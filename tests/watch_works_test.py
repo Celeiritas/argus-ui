@@ -404,6 +404,48 @@ class QuietWhile(Base):
         self.up.update({'player': True, 'mnemosyne-backup': False}); watch.step(e)
         self.assertEqual(self.kinds(), ['needs-yes', 'recovered'])
 
+    # A restart must never start a program in the middle of the job that stopped it, whoever asks and whatever the last round saw.
+    # "books" watches another program, and its fix restarts the player too.
+    BOOKS = dict(id='books', title='Book server', unit='books', http='http://127.0.0.1:1/', fix=dict(restart=['player', 'books']))
+    def press(self, id_, e):
+        ok, code, msg = watch.ask_fix(id_, now=e.t); self.assertTrue(ok, msg); at = watch.clock(e.t)
+        watch.step(e, settle=6); return at
+
+    def test_a_press_when_the_backup_began_after_the_last_look_restarts_nothing(self):
+        e = self.env(False, False); self.rounds(e); self.assertEqual(self.kinds(), ['needs-yes'])
+        self.up['mnemosyne-backup'] = watch.BETWEEN
+        at = self.press('player', e); r = self.result('player')
+        self.assertEqual((e.restarts, r['code'], self.kinds()), ([], 'resting', ['needs-yes']))
+        self.assertEqual(r['note'], f'You asked for a restart of player at {at}. Nothing was restarted, because mnemosyne-backup was at work.')
+        self.assertEqual((r['fixing'], r['queued']), (False, False))
+        self.up['mnemosyne-backup'] = False; self.rounds(e)
+        self.assertEqual((self.result('player')['works'], self.result('player')['note']), (False, r['note']), 'still down: the card says why nothing was done')
+        self.press('player', e); self.assertEqual(e.restarts, ['player'], 'nothing was restarted, so the 2 minutes do not hold him up')
+
+    def test_another_checks_fix_leaves_the_resting_program_alone(self):
+        e = self.env(True, False); self.checks(self.PLAYER, self.BOOKS); self.up['books'] = True; self.rounds(e)
+        self.up['mnemosyne-backup'] = watch.BETWEEN
+        self.press('books', e); self.assertEqual(e.restarts, ['books'])
+        self.assertEqual(self.kinds(), ['needs-yes', 'broke']); self.assertIn('it did not help', self.events[-1]['body'])
+
+    def test_a_backup_that_begins_while_argus_waits_for_a_restart_is_no_failure(self):
+        e = self.env(False, False); self.rounds(e)
+        restart = e.restart
+        def then_the_backup(u): self.up['mnemosyne-backup'] = watch.BETWEEN; return restart(u)
+        e.restart = then_the_backup
+        at = self.press('player', e)
+        self.assertEqual((e.restarts, self.kinds()), (['player'], ['needs-yes']))
+        self.assertEqual(self.result('player')['note'], f'You restarted player at {at}, but mnemosyne-backup began before Argus could see whether it helped.')
+
+    def test_argus_own_repair_waits_for_the_backup_too(self):
+        self.up = {'mnemosyne-backup': watch.BETWEEN}
+        self.checks(self.PLAYER, dict(JELLY, http=None, fix=dict(restart=['player']))); self.autofix('jellyfin', trial=False)
+        e = FakeEnv(inside={'jellyfin': 'container-dead-shutdown'}); e.is_active = lambda u: self.up.get(u, True)
+        self.rounds(e, 4, settle=0)
+        self.assertEqual((e.restarts, self.kinds()), ([], []))
+        self.up['mnemosyne-backup'] = False; watch.step(e, settle=0)
+        self.assertEqual((e.restarts, self.kinds()), (['player'], ['broke']), 'its one try of the day was not used up')
+
     def test_refusals(self):
         for bad in ('mnemosyne-backup', [], [''], ['-x'], [3], {}):
             with self.subTest(bad=bad): self.assertEqual(watch.refuse(dict(self.PLAYER, quiet_while=bad), set()), 'quiet_while needs a list of unit names')
