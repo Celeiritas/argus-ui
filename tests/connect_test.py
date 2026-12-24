@@ -4,7 +4,7 @@ away, a nested address points the page's files at LeafyGrove's own address, and 
     python3 tests/connect_test.py -v        (tests/run.sh runs it under "== connections"; runs on Windows too)
 
 The server runs in this process on a free port with the real page and theme; nothing outside a temporary folder is touched."""
-import http.client, importlib.util, os, re, shutil, socket, tempfile, threading, time, unittest
+import http.client, importlib.util, os, re, shutil, socket, tempfile, threading, unittest
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin
 
@@ -31,14 +31,11 @@ class Burst(unittest.TestCase):
         # length of the line the system drops a new connection, and the browser tries it again only a second later
         srv = a.Server(('127.0.0.1', 0), a.H); self.addCleanup(srv.server_close)
         def connect(_):
-            t = time.monotonic()
-            try: return socket.create_connection(srv.server_address, timeout=.9), time.monotonic() - t
-            except OSError: return None, time.monotonic() - t
-        with ThreadPoolExecutor(40) as pool: got = list(pool.map(connect, range(40)))
-        socks = [s for s, _ in got if s]
+            try: return socket.create_connection(srv.server_address, timeout=.9)
+            except OSError: return None
+        with ThreadPoolExecutor(40) as pool: socks = [s for s in pool.map(connect, range(40)) if s]
         for s in socks: self.addCleanup(s.close)
         self.assertEqual(len(socks), 40, 'every connection has a place in line')
-        self.assertLess(max(t for _, t in got), .9)
         serve(srv); self.addCleanup(srv.shutdown)
         for s in socks: s.settimeout(10); s.sendall(b'GET /static/theme.json HTTP/1.0\r\nHost: localhost\r\n\r\n')
         for s in socks: self.assertIn(b' 200 ', s.recv(100).split(b'\r\n')[0], 'and gets its answer')
@@ -64,6 +61,7 @@ class Addresses(unittest.TestCase):
                                    ('/argus/spartamelee/', '/argus/spartamelee/', '/argus/'),
                                    ('/argus/phone/a/b?x=1/2', '/argus/phone/a/b?x=1/2', '/argus/'),
                                    ('/argus/spartamelee', '/argus/spartamelee', '/argus/'),
+                                   ('/argus/argus', '/argus', '/argus/'),                         # Argus's section behind that front door, not /argus itself
                                    ('/argus/', '/', '/argus/'), ('/', '/', '/')):
             with self.subTest(asked=asked, seen=seen):
                 code, _, body = self.get(seen); self.assertEqual(code, 200)

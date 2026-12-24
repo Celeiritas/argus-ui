@@ -5,9 +5,9 @@
 Every request gets an answer, so a page no longer loses a second or more while it opens.
 
 - **A longer line for new connections.** A page asks for about 50 files, each over its own connection, and the server let only 5 new ones wait. The system dropped the rest, and the browser tried those again only a second later. Now 128 can wait.
-- **A page inside a section asks for its files once.** At an address such as `<base>/ariad-node/board` the browser first looked for the styles, scripts and font one level too deep: 22 needless requests, and each was answered with the whole page. The server now writes the way up into the page itself, for each level of the address, so it is right at `/`, at `/argus/` and behind a front door that cuts `/argus` off.
+- **A page inside a section asks for its files once.** At an address such as `<base>/ariad-node/board` the browser first looked for the styles, scripts and font one level too deep: 22 needless requests, and each was answered with the whole page. The server now writes the way up into the page itself, for each level of the address, so a section's address is right at `/`, at `/argus/` and behind a front door that cuts `/argus` off. Two addresses still ask twice, because the server cannot tell them from others: `/argus` without its last slash (the README now gives it with the slash), and Argus's own tasks at `/argus/argus/argus` behind such a front door.
 - **A file nobody has is a 404.** An address under a section that ends in `.css`, `.js`, `.png`, `.svg`, `.woff2`, `.webp`, `.json` or `.map` answers *not found*, never the page. Links to sections and their sub-pages work as before.
-- Tests: `tests/connect_test.py` (40 connections before the server takes the first, the base at every kind of address, wrong and right files); `tests/plugins.test.js` checks in a browser that a nested address asks for nothing one level too deep.
+- Tests: `tests/connect_test.py` (40 connections before the server takes the first, the base of a section's address, wrong and right files); `tests/plugins.test.js` checks in a browser that a nested address asks for nothing one level too deep.
 
 ## 4.77.0 — 2026-12-19
 

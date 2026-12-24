@@ -1259,7 +1259,8 @@ MAX_CONNECTIONS = 128
 
 class Server(ThreadingHTTPServer):
     """ThreadingHTTPServer with at most MAX_CONNECTIONS connections at once (4.74.5): one more is closed at once, unanswered,
-    so a flood of connections costs threads only up to the limit (H.timeout ends the idle ones). A page makes a few at a time."""
+    so a flood of connections costs threads only up to the limit (H.timeout ends the idle ones). A page
+    makes about 50 while it opens, one for each file."""
     # New connections that may wait while the ones before them get a thread. The library's 5 was too short for a page's own
     # requests: the system dropped the rest, and the browser tried those again only a second later (4.78.0).
     request_queue_size = 128
