@@ -1,7 +1,7 @@
 // Today (docs/home.md): what needs *you*, and what LeafyGrove opens on. One line with the state in words, the rows that need you
 // (the failed thing first, verb-first buttons), then one line per section with news (status v2). No tiles and no Open row at
 // any width since 4.54.0: links and media are in More. A met need fades out. /home still works. Keyboard, focus across redraws, phone.
-const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const {BASE, check, page, noOverflow, shot, run, needRow} = require('./lib');
 const fs = require('fs'), path = require('path');
 const AL = path.join(path.dirname(process.env.FIXTURES), 'home/.local/state/argus-ui/alerts');
 run(async b => {
@@ -26,7 +26,7 @@ run(async b => {
   const t1 = (await p.locator('.need').first().textContent()).replace(/\s+/g, ' ');
   check(/rename failed/.test(t1) && await p.locator('.need').first().locator('a.go').textContent() === 'Open Argus', 'the failed thing comes first, with "Open Argus" (the god\'s name, 4.45.0): ' + t1);
   check(await task.first().locator('small').textContent().then(t => /^Hermes · Argus · /.test(t)), 'its who line: "Hermes · Argus", the god whose task it is on Argus\'s page');
-  check(/Argus: Does not restart a failed task by himself\./.test(t1) && /You: Read its log on its card, then press Run to try again\./.test(t1), 'in plain words: what Argus did and what you can do');
+  check(/Argus: Does not restart a failed task by himself\./.test(t1) && /Next try by itself: [^.]+\./.test(t1) && /You: Wait for the next try, or read its log on its card, then press Run to try again now\./.test(t1), 'in plain words: when it is tried again, what Argus did and what you can do');
   check(/\/argus\/argus$/.test(await task.first().locator('a.go').getAttribute('href')), 'and the button goes to Watch');
   check(await need('deploy waiting').locator('a.go').textContent() === 'Review app 9.9.9' && await need('deploy waiting').locator('small').textContent() === 'Zeus', 'a section that needs you: its line, its god\'s name and only that (Zeus), its verb-first button');
   // one line for each section with news (4.54.0, no tiles at any width): a server plugin's status line, by its god's name, to its section
@@ -107,7 +107,7 @@ run(async b => {
     const bar = [...document.querySelectorAll('#realms .realm:not(.over) .dot, #realmMore:not([hidden]) .dot')].reduce((t, d) => t + (parseInt(d.textContent, 10) || 1), 0); return [line, bar]; });   // a folded pill's count is in More's
   let [line, bar] = await sums();
   check(line === bar && line >= 4, `the line on Today equals the sum of the counts on the bar (${line} = ${bar})`);
-  await p.evaluate(() => { S.jobs.forEach((j, i) => { if (i < 3) j.state = 'failed'; }); home.show(); }); await p.waitForTimeout(300);
+  await p.evaluate(row => { S.jobs.slice(0, 3).filter(j => j.state !== 'failed').forEach(j => { j.state = 'failed'; S.needs.push({...row, id: 'task-' + j.job, title: `${j.name} failed`}); }); home.show(); }, needRow()); await p.waitForTimeout(300);
   [line, bar] = await sums();
   const nf = await p.evaluate(() => S.jobs.filter(j => j.state === 'failed').length);
   check(nf >= 3 && line === bar && await task.count() === nf, `with ${nf} failed tasks too, one row each, each counted (${line} = ${bar})`);
@@ -126,7 +126,7 @@ run(async b => {
   // when Needs you empties, Argus gives a slow, contented blink
   await p.evaluate(() => askStatus());   // let any question already on its way come back first
   await p.route('**/api/*/status', r => r.fulfill({json: {line: 'All quiet', needs: false, action: ''}}));   // every section (Chiron, Mentor and the Throne say "needs" in the fixtures)
-  await p.evaluate(() => { S.alerts = []; S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); home.show(); });
+  await p.evaluate(() => { S.alerts = []; S.needs = []; S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); home.show(); });
   const content = await p.waitForFunction(() => document.getElementById('argus').classList.contains('content'), null, {timeout: 2000}).then(() => true, () => false);
   await p.locator('#needs-h', {hasText: 'Nothing needs you'}).waitFor({timeout: 2000});
   check(content, 'Needs you emptied: "Nothing needs you", and Argus gives a slow, contented blink');

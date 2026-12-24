@@ -154,7 +154,7 @@ run(async b => {
   check(r.gone && f.act === 'thaw' && f.job === pjob, `Pause turned into Resume: focus is on Resume, in the same place (${JSON.stringify(f)})`);
   // its card has gone altogether: its group's link if the group is still there (round-5 review S3), else the page's heading
   r = await p.evaluate(j => { window.__was = document.activeElement; const g = S.jobs.find(x => x.job === j).persona;
-    S.jobs = S.jobs.filter(x => x.job !== j); render(); const h = document.getElementById('h-' + g);
+    S.jobs = S.jobs.filter(x => x.job !== j); S.needs = S.needs.filter(n => n.id !== 'task-' + j); render(); const h = document.getElementById('h-' + g);
     return {gone: !window.__was.isConnected, group: h ? h.closest('a.ph')?.getAttribute('href') : null}; }, pjob);
   f = await focus(p);
   check(r.gone && !f.body && (r.group ? f.tag === 'A' && f.href === r.group : /^H[12]$/.test(f.tag)),

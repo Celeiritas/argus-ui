@@ -1,7 +1,7 @@
 // Finding your way (docs/home.md): on a phone a bottom bar with Today, Argus, Mentor, Zeus and More; More opens a sheet with
 // the rest; wider screens show the same places as a strip. The god's name is the only title (4.45.0); counts only when something needs
 // you; keyboard, focus, aria-current; nothing hides behind the bar; the marker moves (not under reduced motion); roles.
-const {BASE, check, page, noOverflow, units, run} = require('./lib');
+const {BASE, check, page, noOverflow, units, run, needRow} = require('./lib');
 const slots = p => p.locator('#tabbar .tab').evaluateAll(ts => ts.map(t => [t.querySelector('b').textContent, t.querySelector('small')?.textContent || '']));
 run(async b => {
   let saved; units(u => { saved = JSON.stringify(u); });          // given back at the end, for the checks after this one
@@ -96,7 +96,7 @@ run(async b => {
   check(await q.evaluate(() => { S.jobs[0].state = 'failed'; look.retarget(); return getComputedStyle(document.getElementById('argus'), '::before').animationName; }) === 'none', "reduced motion: Argus's red pulse (drawn in ::before) does not run");
 
   // a section's count is made a number before it is shown
-  check(await p.evaluate(() => { STATUS.throne = {line: 'x', needs: true, count: '2'}; const a = needCount('throne'); STATUS.throne.count = '<img src=x>'; const b = needCount('throne'); return a === 2 && b === true; }), 'a count of "2" shows 2; a count that is not a number shows the plain mark');
+  check(await p.evaluate(() => { STATUS.throne = {line: 'x', needs: true, count: '2'}; const a = needCount('throne'); STATUS.throne.count = '<img src=x>'; const b = needCount('throne'); return a === 2 && b === 1; }), 'a count of "2" shows 2; a section that needs him without a number is one thing');
 
   // roles: until the server says who is asking, everyone is the owner; a learner sees Today and Mentor only
   check(await p.evaluate(() => role()) === 'owner', 'no role from the server: the owner');
@@ -107,9 +107,9 @@ run(async b => {
   check(await p.locator('#main .need:not(.leaving) a.go', {hasText: /failed|Review/}).count() === 0 && await p.locator('#main .news a.qline[data-id="argus"]').count() === 0, `a learner: no failed tasks, deploys or Argus on Today (${lr.join(' | ')})`);
   await p.setViewportSize({width: 1440, height: 900}); await p.evaluate(() => render());
   check(JSON.stringify(await p.locator('#realms a.realm b').allTextContents()) === '["Today","Mentor"]', 'a learner on a wide screen: the strip shows the same two');
-  await p.evaluate(() => { window.chimed = 0; alarmChime = () => { window.chimed++; }; S.jobs.forEach((j, i) => { if (i < 2) j.state = 'failed'; }); look.retarget(); });
+  await p.evaluate(row => { window.chimed = 0; alarmChime = () => { window.chimed++; }; window.fail = n => { S.needs = S.jobs.slice(0, n).map(j => ({...row, id: 'task-' + j.job})); look.retarget(); }; fail(2); }, needRow('', 'It failed'));
   check(await p.locator('#argus').isHidden() && await p.locator('#argus').getAttribute('aria-label') === null && await p.locator('#alarm').evaluate(e => !e.offsetParent), 'a learner: no Argus in the corner, no alarm badge, no words about the owner\'s tasks');
-  check(await p.evaluate(() => { S.jobs.forEach(j => { j.state = 'failed'; }); look.retarget(); return window.chimed; }) === 0, 'a learner: no alarm chime when something newly fails');
+  check(await p.evaluate(() => { fail(S.jobs.length); return window.chimed; }) === 0, 'a learner: no alarm chime when something newly fails');
   for (const deep of ['argus', 'hermes', 'throne', 'memory']) {
     const l = await page(b, 412, 900); await l.goto(BASE + deep); await l.waitForTimeout(400);
     await l.evaluate(() => { S.role = 'learner'; render(); });

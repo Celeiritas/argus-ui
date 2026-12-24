@@ -68,7 +68,7 @@ run(async b => {
   // ---- at rest: a while with no input and nothing wrong, and he dozes; any input wakes him with a blink
   await p.evaluate(() => look.doze(400)); await p.waitForTimeout(900);
   check(!await p.locator('#argus').evaluate(e => e.classList.contains('drowsy')), 'a failed task keeps him awake (he glares instead)');
-  await p.evaluate(() => { S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); look.retarget(); });
+  await p.evaluate(() => { S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); S.needs = []; look.retarget(); });
   await p.waitForFunction(() => document.getElementById('argus').classList.contains('drowsy'), null, {timeout: 2000}).catch(() => {});
   check(await p.locator('#argus').evaluate(e => e.classList.contains('drowsy') && !e.classList.contains('glare')), 'all well and no input: his eyes half-close');
   await p.keyboard.press('Shift');
@@ -136,7 +136,7 @@ run(async b => {
   await q.locator('#demo-held', {hasText: 'held echo 1'}).waitFor({timeout: 3000});
   check(true, 'reduced motion: holding still sends');
   check(!await q.evaluate(() => document.getElementById('argus').getAnimations().length), 'reduced motion: Argus does not nod');
-  await q.evaluate(() => { S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); look.retarget(); look.doze(300); look.react('content'); }); await q.waitForTimeout(800);
+  await q.evaluate(() => { S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); S.needs = []; look.retarget(); look.doze(300); look.react('content'); }); await q.waitForTimeout(800);
   check(await q.locator('#argus').evaluate(e => !e.classList.contains('drowsy') && !e.classList.contains('content')), 'reduced motion: no dozing and no slow blink');
   check(q.errors.length === 0, 'no page errors ' + q.errors.join(' | '));
 });

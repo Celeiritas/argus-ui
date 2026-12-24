@@ -3,7 +3,7 @@
 // lines, with one press-and-hold fix; every check shows while it works too; "What happened lately" lists the events. One of Argus's
 // eyes travels to the first broken block and glares at it, his other eyes look there and not at the pointer, a polite sentence says
 // it, and it comes home when all is well. Checked at 360x800, 412x915 and 1440x900, with reduced motion, and for contrast.
-const {BASE, check, page, noOverflow, atRest, shot, units, run} = require('./lib');
+const {BASE, check, page, noOverflow, atRest, shot, units, run, needRow} = require('./lib');
 const fs = require('fs'), path = require('path');
 const T = path.dirname(process.env.FIXTURES), HOME = path.join(T, 'home'), FX = process.env.FIXTURES, POD = path.join(T, 'pod');
 const CHECKS = path.join(HOME, '.config/argus-ui/checks.json'), UNITS = path.join(FX, 'units.json');
@@ -158,7 +158,7 @@ run(async b => {
     check(!held && await p.evaluate(() => window.__trips.length) === trips0, 'Argus looks again: the sentence goes, still no new travel');
     // W3 N1, the page side: the server has just started again (watch_ready false) and sends no rows yet: no "All is well", the eye
     // does not fly home, his alarm is not switched off by a missing list (the server side: tests/watch_routes_test.py ServerRestart)
-    await p.evaluate(() => { busy = true; S.watch_ready = false; S.watch = []; S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'ok'; j.works = null; }); S.alerts = []; render(); });
+    await p.evaluate(() => { busy = true; S.watch_ready = false; S.watch = []; S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'ok'; j.works = null; }); S.alerts = []; S.needs = []; render(); });
     const g = await p.evaluate(() => [document.querySelectorAll('.tblock').length, document.getElementById('argus').classList.contains('sat-out'), document.getElementById('satSay').textContent, window.__trips.length]);
     check(g[0] === 0 && g[1] && !/All is well/.test(g[2]) && g[3] === trips0, `the server is starting (watch_ready false): no "All is well", the eye stays out, no travel (${JSON.stringify(g)})`);
     // W3 N4: the words while a fix is queued or runs, by him or by you, and on the trial day
@@ -180,15 +180,15 @@ run(async b => {
     await p.evaluate(() => { busy = true; render(); });
     const n0 = await p.evaluate(() => troubleItems().length);
     for (const [id, title] of [['extra-one', 'Extra One'], ['extra-two', 'Extra Two']]) {
-      await p.evaluate(r => { S.watch.push(r); render(); }, extra(id, title)); await p.waitForTimeout(150);
+      await p.evaluate(([w, n]) => { S.watch.push(w); S.needs.push(n); render(); }, [extra(id, title), needRow('check-' + id, title)]); await p.waitForTimeout(150);
       told.push([await p.locator("#satSay").textContent(), await pulsing()]);
     }
     check(told[0][0] === `Extra One is running but not working. Now ${n0 + 1} things need a look.` && told[0][1], 'a second (or later) thing breaks: one new pulse, and it is said with the count: ' + told[0][0]);
     check(told[1][0] === `Extra Two is running but not working. Now ${n0 + 2} things need a look.` && told[1][1], 'and the next one too: ' + told[1][0]);
-    await p.evaluate(() => { S.watch = S.watch.filter(w => w.id !== 'extra-one'); render(); }); await p.waitForTimeout(150);
+    await p.evaluate(() => { S.watch = S.watch.filter(w => w.id !== 'extra-one'); S.needs = S.needs.filter(n => n.id !== 'check-extra-one'); render(); }); await p.waitForTimeout(150);
     const left = await p.locator('#satSay').textContent();
     check(left === `Jellyfin is running but not working, and ${n0} more thing${n0 === 1 ? ' needs' : 's need'} a look.` && !await pulsing(), 'one leaves, others remain: the new count, no pulse: ' + left);
-    await p.evaluate(() => { S.watch = S.watch.filter(w => !w.id.startsWith('extra-')); busy = false; }); await p.evaluate(() => refresh()); await p.waitForTimeout(800);
+    await p.evaluate(() => { busy = false; }); await p.evaluate(() => refresh()); await p.waitForTimeout(800);
     // the hold button calls the route once (answered here, so nothing really restarts; tests/watch_routes_test.py runs the real one)
     let calls = 0; await p.route('**/api/watch/fix', r => { calls++; r.fulfill({json: {ok: true, msg: 'Restarting Jellyfin. Argus looks again for up to 90 seconds and tells you how it went.'}}); });
     const fb = p.locator(`${JB} button.fixbtn`); const bb = await fb.boundingBox();

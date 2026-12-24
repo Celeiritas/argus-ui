@@ -242,11 +242,11 @@ class Summary(Base):
         loud = summary.compose(ev, ROWS, self.NOW)
         self.assertIn('MAM login', loud['title'] + loud['body'])
         hushed = lambda e: quiet.hushed(e, ROWS, {'hermes-mam': {'fp': 'exit-code/1/no-answer', 'at': '2026-11-13T07:00:00-07:00'}})
-        self.assertEqual(summary.compose(ev, ROWS, self.NOW, '', hushed), summary.compose([], ROWS[1:], self.NOW))
-        self.assertEqual(summary.compose(ev, ROWS, self.NOW, '', hushed)['title'], 'Yesterday: everything worked')
+        self.assertEqual(summary.compose(ev, ROWS, self.NOW, hushed=hushed), summary.compose([], ROWS[1:], self.NOW))
+        self.assertEqual(summary.compose(ev, ROWS, self.NOW, hushed=hushed)['title'], 'Yesterday: everything worked')
 
     def test_mentor_alone_is_a_calm_day(self):
-        s = summary.compose([self.e('needs-yes', 'mentor', 3)], ROWS[1:], self.NOW, '', lambda e: quiet.hushed(e, ROWS[1:], {}))
+        s = summary.compose([self.e('needs-yes', 'mentor', 3)], ROWS[1:], self.NOW, hushed=lambda e: quiet.hushed(e, ROWS[1:], {}))
         self.assertEqual(s['title'], 'Yesterday: everything worked')
 
     def test_tick_asks_once_and_a_failed_look_leaves_everything_in(self):

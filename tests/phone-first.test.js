@@ -39,10 +39,10 @@ run(async b => {
   // the visual review (2026-11-17): every row's picture and words start on one line, the broken row's red bar inside the card's
   // padding; the card is solid (the scene does not show through), its words 4.5:1 or more on it
   const al = await t.evaluate(() => { const s = document.querySelector('.home>.needs.first'), sl = s.getBoundingClientRect().left + s.clientLeft;
-    return [...s.querySelectorAll('.need')].map(n => ({alert: n.classList.contains('alert'), row: n.getBoundingClientRect().left - sl, mark: n.querySelector('.nmark').getBoundingClientRect().left, words: n.querySelector('.nb').getBoundingClientRect().left})); });
+    return [...s.querySelectorAll('.need')].map(n => ({alert: n.matches('.alert,.warn'), row: n.getBoundingClientRect().left - sl, mark: n.querySelector('.nmark').getBoundingClientRect().left, words: n.querySelector('.nb').getBoundingClientRect().left})); });
   const spread = k => Math.max(...al.map(a => a[k])) - Math.min(...al.map(a => a[k]));
   check(al.length >= 2 && al.some(a => a.alert) && spread('mark') <= 1 && spread('words') <= 1, `the needs rows' pictures and words share one left edge, the broken one's too (pictures ${al.map(a => Math.round(a.mark)).join('/')}, words ${al.map(a => Math.round(a.words)).join('/')})`);
-  check(al.filter(a => a.alert).every(a => a.row > 0), `and its red bar is inside the card (${al.filter(a => a.alert).map(a => Math.round(a.row)).join(', ')} px from its inner edge)`);
+  check(al.filter(a => a.alert).every(a => a.row > 0), `and its coloured bar is inside the card (${al.filter(a => a.alert).map(a => Math.round(a.row)).join(', ')} px from its inner edge)`);
   const rgb = c => c.match(/[\d.]+/g).map(Number), lum = c => { const v = rgb(c).slice(0, 3).map(x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return Math.round((x + .05) / (y + .05) * 10) / 10; };
   const nc = await t.evaluate(() => { const s = document.querySelector('.home>.needs.first');
