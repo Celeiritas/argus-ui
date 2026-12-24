@@ -378,6 +378,38 @@ class CheckIn(Base):
         self.assertEqual([watch.every(h) for h in (24, 192, 12, 1.5, 1)], ['1 day', '8 days', '12 hours', '1.5 hours', '1 hour'])
 
 
+class QuietWhile(Base):
+    """"quiet_while": the backup stops the player for a minute, so its check rests while the backup's unit is at work."""
+    PLAYER = dict(id='player', title='Media player', job='mnemosyne-player', unit='player', quiet_while=['mnemosyne-backup'], fix=dict(restart=['player']))
+    def env(self, player, backup):
+        e = FakeEnv(); self.up = {'player': player, 'mnemosyne-backup': backup}; e.is_active = self.up.get
+        self.checks(self.PLAYER); return e
+
+    def test_down_while_the_backup_runs_is_no_alarm_and_no_question(self):
+        for at_work in (watch.BETWEEN, True):            # a oneshot at work is "activating"
+            with self.subTest(at_work=at_work):
+                e = self.env(False, at_work); self.rounds(e, 5)
+                r = self.result('player')
+                self.assertEqual((r['works'], r['code'], r['reason']), (None, 'resting', 'Rests until mnemosyne-backup has finished.'))
+                self.assertEqual((self.events, e.restarts, watch.alert_list([r], lambda j: True)), ([], [], []))
+                ok, code, msg = watch.ask_fix('player', now=e.t)
+                self.assertEqual((ok, code), (False, 409)); self.assertIn('rests while another job runs', msg)
+
+    def test_the_check_looks_again_after_it(self):
+        e = self.env(False, True); self.rounds(e, 3)
+        self.up['mnemosyne-backup'] = False; self.rounds(e)
+        self.assertEqual((self.result('player')['works'], self.kinds()), (False, ['needs-yes']), 'still down: now it counts')
+        self.up['mnemosyne-backup'] = True; watch.step(e)
+        self.assertIsNone(self.result('player')['works'], 'the next backup: it rests again, though it was broken before')
+        self.up.update({'player': True, 'mnemosyne-backup': False}); watch.step(e)
+        self.assertEqual(self.kinds(), ['needs-yes', 'recovered'])
+
+    def test_refusals(self):
+        for bad in ('mnemosyne-backup', [], [''], ['-x'], [3], {}):
+            with self.subTest(bad=bad): self.assertEqual(watch.refuse(dict(self.PLAYER, quiet_while=bad), set()), 'quiet_while needs a list of unit names')
+        self.assertEqual(watch.refuse(self.PLAYER, set()), '')
+
+
 class SelfRepairLimits(Base):
     """B1: restarts only for "runs but cannot read its drive", once per check in 24 hours, the mark on disk first, a unit once per round."""
     def test_b1_no_restart_for_a_slow_web_answer_or_a_unit_that_is_down(self):

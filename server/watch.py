@@ -38,8 +38,9 @@ READ_FAILED = (1, 2)        # exit codes of `head` and `ls` (GNU and busybox) wh
                             # errors (125, 126, 127), a signal (137 ...) or anything else is "could not look", never cannot-read
 NOT_ON_DRIVE = 'not-on-drive'   # dead-copy found through container.mount: its own explanation
 SETTLE = 90                 # seconds a restarted program gets before "the restart did not help"
-BETWEEN = 'between'
-MAX_FRESH_HOURS = 24 * 366  # a check-in that may be up to a year apart: anything longer is a typo         # is_active(): starting, reloading or stopping, cannot tell yet
+BETWEEN = 'between'         # is_active(): starting, reloading or stopping, cannot tell yet
+MAX_FRESH_HOURS = 24 * 366  # a check-in that may be up to a year apart: anything longer is a typo
+ON_PURPOSE = ('paused', 'resting')   # why a check does not look: nothing is wrong, and nothing is asked of the owner
 
 # ---------- the words (plain, for a non-programmer) ----------
 PROGRAM = {   # code -> (what follows "<Title> runs, but ", longer explanation)
@@ -211,6 +212,8 @@ def refuse(c, seen):
         hrs = fr.get('hours')
         if isinstance(hrs, bool) or not isinstance(hrs, (int, float)) or not 0 < hrs <= MAX_FRESH_HOURS: return f'fresh hours must be a number above 0 and at most {MAX_FRESH_HOURS}'
     if not (c.get('unit') or c.get('mount') or ct or h or fr): return 'checks nothing'
+    qw = c.get('quiet_while')
+    if qw is not None and not (isinstance(qw, list) and qw and all(isinstance(u, str) and UNIT.match(u) for u in qw)): return 'quiet_while needs a list of unit names'
     fx = c.get('fix')
     if fx is not None and not (isinstance(fx, dict) and isinstance(fx.get('restart'), list) and fx['restart'] and all(isinstance(u, str) and UNIT.match(u) for u in fx['restart'])): return 'fix needs {"restart": [unit, ...]}'
     return ''
@@ -248,7 +251,7 @@ def result(c, works, code, why='', **kw):
 
 
 def evaluate(c, env, hold=None):
-    """Prove that check c works. Order: frozen? -> unit -> mount table -> container (dead copy, its mount, then one file) -> check-in file's age -> http.
+    """Prove that check c works. Order: frozen? -> resting (quiet_while)? -> unit -> mount table -> container (dead copy, its mount, then one file) -> check-in file's age -> http.
     `hold` = [mount line, until]: a test read timed out before; no read while the line is the same and the time not up.
     Returns dict(id, works True|False|None, code, why). Never raises."""
     try: return _evaluate(c, env, hold)
@@ -260,6 +263,8 @@ def evaluate(c, env, hold=None):
 def _evaluate(c, env, hold=None):
     unit = c.get('unit')
     if unit and env.is_frozen(unit): return result(c, None, 'paused', 'Paused on purpose (frozen).')
+    busy = next((u for u in c.get('quiet_while') or [] if env.is_active(u) in (True, BETWEEN)), None)     # a oneshot at work is "activating"
+    if busy: return result(c, None, 'resting', f'Rests until {busy} has finished.')
     if unit:
         a = env.is_active(unit)
         if a == BETWEEN: return result(c, None, 'unit-between', 'Starting or stopping; looking again next round.')
@@ -466,10 +471,10 @@ def went_with(titles, code):
 def publish(c, r, auto, now):
     """The row state() shows for one check. A check whose last KNOWN verdict is "not working" stays so through a round where Argus
     could not look (unknown): an unknown round never counts as a change, so it does not change what the page says either. It says
-    when Argus last could look. A check that worked and goes unknown is not turned into trouble ('paused' is on purpose)."""
+    when Argus last could look. A check that worked and goes unknown is not turned into trouble, nor one that rests ON_PURPOSE."""
     p = PREV.get(c['id'], {})
     unsure = ''
-    if r['works'] is None and p.get('works') is False and r['code'] != 'paused':
+    if r['works'] is None and p.get('works') is False and r['code'] not in ON_PURPOSE:
         r = result(c, False, p.get('code') or 'cannot-look', p.get('why', ''))
         unsure = looked_line(p.get('looked'))
     pub = dict(id=c['id'], title=c['title'], job=c.get('job') or '', unit=c.get('unit') or '', mount=c.get('mount') or '', works=r['works'],
@@ -678,8 +683,9 @@ def ask_fix(id_, frozen=(), on=True, now=None):
     if not c: return False, 404, 'There is no check with that name. Reload the page.'
     if not c.get('fix'): return False, 409, f'{c["title"]} has no fix that Argus may run. Look at it on the server.'
     if not on: return False, 409, 'The watch is switched off, so Argus cannot run a fix from here.'
-    with _lock: now_works = (RESULTS.get(id_) or {}).get('works')
-    if now_works is True: return False, 409, f'{c["title"]} works right now, so there is nothing to fix.'
+    with _lock: seen = RESULTS.get(id_) or {}
+    if seen.get('code') == 'resting': return False, 409, f'{c["title"]} rests while another job runs. Try again when that has finished.'
+    if seen.get('works') is True: return False, 409, f'{c["title"]} works right now, so there is nothing to fix.'
     names = [c.get('job'), c.get('unit')] + list(c['fix']['restart'])
     if any(n and n in frozen for n in names): return False, 409, f'{c["title"]} is paused (frozen). Resume it first, then try again.'
     p = PREV.get(id_) or {}

@@ -37,6 +37,7 @@ Nothing runs without a checks file, and the server never restarts anything by it
 | `container.dir` | List a folder. **Name a folder that always has something in it**: an empty folder reads as *cannot read its drive*, because an empty folder is exactly what a container sees when it missed its drive. |
 | `http` | Optional. An address (or a list) that must answer 2xx. An object `{ "url": ..., "status": 200 }` sets another status, or `"any"` for anything below 500. |
 | `fresh` | Optional (4.77.0). `{ "file": "~/.local/state/<program>/last-run", "hours": 192 }`: a program that must **check in**. It works only while that file changed in the last `hours`. See *A program that must check in*. |
+| `quiet_while` | Optional (4.80.0). `[units]`: while one of these units is at work, the check rests: nothing is looked at, no alarm, no question. See *A check that rests*. |
 | `fix` | Optional. `{ "restart": [units], "say": "words" }`: what would fix it. Without it, a failure only tells. |
 
 **`container.runtime` names a program the server will run** (with `exec <name> ...` after it), and `unit` and `fix.restart` name units it will ask `systemctl` about or restart. So only the owner may be able to write `checks.json` and `auto-fix.json`: keep `~/.config/argus-ui/` writable by the server's own user alone.
@@ -58,8 +59,19 @@ Some work has no unit that stays up: a weekly job, a sync inside a plugin. Nothi
 - As every failure, it counts once it is seen in 2 rounds in a row. A file that cannot be looked at (no permission) is unknown, never an alarm.
 - It comes after the unit, the drive and the container, so a program that is down or a drive that is gone says that instead. If the file is on a removable drive, name the drive in `mount`, so a stat never waits on a drive that is gone.
 
+### A check that rests
+Some work stops a program on purpose: a backup that pauses the media player while it copies. `quiet_while` names the units that do so:
+
+```json
+{ "id": "player", "title": "Media player", "unit": "player", "quiet_while": ["{{AGENT}}-backup"], "fix": { "restart": ["player"] } }
+```
+
+While one of them starts, runs or stops, `works` is unknown and the row says *Rests until <unit> has finished.* The next round
+after it looks as usual, and a failure still has to be seen twice in a row. A restart asked for meanwhile is refused. Name only
+units that end: beside one that is always on (or a oneshot with `RemainAfterExit=yes`) the check would rest for good.
+
 ### The order of the proof, and its safety rules
-1. Frozen by Medusa: paused on purpose, `works` is unknown.
+1. Frozen by Medusa, or resting: on purpose, `works` is unknown.
 2. The unit is active.
 3. **The mount table first.** The drive must be mounted, not read-only and not `shutdown`. **No file is read on a drive that fails this**; a check that names a `file` or `dir` without a `mount` is refused.
 4. The container's own mount table: a line that carries `shutdown` (or `emergency_ro`), or a block device the host no longer has, is a **dead copy**; so is a `container.mount` line that is missing or sits on another device than the host's drive (a container started before the drive was mounted binds the empty folder underneath; its card gets the same words, its explanation says that story instead of "unplugged and came back"). Only if there is none, the named file is read.
