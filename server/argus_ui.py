@@ -143,8 +143,9 @@ def manifest(pid, d):
 
 def check_manifest(pid, d):
     """(manifest, '') for a valid plugin folder, else (None, why): why in plain words for the log (note_skip). why is ''
-    for a folder that is not meant as a plugin: one without plugin.json, or a hidden one (.set-aside-..., .git)."""
-    if pid.startswith('.') or not os.path.isfile(os.path.join(d, 'plugin.json')): return None, ''
+    for a folder that is not meant as a plugin: one without plugin.json, a hidden one (.git), or one that was set aside
+    (<id>.set-aside-<date>, as Ariad-Node's install does with the one before)."""
+    if pid.startswith('.') or '.set-aside-' in pid or not os.path.isfile(os.path.join(d, 'plugin.json')): return None, ''
     if not PLUGIN_ID.fullmatch(pid):                                   # fullmatch: "$" alone lets a final newline through
         return None, 'its folder name is not a plugin id (a lowercase letter, then up to 31 of a-z, 0-9 and -)'
     if pid in RESERVED or pid in PAGES: return None, "its id is the name of one of LeafyGrove's own pages or addresses"

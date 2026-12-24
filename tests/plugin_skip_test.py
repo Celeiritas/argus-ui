@@ -7,7 +7,7 @@ OS, Windows included.
     plugin without its page.js (Chiron 0.2.0 on 2026-11-18), bad JSON, an id that is not the folder name, an unknown kind,
     a missing entry page, a reserved name, a folder name that is not an id, an agent's name, "agent": true for no agent,
     a server file that is not .py
-  * a folder that is not meant as a plugin (no plugin.json, a hidden .set-aside-... one) and a good plugin say nothing
+  * a folder that is not meant as a plugin (no plugin.json, a hidden one, one that was set aside) and a good plugin say nothing
   * once per reason, not once per request: the page asks for the plugins on every load
   * a plugin that is fixed is forgotten, so breaking it again is logged again; a new reason is logged at once
   * a server plugin installed while LeafyGrove runs says it needs a restart; one whose plugin.py failed to load keeps
@@ -80,6 +80,7 @@ class Skips(unittest.TestCase):
         # not meant as plugins: say nothing
         put(os.path.join(P, 'nojson', 'index.html'), 'NO MANIFEST')
         put(os.path.join(P, '.set-aside-20261202-1900', 'plugin.json'), {'id': 'old'})
+        put(os.path.join(P, 'good.set-aside-20261120-1200', 'plugin.json'), {'id': 'good', 'name': 'Good'})
         # a server plugin whose plugin.py fails to load: its own line, never "restart"
         server_plugin(P, 'broken'); put(os.path.join(P, 'broken', 'plugin.py'), 'raise RuntimeError("boom at import")\n')
 
@@ -132,7 +133,7 @@ class Skips(unittest.TestCase):
     def test_2_quiet_for_good_ones_and_folders_not_meant_as_plugins(self):
         self.ids()
         with open(self.logpath, encoding='utf-8', errors='replace') as f: text = f.read()
-        for name in ('good', 'srv', 'nojson', 'old', "'.set-aside-20261202-1900'", '.set-aside-20261202-1900'):
+        for name in ('good', 'srv', 'nojson', 'old', "'.set-aside-20261202-1900'", "'good.set-aside-20261120-1200'"):
             self.assertNotIn(f'skipped plugin {name}:', text, name)
         self.assertIn('argus-ui: loaded server plugin srv', text)
 
@@ -153,7 +154,7 @@ class Skips(unittest.TestCase):
         for name, why in EXPECT.items():
             name = name.strip("'")
             self.assertTrue(titles.get(f'alert-folder-{name}', '').startswith(f'"{name}" is not in LeafyGrove now: '), name); self.assertIn(why[:60], titles[f'alert-folder-{name}'])
-        for name in ('good', 'srv', 'nojson', '.set-aside-20261202-1900', 'broken'): self.assertNotIn(f'alert-folder-{name}', titles)
+        for name in ('good', 'srv', 'nojson', '.set-aside-20261202-1900', 'good.set-aside-20261120-1200', 'broken'): self.assertNotIn(f'alert-folder-{name}', titles)
 
     def test_4_a_server_plugin_added_while_running_asks_for_a_restart(self):
         server_plugin(self.plug, 'late')
