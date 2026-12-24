@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.84.0 — 2026-12-24
+
+What an outside review of 4.80 to 4.82 found. The worst: with Desktop / Game mode set up, a `systemctl` that hung made every page unreachable after a few minutes.
+
+- **A `systemctl` that hangs holds no page.** The mode was asked for by every reader on his own, 20 seconds each, one after another. Now the tasks and the mode follow one rule (`server/reading.py`): everyone who waits gets the same answer, 5 seconds at most, and the mode is not asked for when the tasks gave no answer. The page opens and says *Argus could not read the tasks on this server.*
+- **What is not checked is never good news.** One comma too many in `checks.json` switched every check off, and only the log said so. A refused check, a file he cannot read and a plugin folder that is left out are on the list of what needs you, with the reason.
+- **Run and Resume wait for a backup too.** A program that a backup stopped on purpose could still be started from its own card. When nobody can say whether the backup is at work, it may be: nothing is restarted.
+- **An older answer never replaces a newer one**, and a device whose clock is put back no longer hides an outage.
+- **Something else than an answer is no answer**: an empty status from a section, one that needs you but does not say what for, and an empty state, which stopped the page's script.
+- **The place you are on stays on the bar** when another one was pressed and did not open.
+- Tests: `tests/state_cache_test.py` (30 readers while `systemctl` hangs, with modes), `tests/silence.test.js` (answers out of order, the clock put back), and a repair that restarts another program during a backup.
+
 ## 4.83.0 — 2026-12-24
 
 One e-ink switch for every page. On a Boox only the Library was black on white; every other page was a dark sky that moves, with words of 12 and 14 px.
@@ -20,7 +32,7 @@ The right page from the first moment. A section opened as Today, with the wrong 
 - **The server writes who a section is into the page** (docs/home.md "The first moment"): heading, the line under it, medallion, the tab's title and the layout are right before any script runs. At 1440 px the page moved by about 0.33 (layout shift) on every section but Argus's; now by less than 0.01. The names come from one table on the server; the page's own copy is gone.
 - **One question for all the tasks.** A state asks `systemctl` for the names, once for all the tasks and once for the mode, instead of three times for each task. The answer is kept for 5 seconds (`ARGUS_TASKS_CACHE`), so a page and its sections share it.
 - **An action always shows in the next state.** The kept answer is forgotten with every POST (Run, Pause, a deploy, Mark as known, the mode, Edit Today) and with a restart by Argus himself, also when a reading was on its way. Which failures stay quiet is never decided from it.
-- **A `systemctl` that hangs takes no more connections than before.** Everyone who waits for the same reading gets its answer, the error too, and a failed one is not kept.
+- **A `systemctl` that hangs takes no more connections than before.** Everyone who waits for the same reading gets its answer, the error too, and a failed one is not kept. (With Desktop / Game mode set up it still did, until 4.84.0.)
 - **A press on the bar marks the place at once**, while its page is still on the way. When that page does not come, the place you are on is marked again after 5 seconds.
 - **An answer from before the computer slept is old news**: the line stays until a newer answer comes.
 - **Mentor's *Show a hint* and *Show the answer*, offered when nothing was typed, are off too while the server is silent**; a press took the offer away and then failed.
