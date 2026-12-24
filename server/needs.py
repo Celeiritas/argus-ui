@@ -61,7 +61,7 @@ def broken(state):
     lone = [w for w in down if w['code'] != 'read-hung' and not any(is_about(j, w['job']) for j in jobs)]
     alerts = [row('alert-' + a['file'], 'alert', a['message'], place=a['link'] or 'argus') for a in state['alerts'] if a['level'] == 'alert'
               and not any(a['file'] == 'watch-' + w['id'] for w in lone) and not any(is_about(j, a['job']) for j in bad)]
-    return sorted(check_rows(checks + lone) + tasks + alerts, key=lambda r: r['level'] == 'warn')
+    return check_rows(checks + lone) + tasks + alerts
 
 
 def collect(state, statuses=None):

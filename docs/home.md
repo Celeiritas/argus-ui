@@ -57,7 +57,7 @@ Argus's badge and page and the 08:00 summary ([phone-alerts.md](phone-alerts.md)
   once each. The page adds the sections that say they need him as each one answers; a section without a `count` is one thing.
   The summary asks every section itself. Not on the list: a task marked known, a quiet section, a warning, a test read that hangs.
 - **Red or yellow.** A failed task whose timer runs it again is `warn`: a yellow bar on Today, a yellow card on Argus's page,
-  below what is red, with *Next try by itself: Sun 4:00 AM.* It still counts, since a weekly job that failed is a week away from
+  with *Next try by itself: Sun 4:00 AM.* It still counts, since a weekly job that failed is a week away from
   its next try. Everything else that broke is `alert`, red: it does not mend by itself.
 - **The order** is the one above (`cost()` there, `needRank()` in the page).
 
@@ -359,8 +359,7 @@ from then (`old`) and whether the server answers (`ok`).
 The owner reads this page mostly on a phone and is not a programmer. When something is wrong, the page says **what is wrong, what
 Argus did, and what you can do**, before anything else, on Watch and on Today. `troubleItems()` in `web/js/core.js` gives each
 broken thing on the server's list ("One list of needs", above) its words and buttons, in the list's order: programs that run but
-cannot do their job (they have a fix), checks with no task card, failed tasks, agents' alerts, then failed tasks that try again by
-themselves. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
+cannot do their job (they have a fix), checks with no task card, failed tasks, then agents' alerts. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
 the groups) and as a **row** on Today, with three plain lines:
 
 1. **What is wrong and since when**, with whose it is: *Jellyfin runs, but cannot read its drive* · *Mnemosyne · Argus · since 4:50 AM*

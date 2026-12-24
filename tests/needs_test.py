@@ -36,8 +36,8 @@ class TheList(unittest.TestCase):
     def test_what_counts_once_each_in_the_order_of_what_it_costs_to_leave(self):
         # not here: the known task, the alerts about tasks already listed, the warning, the read that hangs, the calm section
         self.assertEqual([(r['id'], r['level'], r['place'], r['n']) for r in self.rows()], [
-            ('check-drive', 'alert', 'argus', 2), ('check-player', 'alert', 'argus', 1), ('task-hermes-sort', 'alert', 'argus', 1),
-            ('alert-hermes.json', 'alert', 'argus', 1), ('task-hermes-posters', 'warn', 'argus', 1),
+            ('check-drive', 'alert', 'argus', 2), ('check-player', 'alert', 'argus', 1), ('task-hermes-posters', 'warn', 'argus', 1),
+            ('task-hermes-sort', 'alert', 'argus', 1), ('alert-hermes.json', 'alert', 'argus', 1),
             ('needs-memory', 'needs', 'memory', 1), ('needs-throne', 'needs', 'throne', 2), ('needs-mail', 'needs', 'mail', 1)])
         self.assertEqual(needs.total(self.rows()), 10)
 
@@ -140,7 +140,7 @@ class TheSummary(unittest.TestCase):
         for pid, s in SAVED['statuses'].items(): self.section(pid, (lambda s: lambda path, q, ctx: (200, s))(s))
         e = self.sent()
         self.assertEqual(e['title'], '10 things need you')
-        self.assertEqual(e['body'], 'The media drive is not connected. Media player runs, but does not answer at its web address. Hermes sort failed. And 6 more on Today.')
+        self.assertEqual(e['body'], 'The media drive is not connected. Media player runs, but does not answer at its web address. Film posters failed. And 6 more on Today.')
         self.assertEqual(e['url'], '', 'it opens Today, where the list is')
 
     def test_nothing_waits_only_when_every_part_answered(self):
@@ -181,7 +181,7 @@ class Installed(unittest.TestCase):
     def test_the_built_package_installs_and_starts(self):
         # scripts/build.sh and install.sh name each server file: one left out of either stops the server at its import
         home, stub = os.path.join(TMP, 'installed'), os.path.join(TMP, 'stub'); os.makedirs(home)
-        for tool in ('systemctl', 'tailscale', 'curl', 'sleep'): put(os.path.join(stub, tool), '#!/bin/sh\n'); os.chmod(os.path.join(stub, tool), 0o755)
+        for tool in ('systemctl', 'tailscale', 'curl', 'sleep'): put(os.path.join(stub, tool), '#!/bin/sh\n' + ("echo '{\"Self\": {\"DNSName\": \"\"}}'\n" if tool == 'tailscale' else '')); os.chmod(os.path.join(stub, tool), 0o755)
         with socket.socket() as s: s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=home, PATH=stub + os.pathsep + env['PATH'], ARGUS_PORT=str(port), ARGUS_SUMMARY='0')
