@@ -43,7 +43,7 @@ const backup = {summary:'Backups are fresh.',attention:false,folder:'fixtures',f
   await p.goto(origin); await p.locator('.home-server #modes').waitFor();
   assert.equal(await p.locator('header #modes').count(),0);
   assert.equal(await p.locator('.mode-seg.on').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(40, 112, 67)');
-  assert(await p.evaluate(()=>document.querySelector('#modes').getBoundingClientRect().top>=document.querySelector('.home-server .now').getBoundingClientRect().bottom));
+  assert(await p.evaluate(()=>document.querySelector('#modes').getBoundingClientRect().left>=document.querySelector('.home-server .now').getBoundingClientRect().right));
   const btn=p.locator('[data-mode-to="desktop"]');await btn.focus();await p.keyboard.down('Space');await p.waitForTimeout(3300);await p.keyboard.up('Space');
   assert.equal(posts,1); await p.waitForTimeout(2200);
   await p.screenshot({path:path.join(process.env.SHOTS||root,'today-phone.png')});
