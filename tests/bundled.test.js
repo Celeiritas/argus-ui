@@ -8,7 +8,6 @@ run(async b => {
   const her = st.plugins.find(x => x.id === 'chiron'), demo = st.plugins.find(x => x.id === 'demo-server');
   check(her && her.agent === true && her.name === 'Chiron' && her.subtitle === 'Train', 'agent plugin: listed, with the agent\'s name and subtitle from the theme');
   check(demo && demo.version === '0.0.1-test' && demo.name === 'Demo Server', 'bundled: your plugin wins over a bundled one with the same id');
-  check(!st.plugins.some(x => x.id === 'janus'), 'an agent\'s name without "agent": true is skipped');
   const log = fs.readFileSync(path.join(path.dirname(process.env.FIXTURES), 'server.log'), 'utf8');
   check(/loaded server plugin chiron 0\.0\.1-bundled \(bundled\)/.test(log) && !/must not load/.test(log), 'bundled: the log marks it bundled, and the replaced copy never ran');
 

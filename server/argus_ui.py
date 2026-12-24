@@ -255,11 +255,11 @@ def section_status(pid, who, query=None, headers=None):
     try:
         if plugin_has(pid, 'get'): r = plugin_answer(ask_plugin(pid, 'get', 'status', query or {}, who, headers))
     except Exception: plugin_failed(pid, 'get', 'status'); broke = True
-    d = r[1] if r and 200 <= r[0] < 300 and isinstance(r[1], dict) else {}
-    # it raised, hangs, answered 500 or says so itself: "failed", so the page keeps what it last said instead of taking it for
-    # a section with nothing to say (4.79.0)
-    failed = broke or bool(r) and r[0] >= 500 or d.get('failed') is True
-    if failed: d = {}
+    d = r[1] if r and 200 <= r[0] < 300 else None
+    # it raised, hangs, answered 500, nothing or something else than a status, needs him but not what for, or says so itself:
+    # "failed", so the page keeps what it last said instead of taking it for a section with nothing to say (4.79.0)
+    failed = broke or bool(r) and (r[0] >= 500 or r[0] < 300 and (not d or not isinstance(d, dict) or d.get('needs') is True and not d.get('line') or d.get('failed') is True))
+    if failed or not d: d = {}
     line, act, n = d.get('line'), d.get('action'), d.get('count')
     out = {'line': clip(line, 160) if line else None, 'needs': bool(line) and d.get('needs') is True, 'action': clip(act, 32) if line and act else ''}   # cut at a word (4.45.0)
     if line and isinstance(n, int) and not isinstance(n, bool) and n >= 0: out['count'] = min(n, 9999)   # how many wait (the bar shows "2")
@@ -287,6 +287,13 @@ def needs_now():
     parts are the sections, and Argus himself while there is something he has no answer about (state()'s `unseen`)."""
     said, st = statuses(), state()
     return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + bool(st['unseen'])
+
+def left_out():
+    """An alert (as alerts() gives them) for each plugin folder that plugins() leaves out, with note_skip's reason: its section is
+    gone, so nothing else would say so. A quiet section never needs him."""
+    with SKIP_LOCK: skipped = [(os.path.basename(d), why) for d, why in SKIPPED.items()]
+    return [dict(file='folder-' + pid, job='argus-plugins', level='alert', since='', link='', message=f'"{pid[:40]}" is not in LeafyGrove now: {why}.')
+            for pid, why in skipped if not quiet.is_quiet(pid)]
 
 def load_server_plugins():
     """Import each server plugin's plugin.py by path and call its init(ctx) once. One that fails is logged and
@@ -791,7 +798,7 @@ def state(reach=None):
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
                 unseen=[w['title'] for w in ws if w['works'] is None and w['code'] not in watch.ON_PURPOSE],     # what Argus has no answer about: Today and the summary count him as a part that did not answer
-                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
+                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + left_out() + (watch.refused() if WATCH_ON else []) + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
     d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
     try: m = modes.probe(None if unread else sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
     except Exception as e: m = None; print(f'argus-ui: the Desktop / Game mode could not be read: {e}', file=sys.stderr, flush=True)
@@ -875,11 +882,18 @@ def bolt_verb(timer, type_):
     # Zeus: a timer/oneshot agent gets Run (start); an always-on service gets Restart. One rule for the bolt and for api/state.
     return 'start' if timer or type_ == 'oneshot' else 'restart'
 
+def resting(u):
+    """Why nothing may start this task now, or '': a job at work stops it on purpose (docs/checks.md "A check that rests")."""
+    unit, sure = watch.stopped_for(u, watch_env()) or ('', True)
+    return '' if not unit else f'rests until {unit} has finished' if sure else f'waits, because Argus could not see whether {unit} is at work'
+
 def bolt(u):
     # Frozen agents must be thawed first; with the record unreadable we can't tell, so nothing runs.
     try:
         if u in frozen(strict=True): return False, 'frozen - thaw it first'
     except FrozenUnreadable as e: return False, str(e)
+    rest = resting(u)
+    if rest: return False, rest
     verb = bolt_verb(has_timer(u), props(u + '.service', 'Type').get('Type'))
     ok, err = sc_ok(verb, '--no-block', u + '.service')
     if not ok: return False, f'{verb} failed: {err[:120]}'
@@ -890,6 +904,8 @@ def thaw(u):
     except FrozenUnreadable as e: return False, str(e)
     rec = fz.get(u)
     if not rec: return True, 'not frozen'
+    rest = resting(u)
+    if rest: return False, rest
     steps = ([('enable', u + '.service')] if rec.get('service_enabled') else [])
     if rec.get('timer'): steps.append(('enable', '--now', u + '.timer') if rec.get('timer_enabled') else ('start', u + '.timer'))
     elif rec.get('service_active') or rec.get('service_enabled'): steps.append(('start', '--no-block', u + '.service'))

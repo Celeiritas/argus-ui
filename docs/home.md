@@ -59,6 +59,8 @@ Argus's badge and page and the 08:00 summary ([phone-alerts.md](phone-alerts.md)
   The summary asks every section itself. Not on the list: a task marked known, a quiet section, a warning, a test read that hangs.
 - **When `systemctl` fails**, the pages open all the same and the list says *Argus could not read the tasks on this server.*;
   the server's line says it too, never *calm*. The reason is in LeafyGrove's log.
+- **What is not there is on it too**: a check Argus refuses, a `checks.json` he cannot read, a section whose folder is left out or
+  that did not start. Each says why (4.84.0).
 - **Red or yellow.** A failed task whose timer runs it again is `warn`: a yellow bar on Today, a yellow card on Argus's page,
   with *Next try by itself: Sun 4:00 AM.* It still counts, since a weekly job that failed is a week away from
   its next try. Everything else that broke is `alert`, red: it does not mend by itself.

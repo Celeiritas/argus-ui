@@ -54,6 +54,24 @@ class Frozen(unittest.TestCase):
         self.assertEqual(a.thaw(TASK), (True, 'thawed'))
         self.assertEqual(a.frozen(), {})
 
+    def test_run_and_resume_wait_for_the_job_that_stopped_a_program(self):
+        """docs/checks.md "A check that rests": nothing starts a program in the middle of the backup that stopped it."""
+        checks = os.path.join(TMP, 'checks.json'); real, a.watch.CHECKS = a.watch.CHECKS, checks; self.addCleanup(setattr, a.watch, 'CHECKS', real)
+        with open(checks, 'w') as f: json.dump({'checks': [{'id': 'sort', 'title': 'Sort', 'unit': TASK, 'quiet_while': ['mnemosyne-backup']}]}, f)
+        units = json.loads(self.saved_units); did = []
+        real_ok, a.sc_ok = a.sc_ok, lambda *x: (did.append(x), (True, ''))[1]; self.addCleanup(setattr, a, 'sc_ok', real_ok)
+        for state, says in (('activating', 'rests until mnemosyne-backup has finished'), ('active', 'rests until mnemosyne-backup has finished'),
+                            ('no idea', 'waits, because Argus could not see whether mnemosyne-backup is at work')):
+            units['mnemosyne-backup'] = {'ActiveState': state}
+            with open(self.units, 'w') as f: json.dump(units, f)
+            with self.subTest(state):
+                a.save_frozen({}); self.assertEqual(a.bolt(TASK), (False, says))
+                a.save_frozen({TASK: {'service_active': True}}); self.assertEqual(a.thaw(TASK), (False, says)); self.assertIn(TASK, a.frozen(), 'still paused, so it can be resumed later')
+        self.assertEqual(did, [])
+        units['mnemosyne-backup'] = {'ActiveState': 'inactive'}
+        with open(self.units, 'w') as f: json.dump(units, f)
+        self.assertTrue(a.thaw(TASK)[0]); self.assertTrue(a.bolt(TASK)[0])
+
     def test_a_broken_file_shows_nothing_frozen_and_is_logged_once(self):
         for text in BROKEN:
             with self.subTest(text=text[:30]):

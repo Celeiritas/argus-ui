@@ -203,6 +203,13 @@ class TheSummary(unittest.TestCase):
         self.section('mail', lambda path, q, ctx: None)
         self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': '', 'failed': True})
         self.assertNotIn('Nothing waits', self.sent()['body'])
+        # an answer that says nothing, or that it needs him without saying what for: no good news either
+        for said in (None, [], {}, 'all fine', {'needs': True}, {'line': '', 'needs': True, 'count': 2}):
+            with self.subTest(said=said):
+                self.section('mail', lambda path, q, ctx: (200, said))
+                self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': '', 'failed': True})
+        self.section('mail', lambda path, q, ctx: (200, {'line': None, 'needs': False}))
+        self.assertNotIn('failed', a.section_status('mail', a.identity.YOU), 'nothing to say, and it says so')
         a.SERVER_PLUGINS['mail'] = types.SimpleNamespace()               # no get at all: it has nothing to say, and that is no failure
         self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': ''})
 
@@ -226,6 +233,23 @@ class TheSummary(unittest.TestCase):
                 rows[:] = [row('Player', None, code)]
                 self.assertEqual(a.state()['unseen'], [])
                 self.assertEqual(sent(), ('Yesterday: everything worked', 'Nothing stopped working in the last 24 hours. Nothing waits for you.'))
+
+    def test_a_check_argus_refuses_is_on_the_list(self):
+        a.state = self.saved['state']
+        real, a.sc = a.sc, lambda *x, **kw: ''; self.addCleanup(setattr, a, 'sc', real)
+        f = os.path.join(TMP, 'checks.json')
+        self.addCleanup(setattr, a.watch, 'CHECKS', a.watch.CHECKS); a.watch.CHECKS = f
+        self.addCleanup(setattr, a, 'WATCH_ON', a.WATCH_ON); a.WATCH_ON = True
+        ready, a.watch.ready = a.watch.ready, lambda: True; self.addCleanup(setattr, a.watch, 'ready', ready)
+        said = lambda: [r['title'] for r in a.state()['needs']]
+        good = {'id': 'player', 'title': 'Media player', 'unit': 'player'}
+        self.assertEqual(said(), [], 'no file: no checks, as he chose')
+        put(f, {'checks': [good]}); self.assertEqual(said(), [])
+        put(f, {'checks': [good, dict(good, id='books', unit='-x'), dict(good, id='player')]})
+        self.assertEqual(said(), ['Argus does not check "books": bad unit name.', 'Argus does not check "player": duplicate id.'])
+        self.assertNotIn('Nothing waits', self.sent()['body'])
+        for broken in ('{"checks": [{"id": "player"},]}', {'cheks': [good]}, 'null'):
+            with self.subTest(broken=broken): put(f, broken); t = said(); self.assertEqual(len(t), 1); self.assertRegex(t[0], r'^Argus cannot use checks\.json, so he checks nothing: ')
 
     def test_a_section_that_did_not_start_is_broken_and_named(self):
         for pid, name in (('gym', 'Gym'), ('mentor', 'Mentor')):         # Mentor is quiet: it never needs him

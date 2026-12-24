@@ -174,15 +174,24 @@ def load_checks():
     """-> (list of valid checks, list of (id, why) for refused ones). No file: nothing."""
     try:
         with open(CHECKS, encoding='utf-8') as f: raw = json.load(f)
-    except OSError: return [], []
-    except ValueError as e: return [], [('checks.json', f'not valid JSON: {e}')]
+    except FileNotFoundError: return [], []
+    except OSError as e: return [], [('checks.json', f'it cannot be read ({e.strerror or type(e).__name__})')]
+    except ValueError as e: return [], [('checks.json', f'it is not valid JSON ({e})')]
     items = raw.get('checks') if isinstance(raw, dict) else raw
+    if not isinstance(items, list): return [], [('checks.json', 'it has no list of "checks"')]
     good, bad, seen = [], [], set()
-    for c in items if isinstance(items, list) else []:
+    for c in items:
         why = refuse(c, seen)
         if why: bad.append((str(c.get('id') if isinstance(c, dict) else c)[:40], why))
         else: good.append(c); seen.add(c['id'])
     return good, bad
+
+
+def refused():
+    """An alert (as the server's alerts() gives them) for each check that is refused, or for the whole file: Argus does not look at
+    it, so nothing else would say so."""
+    return [dict(file='checks-' + name, job='argus-checks', level='alert', since='', link='',
+                 message=(f'Argus cannot use checks.json, so he checks nothing: {why}' if name == 'checks.json' else f'Argus does not check "{name}": {why}')[:299] + '.') for name, why in load_checks()[1]]
 
 
 def refuse(c, seen):
@@ -261,12 +270,14 @@ def evaluate(c, env, hold=None):
 
 
 def at_work(c, env):
-    """The first unit of the check's quiet_while that is at work now (a oneshot at work is "activating"), or None."""
-    return next((u for u in c.get('quiet_while') or [] if env.is_active(u) in (True, BETWEEN)), None)
+    """The unit of the check's quiet_while that is at work now (a oneshot at work is "activating"), as (unit, True); (unit, False) when
+    nobody could say of one, so it may be; else None."""
+    asked = [(u, env.is_active(u)) for u in c.get('quiet_while') or []]
+    return next(((u, True) for u, a in asked if a in (True, BETWEEN)), None) or next(((u, False) for u, a in asked if a is None), None)
 
 
 def stopped_for(unit, env):
-    """The job at work now that stops `unit` on purpose, or None. A check stands for its `unit`; without one, for what its fix restarts."""
+    """The job at work now that stops `unit` on purpose, as at_work() gives it, or None. A check stands for its `unit`; without one, for what its fix restarts."""
     mine = [c for c in load_checks()[0] if unit in ([c['unit']] if c.get('unit') else (c.get('fix') or {}).get('restart', []))]
     return next(filter(None, (at_work(c, env) for c in mine)), None)
 
@@ -275,7 +286,8 @@ def _evaluate(c, env, hold=None):
     unit = c.get('unit')
     if unit and env.is_frozen(unit): return result(c, None, 'paused', 'Paused on purpose (frozen).')
     busy = at_work(c, env)
-    if busy: return result(c, None, 'resting', f'Rests until {busy} has finished.', busy=busy)
+    if busy and busy[1]: return result(c, None, 'resting', f'Rests until {busy[0]} has finished.', busy=busy)
+    if busy: return result(c, None, 'unit-unknown', f'Could not ask the system whether {busy[0]} is at work.')
     if unit:
         a = env.is_active(unit)
         if a == BETWEEN: return result(c, None, 'unit-between', 'Starting or stopping; looking again next round.')
@@ -694,8 +706,10 @@ def apply_rest(o, p, say, at):
         p.pop('owner_try' if mine else 'last_try', None)
         if mine: ASKED.pop(o['c']['id'], None)
     p.pop('outcome', None)
-    if sent: p.update(outcome='rested', said=f'{"You" if mine else "Argus"} restarted {say} at {at}, but {o["busy"]} began before Argus could see whether it helped.')
-    elif mine: p.update(outcome='rested', said=f'You asked for a restart of {say} at {at}. Nothing was restarted, because {o["busy"]} was at work.')
+    if sent: p.update(outcome='rested', said=f'{"You" if mine else "Argus"} restarted {say} at {at}, but {o["busy"][0]} began before Argus could see whether it helped.')
+    elif mine:
+        unit, sure = o['busy']
+        p.update(outcome='rested', said=f'You asked for a restart of {say} at {at}. Nothing was restarted, because {"" if sure else "Argus could not see whether "}{unit} was at work.')
     return o['r']
 
 

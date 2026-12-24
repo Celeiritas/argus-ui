@@ -219,6 +219,7 @@ const SAY = {
 };
 function failText(act, job, msg) {
   if (/frozen/.test(msg)) return `${job} is paused (frozen), so it can't run. Resume it first, then run it.`;
+  if (/^(rests|waits)/.test(msg)) return `${job} ${msg}. Nothing was changed. Try again later.`;
   if (/no answer/.test(msg)) return `Couldn't reach the server to ${SAY[act].verb} ${job}. Check that it's on, then try again.`;
   return `Couldn't ${SAY[act].verb} ${job} (${msg}). Try again in a moment.`;
 }

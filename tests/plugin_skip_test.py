@@ -123,7 +123,7 @@ class Skips(unittest.TestCase):
 
     def test_1_each_reason_once_after_several_requests(self):
         for _ in range(3): ids = self.ids()
-        self.assertEqual(ids, {'good', 'srv'})
+        self.assertEqual(ids, {'good', 'srv'}); self.assertEqual(self.get('/nopage')[0], 404)
         for name, why in EXPECT.items():
             got = self.lines(name)
             self.assertEqual(len(got), 1, f'{name}: {got}')
@@ -147,6 +147,13 @@ class Skips(unittest.TestCase):
     def test_3b_a_failed_plugin_py_is_on_the_list_of_what_needs_you(self):
         self.assertIn(('alert-section-broken', "Broken did not start, so it is not in LeafyGrove now. LeafyGrove's log says why."),
                       [(n['id'], n['title']) for n in self.state()['needs']])
+
+    def test_3c_a_folder_left_out_is_on_it_too_with_the_reason(self):
+        titles = {n['id']: n['title'] for n in self.state()['needs']}
+        for name, why in EXPECT.items():
+            name = name.strip("'")
+            self.assertTrue(titles.get(f'alert-folder-{name}', '').startswith(f'"{name}" is not in LeafyGrove now: '), name); self.assertIn(why[:60], titles[f'alert-folder-{name}'])
+        for name in ('good', 'srv', 'nojson', '.set-aside-20261202-1900', 'broken'): self.assertNotIn(f'alert-folder-{name}', titles)
 
     def test_4_a_server_plugin_added_while_running_asks_for_a_restart(self):
         server_plugin(self.plug, 'late')

@@ -122,9 +122,6 @@ run(async b => {
   check((await s.request.get(BASE + 'plugins/demo-server/page.js')).status() === 200, 'server plugin: its page script is served');
   const log = fs.readFileSync(path.join(path.dirname(process.env.FIXTURES), 'server.log'), 'utf8');
   check(/loaded server plugin demo-server/.test(log), 'server plugin: the log says which loaded');
-  // 4.72.1: a folder left out for its manifest says why, once, however many times the page has asked for the plugins by now
-  check((log.match(/argus-ui: skipped plugin demo-nopage: its page script 'page\.js' is missing/g) || []).length === 1
-    && (await s.request.get(BASE + 'demo-nopage')).status() === 404, 'server plugin: one without its page.js is left out and the log says why, once');
 
   const sph = await page(b, 375, 760); await sph.goto(BASE + 'demo-server');
   await sph.locator('#demo-ping', {hasText: 'pong'}).waitFor({timeout: 5000});

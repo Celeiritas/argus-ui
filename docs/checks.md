@@ -7,7 +7,7 @@ Argus looks for exactly this. A background loop in the server (`server/watch.py`
 Nothing runs without a checks file, and the server never restarts anything by itself unless you approve it by name and end the trial (see Self-repair).
 
 ## The checks file
-`~/.config/argus-ui/checks.json` (change with `ARGUS_CHECKS`). No file: no checks. It is re-read every round, so editing it needs no restart.
+`~/.config/argus-ui/checks.json` (change with `ARGUS_CHECKS`). No file: no checks. It is re-read every round, so editing it needs no restart. A check he refuses, or a file he cannot read, is on the list of what needs you, with the reason: *Argus cannot use checks.json, so he checks nothing: ...*
 
 ```json
 { "checks": [
@@ -75,7 +75,9 @@ same unit. A press is refused once a round has seen the rest. When the job began
 right before each restart and leaves the unit out. Then no event goes out and the press does not count as a try; the row's note
 says *You asked for a restart of the media player at 4:45 AM. Nothing was restarted, because <unit> was at work.* A job that
 begins while Argus waits to see whether a restart helped ends that wait the same way (*..., but <unit> began before Argus could
-see whether it helped*).
+see whether it helped*). Run and Resume on the program's own card are refused too: *player rests until <unit> has finished.*
+When nobody can say whether that unit is at work, it may be: `works` is unknown, nothing is restarted, and it counts as something
+Argus could not look at.
 
 ### The order of the proof, and its safety rules
 1. Frozen by Medusa, or resting: on purpose, `works` is unknown.

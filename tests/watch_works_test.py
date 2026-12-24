@@ -254,9 +254,10 @@ class Config(Base):
                   dict(id='a', title='t', http='file:///etc/passwd'), dict(id='a', title='t', unit='u', fix=dict(restart=[])), 'x'):
             self.checks(c); self.assertEqual(watch.load_checks()[0], [], c)
 
-    def test_broken_json(self):
-        with open(watch.CHECKS, 'w') as f: f.write('{')
-        self.assertEqual(watch.load_checks()[0], [])
+    def test_a_file_that_cannot_be_used_is_refused_as_a_whole(self):
+        for text in ('{', 'null', '{"cheks": []}'):
+            with open(watch.CHECKS, 'w') as f: f.write(text)
+            good, bad = watch.load_checks(); self.assertEqual((good, [name for name, _ in bad]), ([], ['checks.json']), text)
 
 
 class Hung(Base):
@@ -436,6 +437,19 @@ class QuietWhile(Base):
         at = self.press('player', e)
         self.assertEqual((e.restarts, self.kinds()), (['player'], ['needs-yes']))
         self.assertEqual(self.result('player')['note'], f'You restarted player at {at}, but mnemosyne-backup began before Argus could see whether it helped.')
+
+    def test_a_fix_that_restarts_another_program_waits_too(self):
+        e = self.env(False, False); self.checks(dict(self.PLAYER, fix=dict(restart=['player-helper']))); self.rounds(e)
+        self.up['mnemosyne-backup'] = watch.BETWEEN
+        self.press('player', e); self.assertEqual((e.restarts, self.result('player')['code']), ([], 'resting'))
+
+    def test_a_backup_nobody_can_ask_about_may_be_at_work(self):
+        e = self.env(False, None); self.rounds(e, 5); r = self.result('player')
+        self.assertEqual((r['works'], r['code'], r['reason']), (None, 'unit-unknown', 'Could not ask the system whether mnemosyne-backup is at work.'))
+        self.assertNotIn(r['code'], watch.ON_PURPOSE, 'no answer, so no good news'); self.assertEqual(self.events, [])
+        self.up['mnemosyne-backup'] = False; self.rounds(e); self.up['mnemosyne-backup'] = None
+        at = self.press('player', e); self.assertEqual(e.restarts, [])
+        self.assertEqual(self.result('player')['note'], f'You asked for a restart of player at {at}. Nothing was restarted, because Argus could not see whether mnemosyne-backup was at work.')
 
     def test_argus_own_repair_waits_for_the_backup_too(self):
         self.up = {'mnemosyne-backup': watch.BETWEEN}
