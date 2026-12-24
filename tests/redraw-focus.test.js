@@ -4,7 +4,7 @@
 // redraw (refresh() -> render() replaces #main) puts focus back on the same control, or the one in its place, never the page
 // body (core.js keepFocus()), and a refresh that changes nothing writes nothing (round-5 review of 4.73.1, S2). The happy
 // path (focus to the toast's Undo) stays in tests/quiet.test.js.
-const {BASE, check, page, units, run} = require('./lib');
+const {BASE, check, page, units, run, atRest} = require('./lib');
 const JOB = 'hermes-rename';
 const settle = fn => async r => { try { await fn(r); } catch (e) { if (!/closed|disposed/i.test(String(e && e.message))) throw e; } };
 const known = (p, on) => p.request.post(BASE + 'api/known', {data: {job: JOB, on}});
@@ -362,7 +362,7 @@ run(async b => {
   const evs = n => r => r.fulfill({json: {since: new Date(Date.now() - 864e5).toISOString(), events: Array.from({length: n}, (_, i) => ({at: new Date(Date.now() - (i + 1) * 6e5).toISOString(), level: 'good', title: `Test event ${i + 1}`}))}});
   for (const what of ['devices', 'lately']) {
     await p.route('**/api/devices*', devs(1)); await p.route('**/api/events*', evs(2));
-    await p.goto(BASE + 'argus'); await p.waitForTimeout(800);
+    await p.goto(BASE + 'argus'); await p.waitForTimeout(800); await atRest(p, 'main');      // main arrives 6 px lower (argus.css enter)
     await p.evaluate(async () => { await devices.ask(true); lately.at = 0; await askLately(); });
     const e0 = await p.evaluate(async () => { scrollTo(0, document.documentElement.scrollHeight); await new Promise(z => setTimeout(z, 200));
       const c = [...document.querySelectorAll('#main summary, #main a, #main button')].find(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.top < 200 && r.height; });

@@ -62,7 +62,7 @@ async function places(b, list) {
 
 // ---- what needs him, More, and his hand on the page
 async function hands(b) {
-  units(u => { u['hermes-media'].was = u['hermes-media'].Result; Object.assign(u['hermes-media'], {Result: 'exit-code', ActiveState: 'failed'}); });
+  let was; units(u => { was = {...u['hermes-media']}; Object.assign(u['hermes-media'], {Result: 'exit-code', ActiveState: 'failed'}); });
   try {
     const p = await open(b, '');
     check(await p.locator('.need').count() > 0 && (await unreadable(p)).length === 0, `what needs him is as readable ${(await unreadable(p)).slice(0, 6).join(' | ')}`); await shot(p, 'eink-needs');
@@ -73,7 +73,7 @@ async function hands(b) {
     await p.locator('#realmMore').click(); await p.locator('#moreSheet').waitFor(); await atRest(p);
     check((await unreadable(p)).length === 0, `More too ${(await unreadable(p)).slice(0, 6).join(' | ')}`); await shot(p, 'eink-more');
     check(p.errors.length === 0, `no page errors ${p.errors.join(' | ')}`); await p.context().close();
-  } finally { units(u => { u['hermes-media'].Result = u['hermes-media'].was; delete u['hermes-media'].was; }); }
+  } finally { units(u => { u['hermes-media'] = was; }); }
 }
 
 // ---- the one switch, More > Settings
