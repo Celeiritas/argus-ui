@@ -101,7 +101,7 @@ class OneReading(unittest.TestCase):
     def test_a_failed_reading_is_not_kept(self):
         real = a.read_tasks; self.addCleanup(setattr, a, 'read_tasks', real)
         def broken(): raise OSError('systemctl')
-        a.read_tasks = broken; self.assertEqual(self.ask('GET', '/api/state')[0], 500); a.read_tasks = real; self.assertEqual(self.job(), 'ok')
+        a.read_tasks = broken; self.assertEqual(self.ask('GET', '/api/state')[1]['jobs'], []); a.read_tasks = real; self.assertEqual(self.job(), 'ok')
 
     def test_who_waits_for_a_reading_that_fails_gets_its_error(self):
         read, ends = [], []; self.addCleanup(setattr, a, 'read_tasks', a.read_tasks)

@@ -15,7 +15,8 @@ import stand_in
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix='argus-needs-test-')
 STATIC, TASKS = os.path.join(TMP, 'static'), os.path.join(TMP, 'tasks.json')
-os.makedirs(STATIC); shutil.copy(os.path.join(R, 'themes', 'leafy-realm', 'theme.json'), STATIC)
+os.makedirs(STATIC)
+for f in (('themes', 'leafy-realm', 'theme.json'), ('web', 'index.html')): shutil.copy(os.path.join(R, *f), STATIC)
 os.environ.update(HOME=TMP, USERPROFILE=TMP, ARGUS_STATIC=STATIC, ARGUS_WATCH='0', ARGUS_TASKS=TASKS, ARGUS_TASKS_CACHE='0', ARGUS_EVENTS=os.path.join(TMP, 'events.jsonl'),
                   ARGUS_PLUGINS=os.path.join(TMP, 'plugins'), ARGUS_BUNDLED=os.path.join(TMP, 'bundled'), ARGUS_SUMMARY_STATE=os.path.join(TMP, 'summary.json'))
 _spec = importlib.util.spec_from_file_location('argus_ui_needs_test', os.path.join(R, 'server', 'argus_ui.py'))
@@ -98,9 +99,20 @@ class Tasks(unittest.TestCase):
         j = self.job('hermes-taildrop'); self.assertRegex(j['retry'], r'\d:\d\d [AP]M$'); self.assertEqual(j['next'], j['retry'])
         self.assertEqual([r['level'] for r in a.state()['needs']], ['warn'])
 
-    def test_when_systemctl_fails_the_state_is_an_error_not_an_empty_list(self):
+    def test_when_systemctl_fails_the_list_says_so_and_every_page_still_opens(self):
         a.sc = self.real_sc; real, a.SYSTEMCTL = a.SYSTEMCTL, stand_in.systemctl(TMP, 1); self.addCleanup(setattr, a, 'SYSTEMCTL', real)
-        with self.assertRaises(subprocess.CalledProcessError): a.state()
+        said = 'Argus could not read the tasks on this server.'
+        srv = a.Server(('127.0.0.1', 0), a.H); self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            st = a.state()
+            for place in ('', 'argus', 'phone'):
+                with self.subTest(place=place), urllib.request.urlopen(f'http://127.0.0.1:{srv.server_address[1]}/{place}', timeout=20) as r:
+                    self.assertEqual(r.status, 200); self.assertIn(said, r.read().decode(), 'the state inside the page names it')
+            rows, silent = a.needs_now()
+        self.assertEqual([(r['title'], r['level'], r['place']) for r in st['needs']], [(said, 'alert', 'argus')])
+        self.assertEqual(st['now'], 'The server: its tasks could not be read', 'never "calm"')
+        self.assertEqual(summary.compose([], [], NOW, rows, silent)['body'], said)
+        self.assertIn('the tasks could not be read', log.getvalue())
 
     def test_a_one_time_job_at_work_is_busy_never_always_on(self):
         on = {'ActiveState': 'active', 'Result': 'success', 'SubState': 'running'}
@@ -194,13 +206,16 @@ class TheSummary(unittest.TestCase):
         a.SERVER_PLUGINS['mail'] = types.SimpleNamespace()               # no get at all: it has nothing to say, and that is no failure
         self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': ''})
 
-    def test_before_argus_first_look_nothing_is_not_known_yet(self):
-        for code in ('starting', 'stale'):                 # nothing looked at since the start, or not for a while
+    def test_a_check_argus_could_not_look_at_is_no_good_news(self):
+        # nothing looked at since the start, or not for a while; the look itself did not work; seen in trouble once, or between two states
+        for code in ('starting', 'stale', 'cannot-look', 'error', 'unit-unknown', 'mounts-unreadable', 'pending', 'unit-between'):
             with self.subTest(code):
                 self.st['watch'] = [{'id': 'player', 'title': 'Media player', 'job': '', 'mount': '', 'drive': False, 'works': None, 'code': code}]
                 self.assertTrue(self.sent()['body'].endswith('1 part did not answer, so something may wait for you.')); os.remove(os.path.join(TMP, 'summary.json'))
-        self.st['watch'][0]['code'] = 'resting'            # looked, and it is quiet on purpose
-        self.assertTrue(self.sent()['body'].endswith('Nothing waits for you.'))
+        for code in ('resting', 'paused'):                 # quiet on purpose
+            with self.subTest(code):
+                self.st['watch'][0]['code'] = code
+                self.assertTrue(self.sent()['body'].endswith('Nothing waits for you.')); os.remove(os.path.join(TMP, 'summary.json'))
 
     def test_a_section_that_did_not_start_is_broken_and_named(self):
         for pid, name in (('gym', 'Gym'), ('mentor', 'Mentor')):         # Mentor is quiet: it never needs him

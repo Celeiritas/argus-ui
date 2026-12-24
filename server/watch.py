@@ -40,8 +40,7 @@ NOT_ON_DRIVE = 'not-on-drive'   # dead-copy found through container.mount: its o
 SETTLE = 90                 # seconds a restarted program gets before "the restart did not help"
 BETWEEN = 'between'         # is_active(): starting, reloading or stopping, cannot tell yet
 MAX_FRESH_HOURS = 24 * 366  # a check-in that may be up to a year apart: anything longer is a typo
-UNSEEN = ('starting', 'stale')         # unknown because nothing has looked: not since the start, or not for a while (snapshot)
-ON_PURPOSE = ('paused', 'resting')   # why a check does not look: nothing is wrong, and nothing is asked of the owner
+ON_PURPOSE = ('paused', 'resting')   # why a check does not look: nothing is wrong, and nothing is asked of the owner. Any other unknown is no answer
 
 # ---------- the words (plain, for a non-programmer) ----------
 PROGRAM = {   # code -> (what follows "<Title> runs, but ", longer explanation)

@@ -283,9 +283,9 @@ def statuses():
 
 def needs_now():
     """(what needs the owner now, how many parts did not answer), for the daily summary, which runs without a page open. The
-    parts are the sections, and Argus himself: he has no answer while a check has not been looked at (watch.UNSEEN)."""
+    parts are the sections, and Argus himself: he has no answer while a check is unknown and does not rest on purpose."""
     said, st = statuses(), state()
-    unseen = any(w['works'] is None and w['code'] in watch.UNSEEN for w in st['watch'])
+    unseen = any(w['works'] is None and w['code'] not in watch.ON_PURPOSE for w in st['watch'])
     return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + unseen
 
 def load_server_plugins():
@@ -305,6 +305,11 @@ def load_server_plugins():
             SERVER_FAILED.add(pid); continue
         SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); STATUS_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
         print(f'argus-ui: loaded server plugin {pid} {p["version"]}'.rstrip() + (' (bundled)' if p['bundled'] else ''), file=sys.stderr, flush=True)
+
+def no_tasks(e):
+    """The alert (as alerts() gives them) for a systemctl that failed: an empty list of tasks must never pass for a calm server."""
+    print(f'argus-ui: the tasks could not be read: {e}', file=sys.stderr, flush=True)
+    return dict(file='tasks', job='argus-tasks', level='alert', since='', link='', message='Argus could not read the tasks on this server.')
 
 def not_started():
     """An alert (as alerts() gives them) for each server plugin that failed to load at start: its section is gone, so nothing else
@@ -716,14 +721,14 @@ def plain_task(persona, name):
 def and_list(xs): return xs[0] if len(xs) == 1 else ', '.join(xs[:-1]) + ' and ' + xs[-1]
 def few(xs): return and_list(xs) if len(xs) <= 3 else ', '.join(xs[:3]) + f' and {len(xs) - 3} more'
 
-def now_line(jobs, ws, name=None):
+def now_line(jobs, ws, name=None, unread=False):
     """One line on what the server is doing now, only from what it already knows: the game guard's record, the runs in
     progress (a timer's run or a transient job's; an always-on service is not "busy") and the watch's restarts.
     "<name>: calm" / "<name>: busy with Hermes media" / "<name>: a game is running, the local AI is paused". One colon, after
     the name: the parts are joined with "; ". state() passes the name it also sends as now_name, so the page can colour the
     name and the words apart (4.45.0) without splitting the line itself."""
     game, paused = game_guard()
-    parts = []
+    parts = ['its tasks could not be read'] if unread else []
     if game:
         titles = {j.get('job'): j.get('title') for j in jobs}
         ps = list(dict.fromkeys(titles.get(u) or plain_task(owner_of(u)[0], u.partition('-')[2]) for u in paused))
@@ -784,7 +789,9 @@ def hushed_now():
     return lambda e: quiet.hushed(e, ws, marks)
 
 def state(reach=None):
-    fz, seen = frozen(), tasks()
+    fz, unread = frozen(), []
+    try: seen = tasks()
+    except (OSError, subprocess.SubprocessError) as e: seen, unread = {}, [no_tasks(e)]       # the pages open without them, and the list says so
     ws = watch.snapshot(WATCH_INTERVAL or 60)
     jobs, words = known_marks(watch.attach(collapse([info(u, fz, seen) for u in seen]), ws), ws), task_words()
     for j in jobs: j.update({'title': '', 'about': '', **words.get(quiet.key(j), {})})
@@ -793,10 +800,10 @@ def state(reach=None):
     d = dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=jobs,
                 title=THEME.get('title', 'Argus'), subtitle=THEME.get('subtitle', 'tasks'),
                 personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS], words=WORDS, renamed=RENAMED,   # old job prefixes: their agent now
-                soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name), now_name=name,
+                soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name, bool(unread)), now_name=name,
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
-                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + not_started() + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
+                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
     d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
     try: m = modes.probe(sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
     except Exception as e: m = None; print(f'argus-ui: the Desktop / Game mode could not be read: {e}', file=sys.stderr, flush=True)
