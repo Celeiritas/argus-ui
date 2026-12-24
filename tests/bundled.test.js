@@ -11,11 +11,11 @@ run(async b => {
   const log = fs.readFileSync(path.join(path.dirname(process.env.FIXTURES), 'server.log'), 'utf8');
   check(/loaded server plugin chiron 0\.0\.1-bundled \(bundled\)/.test(log) && !/must not load/.test(log), 'bundled: the log marks it bundled, and the replaced copy never ran');
 
-  // 1920: every fixture pill is on the strip (narrower, the last ones fold into More since 4.44.0; tests/layout.test.js)
+  // a section of a plugin is in More, at every width (4.86.0)
   await p.setViewportSize({width: 1920, height: 1080}); await p.goto(BASE); await p.waitForTimeout(600);
-  const pill = p.locator('#realms a.realm', {hasText: 'Chiron'});
-  check(await pill.count() === 1 && /static\/icons\/chiron\.png$/.test(await pill.locator('img').getAttribute('src')), 'agent plugin: one pill, with the agent\'s icon');
-  await pill.click(); await p.waitForURL(/\/chiron$/);
+  const pill = p.locator('#moreList a.srow', {hasText: 'Chiron'});
+  check(await pill.count() === 1 && /static\/icons\/chiron\.png$/.test(await pill.locator('img').getAttribute('src')), 'agent plugin: one row in More, with the agent\'s icon');
+  await p.locator('#realmMore').click(); await pill.click(); await p.waitForURL(/\/chiron$/);
   await p.locator('#her-where', {hasText: 'from bundled'}).waitFor({timeout: 5000});
   check(true, 'agent plugin: its page runs in the agent\'s section and its API answers from the bundled folder');
   check(/theme found/.test(await p.locator('#her-where').textContent()), 'ctx.theme_dir: the plugin finds the installed theme (theme.json, decks)');
@@ -35,7 +35,7 @@ run(async b => {
   check(/due|to learn|waiting|Nothing due/.test((await (await p.request.get(BASE + 'api/mentor/status')).json()).line), 'Mentor: api/mentor/status gives Home its line');
   await p.goto(BASE); await p.waitForTimeout(500);
   const pills = await p.locator('#realms a.realm b').allTextContents();
-  check(pills.filter(t => t === 'Mentor').length === 1 && pills.indexOf('Mentor') === pills.indexOf('Argus') + 1, 'Mentor: one pill, called Mentor (the god\'s name, 4.45.0), right after Argus');
+  check(pills.filter(t => t === 'Mentor').length === 1 && pills.indexOf('Argus') === pills.indexOf('Mentor') + 1, 'Mentor: one pill, called Mentor (the god\'s name, 4.45.0), right before Argus');
 
   await p.goto(BASE + 'home'); await p.waitForTimeout(800);
   const need = p.locator('.need', {hasText: 'Chiron'});

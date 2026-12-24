@@ -5,11 +5,11 @@ const fs = require('fs'), path = require('path');
 run(async b => {
   const p = await page(b);
   await p.goto(BASE); await p.waitForTimeout(600);
-  const pill = p.locator('#realms a.realm', {hasText: 'Spartamelee'});
-  check(await pill.count() === 1, 'the plugin has a pill in the section bar');
-  check(await p.locator('#realms .realm.soon', {hasText: 'Spartamelee'}).count() === 0, 'it replaces the theme\'s "coming later" pill');
+  const pill = p.locator('#moreList a.srow', {hasText: 'Spartamelee'});
+  check(await pill.count() === 1 && await p.locator('#realms a.realm', {hasText: 'Spartamelee'}).count() === 0, 'the plugin has a row in More, and no pill on the bar (4.86.0)');
+  check(await p.locator('#moreAway .srow.soon', {hasText: 'Spartamelee'}).count() === 0, 'it replaces the theme\'s "coming later" row');
 
-  await pill.click(); await p.waitForURL(/\/spartamelee$/); await p.waitForTimeout(800);
+  await p.locator('#realmMore').click(); await pill.click(); await p.waitForURL(/\/spartamelee$/); await p.waitForTimeout(800);
   check(await p.locator('body.side').count() === 1, 'the plugin page is a side page (Argus in the corner)');
   check(await p.locator('.title h1').textContent() === 'Spartamelee', 'the page title is the plugin name');
   const frame = p.locator('iframe.plugin-frame');
@@ -65,11 +65,11 @@ run(async b => {
   check(await ph.locator('.plugin-full').evaluate(e => e.getBoundingClientRect().height >= 36), 'phone: the full screen button keeps its hit area');
 
   // ---- server plugins: tests/plugin-fixtures/demo-server; one that fails to load: tests/plugin_skip_test.py ----
-  const s = await page(b, 1920, 1080);   // narrower, its pill is folded into More
+  const s = await page(b, 1920, 1080);
   await s.goto(BASE); await s.waitForTimeout(600);
-  const spill = s.locator('#realms a.realm', {hasText: 'Demo Server'});
-  check(await spill.count() === 1, 'server plugin: it has a pill in the section bar');
-  await spill.click(); await s.waitForURL(/\/demo-server$/);
+  const spill = s.locator('#moreList a.srow', {hasText: 'Demo Server'});
+  check(await spill.count() === 1, 'server plugin: it has a row in More');
+  await s.locator('#realmMore').click(); await spill.click(); await s.waitForURL(/\/demo-server$/);
   const body = s.locator('.plugin-server .plugin-body');
   await s.locator('#demo-ping', {hasText: 'pong from demo-server'}).waitFor({timeout: 5000});
   check(true, 'server plugin: its page script runs inside the page and reads its own API');

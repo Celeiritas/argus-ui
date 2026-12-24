@@ -112,7 +112,7 @@ run(async b => {
       // the row's first sentence at reading size, the rest in a smaller line under it (4.54.0): read together, a space between
       const want = `Backing up the server now (last one: ${old} days ago)` + tail, mrow = h.locator('.need[data-key="needs-memory"] .nb p');
       await mrow.first().filter({hasText: 'Backing up'}).waitFor({timeout: 5000}).catch(() => {});
-      const said = (await mrow.allTextContents().catch(() => [])).join(' ');
+      const said = (await mrow.allTextContents().catch(() => [])).join('. ');          // the first is the row's title, without its full stop (4.86.0)
       check(said.endsWith(want) && await h.locator('.news a.qline[data-id="memory"]').count() === 0,
         `Today: the snapshot is ${old} days old, so Mnemosyne's row (no card) shows Memory's line, the running backup first ("${said}")`);
     }
@@ -176,7 +176,7 @@ run(async b => {
       }
       const t = await page(b, 1024, 768);
       // Today: the line is in one place (4.44.0): the row in Needs you when it needs you, else Mnemosyne's line under Sections
-      await t.goto(BASE); const card = t.locator('.news a.qline[data-id="memory"]').locator('.qt'), row = t.locator('.need', {hasText: s.today.split(/(?<=[.!?])\s+/)[0]});   // a row's first sentence (4.54.0: the rest is under it)
+      await t.goto(BASE); const card = t.locator('.news a.qline[data-id="memory"]').locator('.qt'), row = t.locator('.need', {hasText: s.today.split(/(?<=[.!?])\s+/)[0].replace(/\.$/, '')});   // a row's first sentence (4.54.0: the rest is under it)
       await (s.needs ? row : card.filter({hasText: s.today})).waitFor({timeout: 5000}).catch(() => {});
       await t.waitForFunction(() => !/Checking…|Asking every section/.test(document.querySelector('#main .home').textContent), null, {timeout: 5000}).catch(() => {});
       if (!s.needs) check((await card.textContent()).replace(/\u00a0/g, ' ') === s.today,   /* a count keeps its word (a no-break space, 4.49.0) */
@@ -185,12 +185,12 @@ run(async b => {
         `${s.name}: ${s.needs ? 'Needs you shows the line with ' + (s.action || 'Check backups') + ', and no Mnemosyne line under Sections' : 'nothing in Needs you'}`);
       await t.close();
       if (s.verdict) for (const [w, h] of [[360, 800], [412, 915], [1440, 900]]) {        // the verdict leads: in the row's first sentence, or at the start of her line
-        const v = await page(b, w, h); await v.goto(BASE);
-        const pl = s.needs ? v.locator('.need', {hasText: s.verdict}).locator('.nb p:not(.ndetail)') : v.locator('.news a.qline[data-id="memory"]').locator('.qt');
-        await pl.filter({hasText: s.verdict}).waitFor({timeout: 5000}).catch(() => {});
+        const v = await page(b, w, h), lead = s.needs ? s.verdict.replace(/\.$/, '') : s.verdict; await v.goto(BASE);   // a row's title has no full stop (4.86.0)
+        const pl = s.needs ? v.locator('.need', {hasText: lead}).locator('.nb p:not(.ndetail)') : v.locator('.news a.qline[data-id="memory"]').locator('.qt');
+        await pl.filter({hasText: lead}).waitFor({timeout: 5000}).catch(() => {});
         const shown = await pl.evaluate(el => { const n = el.lastChild, r = document.createRange(), box = el.getBoundingClientRect(); let i = 0;
           for (; i < n.length; i++) { r.setStart(n, i); r.setEnd(n, i + 1); if (r.getBoundingClientRect().right > box.right + 0.5) break; } return i; });
-        check(shown >= s.verdict.length, `${s.name}, ${w} px: Today's ${s.needs ? 'row' : 'line'} shows the verdict first (${shown} of ${s.verdict.length} characters visible)`);
+        check(shown >= lead.length, `${s.name}, ${w} px: Today's ${s.needs ? 'row' : 'line'} shows the verdict first (${shown} of ${lead.length} characters visible)`);
         await v.close();
       }
     }

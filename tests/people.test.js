@@ -62,7 +62,7 @@ run(async b => {
     const oc = await as(b, OWNER);
     [p] = await open(oc);
     check(await p.evaluate(() => S.role === 'owner' && S.person === 'owner-one' && S.jobs.length > 0 && S.people_problem === null), 'owner: everything, as Owner One');
-    check((await slots(p)).includes('Argus') && await p.locator('#peopleProblem').isHidden(), 'owner: Argus in the bar, no people-file line while the file is fine');
+    check((await slots(p)).includes('Mnemosyne') && await p.locator('#moreList .srow[data-id=argus]').count() === 1 && await p.locator('#peopleProblem').isHidden(), 'owner: the places on the bar and Argus in More, no people-file line while the file is fine');
     write('{"people": [ a typo');
     for (const where of ['', 'argus']) {
       const [q] = await open(oc, where), line = q.locator('#peopleProblem');

@@ -20,7 +20,7 @@ run(async b => {
 
   await p.goto(BASE + 'controllers'); await p.locator('.controllers .controller').first().waitFor({timeout: 5000});
   check(await p.locator('.title h1').textContent() === 'Daedalus' && await p.locator('#sub').textContent() === 'Build · controllers, console', 'the page heading is its god\'s name, Daedalus (4.48.0), and under it what he does');
-  check(await p.locator('a.realm[aria-current="page"] b').textContent() === 'Daedalus', 'the sections bar marks Daedalus (Controllers) as the open section');
+  check(/Daedalus is open/.test(await p.locator('#realmMore.on').textContent()) && await p.locator('#moreList .srow[aria-current="page"] b').textContent() === 'Daedalus', 'the bar marks More, and in it Daedalus (Controllers), as the open section');
   const rows = await p.locator('.controllers .controller').evaluateAll(els => els.map(e => ({
     slot: e.querySelector('.slot').textContent.trim(), name: e.querySelector('.who b').textContent.trim(),
     mode: e.querySelector('.mode').textContent.replace('Mode: ', '').trim(), kind: e.querySelector('.kind').textContent.trim(),

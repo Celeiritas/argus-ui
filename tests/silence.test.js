@@ -94,7 +94,7 @@ async function parts(b) {
   await p.route('**/api/mail/status', r => r.fulfill({status: 403, json: {error: 'Not for you'}}));  // an answer: nothing to say
   await p.evaluate(() => refresh()); await p.waitForTimeout(800);
   const row = (await p.locator('.need[data-key="needs-throne"]').textContent({timeout: 1000}).catch(() => '')).replace(/\s+/g, ' ');
-  check(/Zeus did not answer\. ?Last said at \d{1,2}:\d\d [AP]M: 1 deploy waiting/.test(row) && /Open Zeus/.test(row), `the row that needed him stays and says what it last said: ${row}`);
+  check(/Zeus did not answer ?Last said at \d{1,2}:\d\d [AP]M: 1 deploy waiting/.test(row) && /Open Zeus/.test(row), `the row that needed him stays and says what it last said: ${row}`);
   const news = id => p.locator(`.news .qline[data-id="${id}"] .qt`).textContent({timeout: 1000}).then(t => t.replace(/\u00a0/g, ' '), () => '');
   for (const [id, who] of [['memory', 'Mnemosyne'], ['chiron', 'Chiron'], ['mentor', 'Mentor']])
     check(new RegExp(`^${who} did not answer\\. Last said at \\d{1,2}:\\d\\d [AP]M: All fine here$`).test(await news(id)), `${who} keeps its line, marked: "${await news(id)}"`);
@@ -102,7 +102,7 @@ async function parts(b) {
   check(await heading(p) === '1 thing needs you · 3 parts did not answer', `the heading counts them, but not Mentor, who never needs him ("${await heading(p)}")`);
   check(await line(p).isHidden(), 'the server itself answers, so no line about it');
   await p.locator('#tabs [data-more]').click();
-  check(/did not answer/.test(await p.locator('#moreList [data-id=memory]').textContent()), 'More says it too'); await p.keyboard.press('Escape');
+  check(/did not answer/.test(await p.locator('#moreList [data-id=throne]').textContent()), 'More says it too'); await p.keyboard.press('Escape');
   check(await noOverflow(p), 'parts: no sideways scrolling at 390 px'); await shot(p, 'silence-parts-390');
   await p.route('**/api/throne/status', r => json(r, {line: 'Nothing waits', needs: false}));
   await p.evaluate(() => refresh()); await p.waitForTimeout(800);

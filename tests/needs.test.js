@@ -29,7 +29,7 @@ async function serve(p) {
   });
 }
 const number = async l => Number(await l.textContent());
-const colour = (p, sel, prop) => p.locator(sel).first().evaluate((e, prop) => getComputedStyle(e)[prop], prop);
+const colour = (p, sel, prop, part) => p.locator(sel).first().evaluate((e, [prop, part]) => getComputedStyle(e, part)[prop], [prop, part]);
 run(async b => {
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     const p = await page(b, w, h); await serve(p);
@@ -44,7 +44,7 @@ run(async b => {
     check(await p.locator('#alarm').isVisible() && await p.locator('#alarmN').textContent() === '', `${w}: Argus rings on Today without a second number (4.86.0)`);
     const posters = p.locator('.need[data-key=task-hermes-posters]'), said = await posters.innerText();
     check(/Film posters failed/.test(said) && /Films play without them\. Next try by itself: Sun 4:00 AM\./.test(said) && !/hermes-posters/.test(said), `${w}: a failed task in its plain name, with its next try: ${said.replace(/\s+/g, ' ')}`);
-    const bars = await Promise.all(['task-hermes-posters', 'task-hermes-sort'].map(k => colour(p, `.need[data-key=${k}]`, 'boxShadow')));
+    const bars = await Promise.all(['task-hermes-posters', 'task-hermes-sort'].map(k => colour(p, `.need[data-key=${k}]`, 'backgroundColor', '::before')));
     check(/243, 206, 122/.test(bars[0]) && /244, 143, 162/.test(bars[1]), `${w}: yellow for the one that tries again, red for the one that does not (${bars.join(' | ')})`);
     check(/^No word from your PC's backup for 16 days$/.test((await p.locator('.need[data-key=needs-memory] .nb > p').first().evaluate(e => e.lastChild.textContent)).trim()), `${w}: the backup's row leads with what is wrong`);
     check(await noOverflow(p), `${w}: no sideways scroll`); await shot(p, `needs-${w}-today`);
