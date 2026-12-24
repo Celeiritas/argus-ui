@@ -9,7 +9,7 @@
 function holdConfirm(btn, onDone, {ms = 3000, name = ''} = {}) {
   const label = btn.textContent.trim(), secs = Math.ceil(ms / 1000);
   const said = name || label, again = name ? name[0].toLowerCase() + name.slice(1) : label.toLowerCase();
-  btn.classList.add('hold'); btn.type = 'button';
+  btn.classList.add('hold'); btn.type = 'button'; btn.dataset.sends = '';   // off while the server is silent (core.js sendersLook)
   btn.innerHTML = `<span class="hold-ring" aria-hidden="true"></span><span class="hold-label"></span>`;
   const text = $('.hold-label', btn), say = s => { text.textContent = s; };
   say(label); btn.setAttribute('aria-label', `${said} (hold ${secs} seconds to confirm)`);

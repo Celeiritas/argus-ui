@@ -1,8 +1,8 @@
 // Old news never looks new (4.79.0, docs/home.md "When the server does not answer"): two misses in a row and one line says so,
 // the green marks go grey and a button that sends says why it does not; the next good answer clears it all. One lost or slow
-// request is not an outage. A section that breaks keeps its line, marked. A page nobody sees asks nothing, asks at once when it
-// is seen again, and calls what it shows old when no quick answer comes.
-const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+// request is not an outage. A section that breaks keeps its line, marked, and a slow one never hides what another just said. A
+// page nobody sees asks for the state alone, once a minute, and Argus still chimes; seen again, it says at once that its news is old.
+const {BASE, check, page, needRow, noOverflow, shot, run} = require('./lib');
 const API = /\/api\//, line = p => p.locator('#silence');
 const heading = p => p.locator('#needs-h').textContent({timeout: 2000}).then(t => t.trim(), () => '');
 const seen = async (p, sel, ms) => p.locator(sel).first().waitFor({timeout: ms}).then(() => true, () => false);
@@ -52,6 +52,9 @@ async function silent(b, at, w, h) {
     await p.locator('#boltHome').click({force: true}); await p.waitForTimeout(100);
     check(await p.locator('#boltHome').getAttribute('aria-pressed') === 'false', `${name}: Zeus's bolt stays home`);
   }
+  await p.evaluate(() => { live.since -= 864e5; return refresh(); });
+  check(/^The server does not answer\. What you see is from \w{3}, \w{3} \d+, /.test(await line(p).textContent()), `${name}: the next day the line names the day ("${await line(p).textContent()}")`);
+  if (!at) check(await p.evaluate(() => { drawn.modePill = ''; drawModes(); return $('#modePill button').getAttribute('aria-disabled'); }) === 'true', `${name}: the mode button drawn again is still off`);
   await p.unroute(API); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
   check(await line(p).isHidden() && await b1.getAttribute('aria-disabled') === null && good === await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok')),
     `${name}: the next good answer takes the line away and gives the buttons and the colours back`);
@@ -137,22 +140,35 @@ async function slowOne(b) {
   await p.close();
 }
 
-// a page nobody sees asks nothing; seen again it asks at once
+// the page's clock runs on, its 15 s timers with it
+const later = async (p, mins) => { const now = () => p.evaluate(() => Date.now()), end = await now() + mins * 60000; while (await now() < end) { await p.clock.fastForward(15000); await p.waitForTimeout(100); } };
+// a page nobody sees asks for the state alone, once a minute; what fails meanwhile sounds the chime, and is drawn when it is seen again
 async function hidden(b) {
-  const p = await page(b); await p.goto(BASE); await p.waitForTimeout(3000);
-  let asked = 0; p.on('request', r => { if (API.test(r.url())) asked++; });
-  await hide(p, true); await p.waitForTimeout(33000);
-  check(asked === 0, `hidden for two rounds: nothing asked (${asked})`);
-  await lines(p); await hide(p, false); await p.waitForTimeout(2500);
-  check(asked > 0 && !(await linesSaid(p)).length, `seen again: it asks at once, and a quick answer says nothing: ${JSON.stringify(await linesSaid(p))}`);
+  const p = await page(b); await p.clock.install(); await calm(p); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
+  await p.evaluate(() => { window.chimes = 0; alarmChime = () => { window.chimes++; }; });
+  const asked = []; p.on('request', r => { if (API.test(r.url())) asked.push(new URL(r.url()).pathname.replace(/^.*\/api\//, '')); });
+  await p.unroute('**/api/state'); await p.route('**/api/state', async r => { const j = await (await r.fetch()).json(); await json(r, {...j, watch: [], jobs: [], needs: [needRow('alert-x', 'A disk is gone')], alerts: [{file: 'x', job: 'argus-x', level: 'alert', message: 'A disk is gone', since: '', link: ''}]}); });
+  const main = await p.locator('#main').innerHTML(); await hide(p, true); await later(p, 21);
+  check(asked.length >= 15 && asked.length <= 22 && asked.every(a => a === 'state'), `hidden for 21 minutes: the state alone, about once a minute (${asked.length}: ${[...new Set(asked)]})`);
+  check(await p.evaluate(() => window.chimes) === 1, `what failed meanwhile chimed once (${await p.evaluate(() => window.chimes)})`);
+  check(await p.locator('#main').innerHTML() === main, 'and nothing was drawn');
+  asked.length = 0; await p.route(API, hang); await hide(p, false); await p.waitForTimeout(300);
+  check(/A disk is gone/.test(await p.locator('#main').textContent()), 'seen again: what it heard meanwhile is there before any new answer');
+  check(asked.includes('state') && asked.includes('sky'), `and it asks at once, for the weather too (${asked})`);
   await p.close();
 }
-// seen again after a while: what shows is old until the answer comes, and only two misses are an outage
+// seen again after three hours in which nothing was heard (a locked phone runs no page): what shows is old, said at once, and
+// only two misses are an outage
 const away = async (b, on) => { const p = await page(b, 390, 844); await on?.(p); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
-  await hide(p, true); await p.waitForTimeout(21000); await lines(p); return p; };
+  await hide(p, true); await p.evaluate(() => { const now = Date.now; Date.now = () => now() + 3 * 3600000; }); await lines(p); return p; };
+async function backQuick(b) {
+  const p = await away(b); await hide(p, false); await p.waitForTimeout(2500); const said = await linesSaid(p);
+  check(said.length === 1 && ASKING.test(said[0]) && await line(p).isHidden() && /^\d+ things? needs? you$/.test(await heading(p)), `back, and an answer comes: old for that moment, then the news of now (${JSON.stringify(said)}, "${await heading(p)}")`);
+  await p.close();
+}
 async function backHanging(b) {
-  const p = await away(b); await p.route(API, hang); await hide(p, false); await p.waitForTimeout(2500);
-  check(ASKING.test(await line(p).textContent()) && await line(p).isVisible(), `back, and no answer comes: what shows is old within 2.5 s ("${await line(p).textContent()}")`);
+  const p = await away(b); await p.route(API, hang); await hide(p, false); await p.waitForTimeout(100);
+  check(ASKING.test(await line(p).textContent()) && await line(p).isVisible(), `back, and no answer comes: what shows is old, at once ("${await line(p).textContent()}")`);
   check(/^\d+ things? needed you at \d{1,2}:\d\d [AP]M$/.test(await heading(p)), `and the heading speaks of then ("${await heading(p)}")`);
   check(await p.evaluate(() => live.ok) && await p.locator('#modePill button[data-mode-to]').first().getAttribute('aria-disabled') === null, 'the buttons stay on: nobody knows yet that the server is silent');
   await p.waitForFunction(() => !live.ok, null, {timeout: 20000}).catch(() => {});
@@ -166,7 +182,7 @@ async function backLostOne(b) {
 }
 async function backPart(b) {
   const p = await away(b, calm); check(await heading(p) === 'Nothing needs you', 'calm before');
-  await p.route('**/api/throne/status', hang); await hide(p, false); await p.waitForTimeout(2800);
+  await p.route('**/api/throne/status', hang); await hide(p, false); await p.waitForTimeout(1500);
   const zeus = (await p.locator('.news .qline[data-id=throne] .qt').textContent()).replace(/\u00a0/g, ' ');
   check(await heading(p) === 'Asking every section…', `back, and one section does not answer: not "Nothing needs you" ("${await heading(p)}")`);
   check(/^Last said at \d{1,2}:\d\d [AP]M: All fine here$/.test(zeus), `and its line says from when it is ("${zeus}")`);
@@ -175,7 +191,46 @@ async function backPart(b) {
   check(await heading(p) === '1 part did not answer', `then it did not answer ("${await heading(p)}")`);
   await p.close();
 }
+// one slow section never holds back what the others just said, and an answer that is no answer is silence, asked again next time
+async function slowPart(b) {
+  const p = await page(b); await calm(p); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+  const out = []; await p.route('**/api/mealie/status', r => { out.push(r); }); await p.route('**/api/throne/status', r => json(r, {line: '1 deploy waiting', needs: true}));
+  await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+  check(await heading(p) === '1 thing needs you', `Zeus answers while Mealie hangs: said at once ("${await heading(p)}")`);
+  await p.waitForTimeout(12500); check(await heading(p) === '1 thing needs you · 1 part did not answer', `Mealie is given up after 12 s ("${await heading(p)}")`);
+  await p.unroute('**/api/mealie/status'); await Promise.all(out.map(r => r.abort().catch(() => {}))); await p.waitForTimeout(300); await p.route('**/api/throne/status', r => json(r, null)); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+  check(await heading(p) === '1 thing needs you · 1 part did not answer' && /Zeus did not answer/.test(await p.locator('[data-key="needs-throne"]').textContent()), `an empty answer is no answer ("${await heading(p)}")`);
+  await p.route('**/api/throne/status', r => json(r, {line: 'Nothing waits', needs: false})); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+  check(await heading(p) === 'Nothing needs you', `and the next one counts ("${await heading(p)}")`);
+  await p.route('**/api/state', r => json(r, null)); await p.evaluate(() => refresh()); await p.waitForTimeout(2500);
+  check(SILENT.test(await line(p).textContent()), `a state that is empty is no answer either ("${await line(p).textContent()}")`);
+  check(p.errors.length === 0, 'slow part: no page errors ' + p.errors.join(' | '));
+  await p.close();
+}
+// a section's own page while the server is silent: its script is left alone, and its buttons that send are off
+async function onPlugin(b) {
+  const p = await page(b), n = () => p.locator('.plugin-body').getAttribute('data-refreshes'); await p.goto(BASE + 'demo-server'); await p.waitForTimeout(1500);
+  await p.evaluate(() => refresh()); const was = +await n(); check(was > 0, `a plugin hears every refresh (${was})`);
+  await p.route(API, r => r.abort()); await p.evaluate(() => refresh()); await p.waitForTimeout(1500); check(await line(p).isVisible(), 'plugin: silent');
+  const at = await n(); await p.evaluate(() => refresh()); check(await n() === at, 'a plugin hears none while the server is silent');
+  await p.close();
+}
+const off = async (p, sel, name) => { const posts = [], on = r => { if (r.method() === 'POST') posts.push(r.url()); }, b1 = p.locator(sel).first(); p.on('request', on);
+  const was = await b1.getAttribute('aria-disabled'); await b1.click({force: true}); await p.waitForTimeout(200); p.off('request', on);
+  check(was === 'true' && !posts.length && /does not answer\. Nothing was sent\.$/.test(await p.locator('#toastText').textContent()), `${name}: off, and a press says why ("${await p.locator('#toastText').textContent()}", ${posts.length} sent)`); };
+const goSilent = async p => { await p.route(API, r => r.abort()); await p.evaluate(() => refresh()); await p.waitForTimeout(1500); };
+async function sends(b) {
+  const p = await page(b); await p.goto(BASE + 'mentor'); await p.waitForTimeout(2000); await p.locator('#shelf summary').click();
+  await goSilent(p); await off(p, '#mpanel [data-pin]', "Mentor's Pin"); await p.unroute(API);
+  await p.goto(BASE + 'memory'); await p.waitForTimeout(2000); await p.locator('#lib-bin').click(); await p.waitForTimeout(500);
+  await goSilent(p); await off(p, '#bin-upload', "the bin's Upload files"); await p.unroute(API);
+  await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => { window.undone = 0; toast('Marked.', {label: 'Undo', fn: () => { window.undone++; }}); });
+  await goSilent(p); await off(p, '#toastAct', 'Undo');
+  check(await p.locator('#toastAct').isVisible() && !await p.evaluate(() => window.undone), 'and Undo stays, for when the server is back');
+  await p.unroute(API); await p.evaluate(() => refresh()); await p.locator('#toastAct').click({timeout: 2000}).catch(() => {}); check(await p.evaluate(() => window.undone) === 1, 'then it works');
+  await p.close();
+}
 run(async b => {
-  await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), hidden(b)]);
-  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backHanging(b), backLostOne(b), backPart(b)]);
+  await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), hidden(b), sends(b)]);
+  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backPart(b), slowPart(b), onPlugin(b)]);
 });

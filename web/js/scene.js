@@ -365,7 +365,9 @@ const scene = (() => {
     // read as static), except with reduced motion or on a slow screen (motion())
     motion();
   }
+  let skyAt = 0;
   async function load() {
+    skyAt = Date.now();
     try { const r = await (await fetch(url('api/sky'), {cache: 'no-store'})).json();
       liveSky = r;
       if (r.sky) { live = {sky: r.sky, night: !r.is_day, south: r.south, wind: r.wind || 5, precip: r.precip || 0};
@@ -376,7 +378,9 @@ const scene = (() => {
     apply(); if ($('#liveNote')) labNote();
   }
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (still()) draw(0); }, 200); });   // a moving scene draws its next frame anyway
-  load(); setInterval(load, 20 * 60 * 1000);
+  // the weather every 20 minutes; a page nobody sees asks when it is seen again
+  const due = () => { if (!document.hidden && Date.now() - skyAt >= 20 * 60 * 1000) load(); };
+  load(); setInterval(due, 60 * 1000); document.addEventListener('visibilitychange', due);
   // ---- trees under the pointer (they sit behind the page, so hit-test them where nothing else covers them)
   const covered = (x, y) => { const el = document.elementFromPoint(x, y); return !!(el && el.closest('.card,.panel,.lab,.dock,button,a,input,textarea,label,.argus,.tools,.realms,.tabbar')); };
   const inside = (el, x, y, pad = 0) => { const r = el.getBoundingClientRect(); return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad; };

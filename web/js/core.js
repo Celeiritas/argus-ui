@@ -241,18 +241,22 @@ function confirmInterrupt(act, job) {
 const isRunning = c => c.dataset.state === 'running';
 
 /* ---------- is what the page shows still true? (docs/home.md "When the server does not answer") ---------- */
-// The server's JSON at a path. No answer within `ms`, an error status and a page that is not JSON all throw (`status`, and what
-// the server `said` about it).
+// The server's JSON at a path, always an object. No answer within `ms`, an error status and anything else that comes back all
+// throw (`status`, and what the server `said` about it).
 async function askServer(path, ms = 12000) {
   const r = await fetch(url(path), {cache: 'no-store', ...(AbortSignal.timeout ? {signal: AbortSignal.timeout(ms)} : {})});
   if (!r.ok) throw Object.assign(new Error(`${path} answered ${r.status}`), {status: r.status, said: (await r.json().catch(() => null))?.msg});
-  return r.json();
+  const j = await r.json();
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error(`${path} answered no object`);
+  return j;
 }
-// `ok`: the server answers. `since`: when it last gave its state. `old`: what shows is from then, not from now. A server plugin
-// has it as api.live and hears "leafy-live" when ok changes.
+// `ok`: the server answers. `since`: when the state it last gave was asked for (an answer can wait hours in a phone that sleeps).
+// `old`: what shows is from then, not from now. A server plugin has it as api.live and hears "leafy-live" when ok changes.
 const live = {ok: true, since: Date.now(), old: false};
-const isOld = t => Date.now() - t > 20000;                     // more than a round (refresh() asks every 15 s) and its answer
-const SLOW = 1500;                                            // how long an answer may take before what shows is called old
+// The one rule for news, the state's and each section's: over 20 s (a round, as refresh() asks every 15 s, and its answer) it
+// is old. When the server's own news is old, that is said once, by mark(), and not again for each section.
+const isOld = t => Date.now() - t > 20000;
+const aged = s => !!s && !live.old && isOld(s.at);
 const clock = t => new Date(t).toDateString() === new Date().toDateString() ? since(t) : exact(t);
 const asOf = s => !live.old || !s ? s : `${s} · at ${clock(live.since)}`;
 let why = '', missed = 0;                                     // what is wrong, a sentence; when a state did not come (0: none missed since the last one)
@@ -269,24 +273,32 @@ function mark(ok, old) {
   if (!ok && armed) disarm();                                 // a power in hand goes home
   sendersLook(); document.dispatchEvent(new Event('leafy-live'));
 }
-// The state asked for at `from` came, or not (`e`: why). One miss says nothing about the server: refresh() asks again after a
+// The state asked for at `from` came, or not (`e`: why; what a page nobody sees misses counts for nothing). One miss says nothing about the server: refresh() asks again after a
 // second, and only when that one is missed too is the server called silent.
 function heard(from, e) {
-  if (!e) { live.since = Date.now(); missed = 0; return mark(true, false); }
-  if (live.since > from || document.hidden) return;           // it has answered since, or nobody sees the page
+  if (!e) { live.since = Math.max(live.since, from); missed = 0; return mark(true, false); }
+  if (live.since > from || document.hidden) return;           // it has answered since
   if (!missed) { missed = Date.now(); setTimeout(refresh, 1000); return; }
   if (missed > from) return;                                  // asked before that first miss: it counts with it
   const name = S.now_name || 'The server';
   why = e.status >= 400 && e.status < 500 ? `${name} refused this page${e.said ? `: ${e.said}` : ` (${e.status}).`}` : `${name} does not answer.`;
   mark(false, true);
 }
-// The buttons that send. Off (or busy with the last press) but never disabled: a button keeps its place and keyboard focus, and
-// a press says why nothing was sent.
-const SENDERS = 'button:is([data-act],[data-known],[data-ed=done],.phone [data-do],.phone [data-kind],.hold,body:not(.play) .tool)';
-const sendersLook = () => $$(SENDERS).forEach(b => live.ok && !knownBusy.has(b.dataset.known) ? b.removeAttribute('aria-disabled') : b.setAttribute('aria-disabled', 'true'));
+// The controls that send, each marked data-sends where it is made (holdConfirm marks its own). Off (or busy with the last Mark as
+// known) but never disabled: a button keeps its place and keyboard focus, and a press says why nothing was sent. turnedOff: the
+// ones turned off here; a button that is busy for a reason of its own is left alone.
+const turnedOff = new WeakSet();
+const sendersLook = () => $$('[data-sends]').forEach(b => {
+  const off = !live.ok || knownBusy.has(b.dataset.known);
+  if (off && !b.hasAttribute('aria-disabled')) { b.setAttribute('aria-disabled', 'true'); turnedOff.add(b); }
+  else if (!off && turnedOff.delete(b)) b.removeAttribute('aria-disabled');
+});
 ['pointerdown', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, e => {
-  if (live.ok || !e.target.closest(SENDERS) || (ev === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
-  e.preventDefault(); e.stopPropagation(); if (ev !== 'pointerdown') toast(`${why} Nothing was sent.`);
+  const b = !live.ok && e.target.closest('[data-sends]'); if (!b || (ev === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); e.stopPropagation(); if (ev === 'pointerdown') return;
+  const said = `${why} Nothing was sent.`;
+  if (b.id === 'toastAct') { $('#toastText').textContent = said; toast.later(8000); }   // its Undo stays, for when the server is back
+  else toast(said);
 }, true));
 
 /* ---------- sections: one order for the phone's bottom bar, its More sheet and the wide screen's strip ---------- */
@@ -323,22 +335,22 @@ function visible(list, who = role()) { return who === 'owner' ? list : list.filt
 // server: the server's own check comes with sign-in. A learner who opens a place outside her list lands on Today.
 const placeOf = () => side ? here : 'argus';
 // Status v2 of every server plugin (docs/home.md): Today's rows and cards and the counts on the bar.
-// id -> its last answer and when it came (`at`); `silent`: it did not answer since, or broke; `late`: that answer is old and the
-// next one is slow. undefined: still asking, null: refused
-const STATUS = {};
-let statusAsk = null;
+// id -> its last answer and when that was asked for (`at`); `silent`: it did not answer since, or broke. undefined: still asking, null: refused
+const STATUS = {}, asking = {};                               // asking: id -> its question on the way, one at a time
 function askStatus() {
-  if (statusAsk) return statusAsk;
-  if (live.old) return Promise.resolve();                     // the server itself is silent: that is said once, not for each section
-  const broke = id => ({...STATUS[id], silent: true, late: false});
-  const one = id => askServer(`api/${id}/status`).then(j => j.failed ? broke(id) : {...j, at: Date.now()},
-    e => e.status < 500 ? null : broke(id)).then(v => { STATUS[id] = v; });
-  const draw = () => { drawNav(); if (!holding()) home.draw(); };
-  const slow = setTimeout(() => { Object.values(STATUS).forEach(s => { if (s && !s.silent && isOld(s.at)) s.late = true; }); draw(); }, SLOW);
-  return statusAsk = Promise.all(PLUGINS.filter(p => p.kind === 'server').map(p => one(p.id))).then(() => { clearTimeout(slow); statusAsk = null; draw(); });
+  if (live.old) return Promise.resolve();
+  const broke = id => ({...STATUS[id], silent: true});
+  const one = async id => {
+    const at = Date.now();
+    try { const j = await askServer(`api/${id}/status`); STATUS[id] = j.failed ? broke(id) : {...j, at}; }
+    catch (e) { STATUS[id] = e.status < 500 ? null : broke(id); }
+    delete asking[id];
+    drawNav(); if (!holding()) home.draw();                   // each one as it answers: a slow section never holds back what the others said
+  };
+  return Promise.all(PLUGINS.filter(p => p.kind === 'server').map(p => asking[p.id] ||= one(p.id)));
 }
 // a section's line in words: what it says, or what it said last and whether it did not answer since
-const saidBy = (s, name) => [s.silent && `${name} did not answer.`, s.line && (s.silent || s.late ? `Last said at ${clock(s.at)}: ${s.line}` : s.line)].filter(Boolean).join(' ');
+const saidBy = (s, name) => [s.silent && `${name} did not answer.`, s.line && (s.silent || aged(s) ? `Last said at ${clock(s.at)}: ${s.line}` : s.line)].filter(Boolean).join(' ');
 // What is broken is decided and counted by the server, in one list: S.needs (server/needs.py, docs/home.md "One list of needs").
 // The bar, Argus's badge and page, and Today read it; here a row gets its words for "Argus:" and "You:" and its buttons.
 const jobIs = (j, name) => !!name && (j.job === name || (!!j.base && j.base === name));
@@ -446,6 +458,7 @@ function drawModes() {
   if (put($('#modePill'), html)) {
     // the visible word is the mode ("Game"); its name for a screen reader starts with the verb ("Switch to Game")
     $$('#modePill button[data-mode-to]:not([disabled])').forEach(b => holdConfirm(b, () => askMode(b.dataset.modeTo), {name: `Switch to ${label(b.dataset.modeTo)}`}));
+    sendersLook();
     // the half that had the keyboard was drawn again: the keyboard stays in the pill (its button, or the group while it switches)
     if (had && !box.contains(document.activeElement)) ($('#modePill button[data-mode-to]:not([disabled])') || box).focus();
   }
@@ -544,7 +557,7 @@ function placeLine(e) {
   }
   if (e.id === 'olympus') return 'Powers, weather, seasons';
   const p = PLUGINS.find(x => x.id === e.id); if (!p) return '';
-  if (p.kind === 'server') { const s = STATUS[p.id]; return s === undefined ? 'Checking…' : !s ? '' : s.silent || s.late ? saidBy(s, e.word) : asOf(s.line); }
+  if (p.kind === 'server') { const s = STATUS[p.id]; return s === undefined ? 'Checking…' : !s ? '' : s.silent || aged(s) ? saidBy(s, e.word) : asOf(s.line); }
   return p.version ? `Version ${p.version}` : '';
 }
 const cur = e => e.on ? ' aria-current="page"' : '';
@@ -708,7 +721,7 @@ function render() {
   if (drew) {
     const back = keepFocus();
     $('#main').innerHTML = html;
-    wireFixes(); back();                  // after wireFixes: a hold button's label is its own until then
+    wireFixes(); sendersLook(); back();   // after wireFixes: a hold button's label is its own until then
     $$('.card.frozen').forEach(addStone);
     if (armed) arm(armed, true);
   }
@@ -792,9 +805,8 @@ const knownWhen = j => { const d = new Date(j.known); if (!j.known || isNaN(d)) 
   return d.toDateString() === new Date().toDateString() ? `today, ${since(j.known)}` : since(j.known); };
 function knownButton(j) {
   if (role() !== 'owner' || !failing(j)) return '';
-  const busy = knownBusy.has(j.job) ? ' aria-disabled="true"' : '';       // its mark on the way: still busy after a redraw
-  return j.known ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="0"${busy} aria-label="Unmark ${esc(taskName(j))}: count it again">Unmark</button>`
-    : `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1"${busy} aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>`;
+  return j.known ? `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="0" aria-label="Unmark ${esc(taskName(j))}: count it again">Unmark</button>`
+    : `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>`;
 }
 function card(j) {
   const fz = j.state === 'frozen', al = alertsFor(j), lvl = al.some(a => a.level === 'alert') ? 'alerted' : al.length ? 'warned' : '';
@@ -811,8 +823,8 @@ function card(j) {
    <dl><dt>Last</dt><dd title="${esc(j.last)}">${esc(j.last)}</dd><dt>Mem</dt><dd>${j.mem}</dd><dt>Next</dt><dd title="${esc(j.next)}">${esc(j.next)}</dd><dt>Wrote</dt><dd>${j.wrote}</dd>${fz ? `<dt>Frozen</dt><dd class="wide">since ${esc(j.frozen_at)}</dd>` : ''}</dl>
    ${j.about || j.notes ? `<p class="notes">${esc(j.about || j.notes)}</p>` : ''}${al.map(alertNote).join('')}
    <div class="actions"><details data-log="${esc(j.job)}"><summary>${j.title ? 'Details' : 'Show log'}</summary>${j.title ? unit : ''}<pre>Loading…</pre></details>
-    ${j.canfreeze ? `<button type="button" data-act="${fz ? 'thaw' : 'freeze'}" aria-label="${fz ? 'Resume' : 'Pause'} ${called}">${fz ? 'Resume' : 'Pause'}</button>` : ''}
-    ${j.canrun === false ? '' : `<button type="button" data-act="bolt" ${fz ? 'disabled' : ''} aria-label="${go} ${called}${fz ? ' (resume it first)' : ''}">${go}</button>`}${knownButton(j)}</div></article>`;
+    ${j.canfreeze ? `<button type="button" data-sends data-act="${fz ? 'thaw' : 'freeze'}" aria-label="${fz ? 'Resume' : 'Pause'} ${called}">${fz ? 'Resume' : 'Pause'}</button>` : ''}
+    ${j.canrun === false ? '' : `<button type="button" data-sends data-act="bolt" ${fz ? 'disabled' : ''} aria-label="${go} ${called}${fz ? ' (resume it first)' : ''}">${go}</button>`}${knownButton(j)}</div></article>`;
 }
 function markStone(c) { c.dataset.state = 'frozen'; const p = $('.pill', c); if (p) { p.className = 'pill frozen'; p.textContent = 'frozen'; } }
 function addStone(c) {
@@ -822,23 +834,30 @@ function addStone(c) {
   c.prepend(s);
 }
 const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
+// Every 15 s, after a press, and when the page is seen again (main.js). A page nobody sees asks for the state alone, about once a
+// minute, so that Argus still counts and chimes; it is drawn when it is seen again.
+let asked = 0, undrawn = false;                               // when the state was last asked for; a state came that nobody saw
 async function refresh() {
-  if (document.hidden) { missed = 0; return; }                // a page nobody sees asks nothing; main.js asks when it is seen again
   const n = strikes, held = busy || holding(), from = Date.now(); let next, err;
+  if (document.hidden) { missed = 0; if (from - asked < 50000) return; }
+  asked = from;
   const draw = () => {
     if (held || busy || strikes !== n) return;                // a strike or a hold was on, or a strike began since (it may have ended already): a refresh follows it
     if (next) S = next;
     if (holding()) return;                                    // a hold began while the fetch was out: keep the new state, the next refresh draws it
+    if ((undrawn = document.hidden)) return look.retarget();
     const open = $$('details[open]').map(d => d.dataset.log); render();
     // reopened only if it was drawn again (render() writes only a change), and that is not a change of its own
     open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; if (!live.old) loadLog(d); } });
-    if (!live.ok) sendersLook();
+    if (!live.ok) sendersLook();                              // a section draws its own buttons
     settled('main');
   };
-  // back after a while and no quick answer: what shows is from then, and says so
-  const slow = setTimeout(() => { if (!live.old && isOld(live.since)) { mark(live.ok, true); draw(); } }, SLOW);
+  // nothing was heard and nothing missed for a while: nobody asked (a page out of sight, a computer asleep), so what shows is old
+  const back = !document.hidden && !live.old && isOld(Math.max(live.since, missed));
+  if (back) mark(true, true);
+  if (back || undrawn) draw();
   try { next = await askServer('api/state', 8000); } catch (e) { err = e; }   // 8 s: two misses, one after the other, fit in 35 s
-  clearTimeout(slow); heard(from, err);
+  heard(from, err);
   if (next || live.old) draw();
 }
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo

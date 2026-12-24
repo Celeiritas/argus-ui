@@ -49,7 +49,7 @@ const home = (() => {
   // a failed task's row: "Mark as known" (the owner's; core.js markKnown) beside the way to Argus, so a failure he already
   // knows about leaves Today without opening Argus
   const knownBtn = it => { const j = it?.known && (S.jobs || []).find(x => x.job === it.known);
-    return j && role() === 'owner' ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>` : ''; };
+    return j && role() === 'owner' ? `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>` : ''; };
   // a row's words: the first sentence at reading size, the rest under it a size smaller (visual review 2026-11-17: a four-line
   // backup row pushed its button down a phone's screen); a row of one sentence stays as it is
   const lead = t => { const s = String(t || ''), m = s.match(/^(.+?[.!?])\s+(\S[\s\S]*)$/); return m ? [m[1], m[2]] : [s, '']; };
@@ -81,7 +81,7 @@ const home = (() => {
     if (modeControl?.querySelector('.holding, .hold-armed, [aria-busy="true"]')) return;
     // Edit Today pressed in More on another page comes here as <base>/#edit: it opens once (the address loses the #edit)
     if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); if (role() === 'owner') return todayEdit.start(); }
-    const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && (STATUS[p.id] === undefined || STATUS[p.id]?.late));
+    const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && (STATUS[p.id] === undefined || !STATUS[p.id]?.silent && aged(STATUS[p.id])));
     const total = list.reduce((t, n) => t + n.n, 0);              // every failed task and every alert counts, as on the bar
     // sections that did not answer may need him; a quiet one never does. Once what shows is old, it all speaks of then
     const silent = PLUGINS.filter(p => STATUS[p.id]?.silent && !isQuiet(p.id)).length;

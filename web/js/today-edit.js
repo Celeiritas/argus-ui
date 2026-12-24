@@ -71,7 +71,7 @@ const todayEdit = (() => {
     return `<section aria-labelledby="ed-quiet"><h2 id="ed-quiet">Reminders</h2><p class="edhint">Off: its line stays on Today, but it never asks for you there and never buzzes your phone.</p>`
       + `<ul class="edswitches">${rs.map(sw).join('')}</ul></section>`;
   }
-  const acts = where => `<div class="edacts"><button type="button" class="primary" data-ed="done"${where === 'top' ? ' id="editDone"' : ''}${saving ? ' aria-busy="true" disabled' : ''}>Done</button><button type="button" data-ed="cancel">Cancel</button>`
+  const acts = where => `<div class="edacts"><button type="button" class="primary" data-sends data-ed="done"${where === 'top' ? ' id="editDone"' : ''}${saving ? ' aria-busy="true" disabled' : ''}>Done</button><button type="button" data-ed="cancel">Cancel</button>`
     + (where === 'end' ? '<button type="button" data-ed="reset" class="edreset">Reset to default</button>' : '') + '</div>';
   function draw() {
     $('#main').innerHTML = `<section class="home edit" aria-labelledby="edit-h"><div class="edtop"><h2 class="state" id="edit-h" tabindex="-1">Edit Today</h2>`
