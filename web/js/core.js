@@ -1,5 +1,5 @@
 // Argus UI - core: helpers, routing, sound, toasts, confirm dialog, rendering the task cards, Argus's eyes.
-// Load order matters (classic scripts share one global scope): core, fx, hold, wallpapers (data), wallpaper,
+// Load order matters (classic scripts share one global scope): eink (in the head), core, fx, hold, wallpapers (data), wallpaper,
 // wallpaper-panel, scene, powers, olympus, plugins, alerts, devices, home, today-edit, main.
 let S = INIT, busy = false, strikes = 0;   // strikes: powers begun so far; a refresh fetched before one began is stale
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -7,7 +7,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const wait = ms => new Promise(z => setTimeout(z, ms));
 // a small seeded random (mulberry32): the same seed gives the same numbers on every visit (scene's trees, the wallpapers)
 const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const RM = matchMedia('(prefers-reduced-motion: reduce)');      // reduced motion: skip particles/strikes, fade only
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+const RM = {get matches() { return REDUCED.matches || eink.on(); }};      // reduced motion, or e-ink mode (eink.js): skip particles/strikes, fade only
 // a phone: the width where the bottom bar shows (scene.css). Today and Watch put what matters first and fold the rest (4.52.0,
 // docs/home.md "On a phone"); crossing the line (a phone turned, a window narrowed) draws the page again
 const PHONE = matchMedia('(max-width: 599.98px)');
@@ -589,7 +590,7 @@ const isPlace = e => (!e.kind || e.section) && e.id !== 'phone';
 //   its count;
 //   Media: the players (media.json; Mealie has its own section), another site each, so a plain link that sends no referrer;
 //   Other pages: the links (links.json) that are not sections, and sections still to come;
-//   Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Wallpaper and Edit Today (the owner's;
+//   Settings: Phone alerts, Mute sounds (a phone; the strip has its own), E-ink mode, Wallpaper and Edit Today (the owner's;
 //   wallpaper-panel.js, today-edit.js).
 // Media and the links in the owner's order and under his names (Edit Today). The strip's More pill carries the sections'
 // count and, on a place inside the sheet, is the current one (like the phone's More).
@@ -645,6 +646,10 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-more
 $('#moreSheet').addEventListener('close', () => { moreFrom?.setAttribute('aria-expanded', 'false'); moreFrom?.focus(); });
 $('#moreSheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });   // the dimmed area around it
 $('#moreClose').onclick = () => $('#moreSheet').close();
+// Settings > E-ink mode: this browser's choice, for every page (eink.js, docs/eink.md)
+const EINK_SAY = {on: () => 'Black on white, nothing moves', off: () => 'The usual colours', auto: () => eink.found() ? 'This is an e-ink screen' : 'This is not an e-ink screen'};
+function einkLook(kept = true) { const m = eink.settings().eink; $('#einkMode').value = m; $('#einkSay').textContent = EINK_SAY[m]() + (kept ? '' : '. This browser could not keep the choice: it holds for this page'); }
+$('#einkMode').onchange = e => einkLook(eink.save({eink: e.target.value})); einkLook();
 
 /* ---------- render ---------- */
 function render() {
@@ -961,13 +966,14 @@ const look = (() => {
   }
   addEventListener('pointermove', e => { pointer = [e.clientX, e.clientY]; lastMove = performance.now(); }, {passive: true});
   addEventListener('focusin', e => { const r = e.target.getBoundingClientRect?.(); if (r && r.width) { pointer = [r.left + r.width / 2, r.top + r.height / 2]; lastMove = performance.now(); } });  // keyboard users get watched too
-  function shut(ms) { A.classList.add('blink'); setTimeout(() => A.classList.remove('blink'), ms); }
+  function shut(ms) { if (eink.on()) return; A.classList.add('blink'); setTimeout(() => A.classList.remove('blink'), ms); }
   function blink() { if (!RM.matches) shut(drowsy ? 350 : 150); setTimeout(blink, 3500 + Math.random() * 5000); }   // drowsy: slower blinks
   setTimeout(blink, 4000);
   // any input wakes him with a blink; keyboard and touch count as much as the pointer
   function wake() { lastInput = performance.now(); if (drowsy) { drowsy = false; A.classList.remove('drowsy'); shut(150); } }
   ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin'].forEach(ev => addEventListener(ev, wake, {passive: true}));
   function tick(t) {
+    if (eink.on()) return void setTimeout(requestAnimationFrame, 1000, tick);      // his eyes hold still: each look would redraw the screen
     if (!drowsy && !RM.matches && !alarmed && !drag && !watched && !gaze && t - lastInput > dozeAfter) { drowsy = true; A.classList.add('drowsy'); }   // never while something failed or is held
     if (drag) aim(drag.x, drag.y);                                   // he watches whatever you carry
     else if (watched?.isConnected) { const r = watched.getBoundingClientRect(); aim(r.left + r.width / 2, r.top + r.height / 2); }   // a button being held

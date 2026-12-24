@@ -60,16 +60,8 @@ function say(msg, link = '') {
   if (link === 'download' && HEX.test(id) && HEX.test(revision)) { a.href = modelURL(id, revision); a.setAttribute('download', ''); a.textContent = 'Download the model file'; el.append(' ', a); }
 }
 
-// ---- e-ink: ?eink=1, or the library's Reading settings (the same key and "Automatic" test as page.js and reader.js)
-const EINK_UA = ua => /\b(?:BOOX|Onyx)\b/i.test(ua) || /\b(?:NoteAir|NoteMax|Tab ?Ultra|Go ?10\.3|Palma|Poke ?\d|Nova ?(?:Air|Pro|\d)|Leaf ?\d)/.test(ua);
-function einkWanted() {
-  if (query.get('eink') === '1') return true;
-  let mode = 'auto';
-  try { mode = JSON.parse(localStorage.getItem('mnemosyne-reading-settings-v1') || '{}')?.eink || 'auto'; } catch (_) { /* default */ }
-  return mode === 'on' || (mode === 'auto' && (matchMedia('(update: slow)').matches || matchMedia('(monochrome)').matches || EINK_UA(navigator.userAgent)));
-}
-const eink = einkWanted();
-document.documentElement.classList.toggle('eink', eink);
+// ---- e-ink: decided before the first paint, for every page alike (web/js/eink.js; ?eink=1 turns it on for this page)
+const eink = document.documentElement.classList.contains('eink');
 const still = eink || matchMedia('(prefers-reduced-motion: reduce)').matches;     // nothing here moves on its own either way
 $('#back').href = libraryLink;
 

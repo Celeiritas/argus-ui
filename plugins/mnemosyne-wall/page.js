@@ -1,6 +1,7 @@
 // Library Wall: thin host bridge to a standalone Mnemosyne server (docs/mnemosyne.md).
 // Mounts the configured server with ?embed=argus in iframe mode alongside an Open full tab link,
-// or offers a clean launch card in tab mode. Once an iframe is mounted, argus-ui's 15 s refresh()
+// or offers a clean launch card in tab mode. In e-ink mode (docs/eink.md) the address also says surface=eink.
+// Once an iframe is mounted, argus-ui's 15 s refresh()
 // leaves it untouched so reading, audio playback, and 3D inspection are never interrupted.
 leafy.register('mnemosyne-wall', (() => {
   function safeUrl(raw) {
@@ -28,6 +29,8 @@ leafy.register('mnemosyne-wall', (() => {
     const u = new URL(baseHref, location.origin);
     if (embed) u.searchParams.set('embed', embed);
     else u.searchParams.delete('embed');
+    if (eink.on()) u.searchParams.set('surface', 'eink');
+    else u.searchParams.delete('surface');
     return u.href;
   }
 
@@ -88,7 +91,8 @@ leafy.register('mnemosyne-wall', (() => {
     };
   }
 
-  let asked = 0;
+  document.addEventListener('leafy-eink', () => again());      // e-ink mode went on or off: the library is asked for the other look
+  let asked = 0, again = () => {};
   async function draw(el, api, force) {
     // Never disturb a live mounted iframe across argus-ui's 15 s refresh cycle.
     if (!force && el.querySelector('iframe.mw-frame')) return;
@@ -109,7 +113,7 @@ leafy.register('mnemosyne-wall', (() => {
       renderSetup(el, api, '');
       return;
     }
-    renderMounted(el, api, target);
+    again = () => renderMounted(el, api, target); again();
   }
 
   return {

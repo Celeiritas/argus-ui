@@ -14,10 +14,12 @@
 <link rel="icon" href="static/argus-192.png">
 <link rel="apple-touch-icon" href="static/argus-192.png">
 <link rel="preload" href="static/fonts/nunito.79fbd6fa.woff2" as="font" type="font/woff2" crossorigin>
+<script src="static/js/eink.js?v=__V__"></script>   <!-- before any style: is this an e-ink screen? -->
 <link rel="stylesheet" href="static/css/argus.css?v=__V__">
 <link rel="stylesheet" href="static/css/scene.css?v=__V__">
 <link rel="stylesheet" href="static/css/olympus.css?v=__V__">
 <link rel="stylesheet" href="static/css/alerts.css?v=__V__">
+<link rel="stylesheet" href="static/css/eink.css?v=__V__">
 <!--THEME-COLORS-->
 </head>
 <body class="<!--PLACE-->">
@@ -106,6 +108,7 @@
  <h3 id="moreSetH">Settings</h3><ul class="sheetlist setlist" id="moreSet" aria-labelledby="moreSetH">
   <li id="morePhone"></li>
   <li class="setmute"><button type="button" class="srow mute" id="muteMore">Mute sounds</button></li>
+  <li><div class="srow"><span><label for="einkMode"><b>E-ink mode</b></label><small id="einkSay" role="status"></small></span><select id="einkMode" aria-describedby="einkSay"><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option></select></div></li>
   <li id="moreWall"><button type="button" class="srow" id="wallOpen">Wallpaper</button></li>
   <li id="moreEdit"><button type="button" class="srow" id="editToday">Edit Today</button></li>
  </ul>

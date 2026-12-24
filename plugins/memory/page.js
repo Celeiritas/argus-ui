@@ -112,34 +112,8 @@
   const pick = (local, server) => !local ? server : !server ? local
     : local.pending && typeof local.seen === 'string' ? (server.at === local.seen ? local : server) : newer(server, local);
 
-  // Reading settings (4.67.0, docs/mnemosyne-library.md): kept on this browser, never on the server. E-ink mode is Automatic,
-  // On or Off; Automatic looks for a slow-refresh or monochrome screen, or an e-ink tablet's name in the browser's user agent.
-  // The side index's vibration is off until the reader turns it on.
-  const prefsKey = 'mnemosyne-reading-settings-v1', EINK_MODES = ['auto', 'on', 'off'];
-  // BOOX/Onyx in any case; model names only as BOOX writes them (case-sensitive), so a phone called "nova 9" is not one.
-  const EINK_UA = {test: ua => /\b(?:BOOX|Onyx)\b/i.test(ua) || /\b(?:NoteAir|NoteMax|Tab ?Ultra|Go ?10\.3|Palma|Poke ?\d|Nova ?(?:Air|Pro|\d)|Leaf ?\d)/.test(ua)};
-  let sessionPrefs = null;
-  function readingPrefs() {
-    if (sessionPrefs) return {...sessionPrefs};
-    try {
-      const raw = JSON.parse(localStorage.getItem(prefsKey) || '{}') || {};
-      return {eink: EINK_MODES.includes(raw.eink) ? raw.eink : 'auto', vibrate: raw.vibrate === true};
-    } catch (_) { return {eink: 'auto', vibrate: false}; }
-  }
-  function savePrefs(prefs) {
-    try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); sessionPrefs = null; return true; }
-    catch (_) { sessionPrefs = {...prefs}; return false; }
-  }
-  const einkScreen = () => matchMedia('(update: slow)').matches || matchMedia('(monochrome)').matches || EINK_UA.test(navigator.userAgent);
-  const einkActive = () => { const m = readingPrefs().eink; return m === 'on' || (m === 'auto' && einkScreen()); };
-  const applyEink = () => { document.documentElement.classList.toggle('eink', einkActive()); document.dispatchEvent(new Event('mnemosyne-eink')); };
-  const EINK_SAY = {on: 'On: black and white, page by page, no motion.', off: 'Off: the usual colours and scrolling.'};
-  const einkSay = m => EINK_SAY[m] || (einkScreen() ? 'Automatic: e-ink screen found.' : 'Automatic: not an e-ink screen.');
-
   function libraryUI(el, api, bin) {
     const $ = s => el.querySelector(s), e = api.esc;
-    const removed = new MutationObserver(() => { if (!el.isConnected) { document.documentElement.classList.remove('eink'); removed.disconnect(); } });
-    removed.observe(document.getElementById('main'), {childList: true, subtree: true});
     let request = 0, offset = 0, browsing = true;
     let activeLeaf = null;                          // the reader whose page Page Up/Page Down turn (e-ink)
     // Synced places (4.67.0, docs/mnemosyne-library.md): the server keeps the signed-in person's recent list and saved places
@@ -213,11 +187,11 @@
     const bookFormat = d => /\.(epub|pdf)$/i.exec(d.original || '')?.[1].toLowerCase() || '';
     // The library's title goes along (4.69.1): a PDF often has no title of its own, and the reader showed "Book".
     const bookLink = d => api.url('plugins/memory/reader/?' + new URLSearchParams({id: d.id, revision: d.revision, format: bookFormat(d),
-      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(einkActive() ? {eink: '1'} : {})}));
+      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(eink.on() ? {eink: '1'} : {})}));
     // The model previewer (4.74.0, plugins/memory/reader/model.html): a 3D model's original, by its recorded format
     const modelFormat = d => d.original && MODEL_FORMATS.includes(d.file_format) ? d.file_format : '';
     const modelLink = d => api.url('plugins/memory/reader/model.html?' + new URLSearchParams({id: d.id, revision: d.revision, format: modelFormat(d),
-      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(einkActive() ? {eink: '1'} : {})}));
+      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(eink.on() ? {eink: '1'} : {})}));
     const original = (d, file) => api.url(`api/memory/library/${file}?id=${encodeURIComponent(d.id)}&revision=${encodeURIComponent(d.revision)}`);
     function item(r, passage, recent = null) {
       const id = passage ? r.source_id : r.id;
@@ -271,7 +245,6 @@
       const leaf = body.querySelector('.lib-page'), pageStatus = body.querySelector('.lib-page-status'), pageHint = body.querySelector('.lib-page-hint');
       const GAP = 32;
       let page = 0, pages = 1, anchor = 0;
-      const paged = () => document.documentElement.classList.contains('eink');
       const step = () => text.clientWidth + GAP;
       function goPage(n) {
         page = Math.max(0, Math.min(pages - 1, n)); text.scrollLeft = page * step();
@@ -290,7 +263,7 @@
         return Math.floor((r.getBoundingClientRect().left - text.getBoundingClientRect().left + text.scrollLeft + 1) / step());
       }
       function layout(at = null) {
-        const on = paged() && loaded;
+        const on = eink.on() && loaded;
         text.classList.toggle('paged', on); pageStatus.hidden = !on; pageHint.hidden = !on;
         if (on) leaf.tabIndex = 0; else leaf.removeAttribute('tabindex');
         if (!on) { text.scrollLeft = 0; return; }
@@ -326,8 +299,8 @@
       };
       document.addEventListener('keydown', pageKeys);
       new ResizeObserver(() => { if (leaf.isConnected) layout(); }).observe(leaf);
-      const relayout = () => { if (!leaf.isConnected) document.removeEventListener('mnemosyne-eink', relayout); else layout(); };
-      document.addEventListener('mnemosyne-eink', relayout);
+      const relayout = () => { if (!leaf.isConnected) document.removeEventListener('leafy-eink', relayout); else layout(); };
+      document.addEventListener('leafy-eink', relayout);
       prev.disabled = true; next.disabled = true;
       async function readSection(offset, initial = false, at = 'first') {
         if (reading) return;
@@ -465,17 +438,16 @@
     $('#lib-browse').addEventListener('click', () => load(true));
     $('#lib-more').addEventListener('click', () => load(true, true));
     $('#lib-home').addEventListener('click', home);
-    const prefs = readingPrefs(), modeSelect = $('#lib-eink'), vibrateBox = $('#lib-vibrate');
-    const sayPrefs = kept => { $('#lib-settings-say').textContent = einkSay(readingPrefs().eink) + (kept ? '' : ' This browser could not keep the setting; it applies until you leave.'); };
-    /* The preview is sandboxed without storage, so the vibration and e-ink choices travel in its link. */
+    /* Reading settings (4.67.0, docs/mnemosyne-library.md): this browser's, never the server's (web/js/eink.js keeps them; e-ink mode
+       itself is under More > Settings, for every page). The preview is sandboxed without storage, so both travel in its link. */
+    const vibrateBox = $('#lib-vibrate');
     const previewLink = $('#lib-preview'), previewHref = previewLink.getAttribute('href');
     const linkPrefs = () => {
-      const q = [readingPrefs().vibrate && 'vibrate=1', einkActive() && 'eink=1'].filter(Boolean).join('&');
+      const q = [eink.settings().vibrate && 'vibrate=1', eink.on() && 'eink=1'].filter(Boolean).join('&');
       previewLink.setAttribute('href', previewHref + (q ? '?' + q : ''));
     };
-    modeSelect.value = prefs.eink; vibrateBox.checked = prefs.vibrate; applyEink(); sayPrefs(true); linkPrefs();
-    modeSelect.addEventListener('change', () => { const kept = savePrefs({...readingPrefs(), eink: modeSelect.value}); applyEink(); sayPrefs(kept); linkPrefs(); });
-    vibrateBox.addEventListener('change', () => { sayPrefs(savePrefs({...readingPrefs(), vibrate: vibrateBox.checked})); linkPrefs(); });
+    vibrateBox.checked = eink.settings().vibrate; linkPrefs(); document.addEventListener('leafy-eink', linkPrefs);
+    vibrateBox.addEventListener('change', () => { $('#lib-settings-say').textContent = eink.save({vibrate: vibrateBox.checked}) ? '' : 'This browser could not keep the setting; it applies until you leave.'; linkPrefs(); });
     for (const id of ['#lib-kind', '#lib-collection', '#lib-health']) $(id).addEventListener('change', () => load(id === '#lib-health' ? true : browsing));
     home();
   }
@@ -786,9 +758,10 @@
           </details>
           <div class="lib-tools"><button id="lib-home" type="button">Library home</button><button id="lib-browse" type="button">Browse shelves</button><button id="lib-bin" type="button" aria-describedby="lib-bin-say">Open the bin</button><span id="lib-bin-say"></span><span id="lib-totals"></span></div>
           <details class="lib-settings"><summary>Reading settings</summary>
-            <label>E-ink mode<select id="lib-eink"><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option></select></label>
-            <p id="lib-settings-say" class="lib-meta" role="status"></p>
+            <button type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false">Change e-ink mode</button>
+            <p class="lib-meta">One switch for every page, in More under Settings.</p>
             <label class="lib-check"><input type="checkbox" id="lib-vibrate"> Vibrate when the side index moves</label>
+            <p id="lib-settings-say" class="lib-meta" role="status"></p>
           </details>
           <p class="lib-preview"><a id="lib-preview" href="${api.esc(api.url('plugins/memory/reading-room-preview.html'))}">Try the reading room preview</a><small>Sample books · Colorful shelves and a sliding index</small></p>
           <p class="lib-preview lib-kept" hidden><a id="lib-kept" href="${api.esc(api.url('plugins/memory/reader/model.html'))}">See models kept on this device</a><small id="lib-kept-say"></small></p>

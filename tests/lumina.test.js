@@ -125,10 +125,10 @@ run(async b => {
   check(cw.loops >= 5 && cw.loops <= 70, `Home on a clear night${on}: the scene sleeps until its next frame, about 30 a second (it woke ${cw.loops} times in 2 s, at most about 70 with the sleep; the page drew ${cw.frames} frames, share ${cw.share})`);
   const hid = await draws(1000, true), back = await draws(1000);
   check(hid === 0 && back >= 5, `a hidden tab draws no light${on}, and it comes back when shown (${hid} draws while hidden, ${back} in the next second)`);
-  // the Library's e-ink mode hides the scene (html.eink): nothing is drawn and the loop looks only once a second
-  await f.evaluate(() => document.documentElement.classList.add('eink')); await f.waitForTimeout(300);
+  // e-ink mode (web/js/eink.js) hides the scene: nothing is drawn and the loop rests
+  await f.evaluate(() => eink.save({eink: 'on'})); await f.waitForTimeout(300);
   const ink = await draws(2000), iw = await wakes();
-  await f.evaluate(() => document.documentElement.classList.remove('eink'));
+  await f.evaluate(() => eink.save({eink: 'off'}));
   const inkBack = await draws(2000);
   check(ink === 0 && iw.loops <= 4 && inkBack >= 5, `e-ink mode${on}: no light drawn and the loop all but asleep (${ink} draws, ${iw.loops} wake-ups in 2 s), back once it ends (${inkBack} draws in the next 2 s)`);
   // reduced motion switched on while the page is open: the light stops (one still frame) and asks for no frames, and moves

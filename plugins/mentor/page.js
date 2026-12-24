@@ -35,7 +35,7 @@
   // one tap away and stays the default on a wide screen. The choice is remembered on this device
   const REVEAL = ['define', 'explain', 'predict', 'write'];
   const answerMode = () => stored('mentor-answer') || (matchMedia('(max-width: 600px)').matches ? 'think' : 'type');
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => RM.matches;
   // one idea per screen: about 80 words before an action; the rest behind "More"
   const brief = (t, n = 80) => {
     const s = String(t || ''); if (s.includes('```') || words(s) <= n) return rich(s);

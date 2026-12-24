@@ -112,7 +112,7 @@ run(async b => {
       check(JSON.stringify(await p.locator('#moreAway .srow b').allTextContents()) === '["Notes"]', `${w}: Other pages has the plain link, not the section`);
       check(await p.locator('#moreSetH').textContent() === 'Settings', `${w}: the heading says Settings`);
       const sets = await p.locator('#moreSet .srow').evaluateAll(es => es.filter(e => e.offsetWidth).map(e => (e.querySelector('b') || e).textContent.trim()));
-      const wantSets = phone ? ['Phone alerts', /^(Mute|Unmute) sounds$/, 'Wallpaper', 'Edit Today'] : ['Phone alerts', 'Wallpaper', 'Edit Today'];
+      const wantSets = phone ? ['Phone alerts', /^(Mute|Unmute) sounds$/, 'E-ink mode', 'Wallpaper', 'Edit Today'] : ['Phone alerts', 'E-ink mode', 'Wallpaper', 'Edit Today'];
       check(sets.length === wantSets.length && wantSets.every((x, i) => typeof x === 'string' ? sets[i] === x : x.test(sets[i])), `${w}: Settings holds ${sets.join(', ')}`);
       const secs = await p.locator('#moreList .srow').evaluateAll(es => es.map(e => ({id: e.dataset.id, word: e.querySelector('b')?.textContent, line: e.querySelector('small')?.textContent || '', dot: !!e.querySelector('.tabcount')})));
       if (phone) {

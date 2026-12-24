@@ -74,6 +74,12 @@ run(async b => {
     check(preserved === 'stay' && await p.locator('.mw iframe.mw-frame').count() === 1,
       'mounted iframe is preserved across refresh() without reloading');
 
+    // e-ink mode (docs/eink.md): the library is told in its address, and asked again when the mode changes
+    await p.evaluate(() => eink.save({eink: 'on'}));
+    const told = [await frame.getAttribute('src'), await p.locator('.mw a.mw-open').getAttribute('href')];
+    await p.evaluate(() => eink.save({eink: 'auto'}));
+    check(/\?embed=argus&surface=eink$/.test(told[0]) && /\/\?surface=eink$/.test(told[1]) && await frame.getAttribute('src') === src, `e-ink mode: the library shows its own e-ink look, here and in its tab (${told.join(' ')})`);
+
     // 4. Tab mode with own origin
     writeCfg({mode: 'tab', own: {secure: false, port: 18443}});
     await p.goto(BASE + 'mnemosyne-wall');

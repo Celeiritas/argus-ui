@@ -30,6 +30,8 @@ One line from `GET api/mnemosyne-wall/status` (status v2, `docs/home.md`). It ne
 Create `~/.config/argus-ui/mnemosyne.json` on `{{SERVER}}` (or point `ARGUS_MNEMOSYNE_WALL` at another file). The plugin reads it
 on every request, so changes take effect without restarting LeafyGrove.
 
+In e-ink mode ([eink.md](eink.md)) the address also says `surface=eink`, in the frame and in **Open full tab**.
+
 ### Same-host reverse proxy (inline iframe with `?embed=argus`)
 
 Publish your standalone Mnemosyne server behind the same reverse proxy as LeafyGrove (for example at `/mnemosyne/` on

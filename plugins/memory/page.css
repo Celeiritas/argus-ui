@@ -83,7 +83,6 @@
 /* Read book (4.69.0): the original in the page-turning reader; a link styled as the first action */
 .memory a.lib-read-book{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 var(--s3);border:1px solid currentColor;border-radius:8px;font-weight:600;color:var(--stone);text-decoration:none}
 .lib-source-body>a.lib-read-book{margin-bottom:var(--s2)}
-html.eink .memory a.lib-read-book{background:#fff;color:#000;border:2px solid #000;text-decoration:underline}
 
 .lib-preview{margin:var(--s2) 0}
 .lib-preview a{display:inline-flex;align-items:center;min-height:44px;font-weight:600;color:var(--stone)}
@@ -97,24 +96,10 @@ html.eink .memory a.lib-read-book{background:#fff;color:#000;border:2px solid #0
 .lib-settings .lib-check input{width:24px;height:24px;margin:0;flex:none}
 .lib-settings input:focus-visible{outline:2px solid var(--powder);outline-offset:3px}
 
-/* E-ink mode (html.eink while the Library is shown): black on white, 2px black lines instead of colour and shadow, no
-   motion of any kind, no scene behind the page, wider margins around the reading text. */
-html.eink{--night:#fff;--card:#fff;--slate:#fff;--line:#000;--snow:#000;--powder:#000;--frost:#000;--stone:#000;--teal:#000;
-  --ok:#000;--bad:#000;--run:#000;--bg:#fff;background:#fff;color:#000}
-html.eink body{background:#fff;color:#000}
-html.eink #scene{display:none}
-html.eink *,html.eink *::before,html.eink *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;
-  box-shadow:none!important;text-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-html.eink .memory .panel,html.eink .mem-backups>summary{background:#fff;border:2px solid #000}
-html.eink .memory button,html.eink .memory select,html.eink .memory input{background:#fff;color:#000;border:2px solid #000}
-html.eink .memory button:disabled{border-style:dashed;opacity:1;color:#000}
-html.eink img,html.eink svg{filter:grayscale(1)}
-html.eink .memory a{color:#000;text-decoration:underline}
-html.eink .memory :focus-visible{outline:3px solid #000;outline-offset:3px}
+/* e-ink mode (docs/eink.md; its look: web/css/eink.css): wider margins and calmer lines around the reading text, and it turns
+   page by page: one screen-high column at a time (the text box scrolls sideways only by the page buttons, taps and keys) */
+html.eink .mem-shelf .newest .mem-bar{background-color:#000!important}
 html.eink .lib-reader-text{line-height:1.6}
-html.eink .tabbar{background:#fff;border-top:2px solid #000}
-html.eink .tabmark{background:#000}
-/* e-ink paging: one screen-high column at a time (the text box scrolls sideways only by the page buttons, taps and keys) */
 html.eink .lib-page{margin:0 32px;cursor:pointer}
 @media(max-width:420px){html.eink .lib-page{margin:0 16px}}
 html.eink .lib-reader-text{padding:0}
