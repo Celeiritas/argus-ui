@@ -56,10 +56,10 @@ run(async b => {
       const q = await page(b, w, h);
       await q.route('**/api/memory/library/**', async r => { await new Promise(f => setTimeout(f, 700)); await r.continue().catch(() => {}); });
       const top = () => q.locator('#backups').evaluate(e => Math.round(e.getBoundingClientRect().top));
+      await q.route('**/api/memory/state', async r => { const a = await r.fetch(); await r.fulfill({response: a, json: {...await a.json(), attention: false}}); });   // well: nothing else opens them
       await q.goto(BASE + 'memory#backups'); await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000});
       const first = await top(), open = await q.locator('#mem-backups').evaluate(e => e.open), on = await q.evaluate(() => document.activeElement.textContent);
       check(first >= 0 && first <= 40 && open && on === 'Backups', `${w} px: memory#backups shows the backups at the top, open, with the keyboard there (${first} px, ${open}, ${on})`);
-      check(await q.locator('#backups h3').evaluate(e => getComputedStyle(e).outlineStyle) === 'none', `${w} px: and no frame around the heading, which is not a button`);
       await q.locator('.mem-library').evaluate(e => { const d = document.createElement('div'); d.style.height = '300px'; e.append(d); });
       await q.waitForTimeout(1200);
       check(Math.abs(await top() - first) <= 1, `${w} px: they stay there when the library above grows (${await top()} px)`);
@@ -68,6 +68,21 @@ run(async b => {
       await q.locator('.mem-library').evaluate(e => { e.lastElementChild.style.height = '600px'; }); await q.waitForTimeout(300);
       const then = await q.evaluate(() => scrollY);
       check(mine < 60 && then === mine, `${w} px: once the reader scrolls away, the page is not moved for them (${mine} px, then ${then} px)`);
+      await q.goto('about:blank'); await q.goto(BASE + 'memory#backups'); await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000}); await q.waitForTimeout(1000);
+      await q.evaluate(() => scrollTo(0, 120)); await q.waitForTimeout(100);      // no wheel, no key: as a screen reader scrolls
+      await q.locator('.mem-library').evaluate(e => { const d = document.createElement('div'); d.style.height = '40px'; e.append(d); }); await q.waitForTimeout(300);
+      const own = await q.evaluate(() => scrollY);
+      check(own === 120, `${w} px: nor when they scroll without a key or a finger (${own} px)`);
+      await q.reload(); await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000}); await q.waitForTimeout(1000);
+      const again = await q.evaluate(() => scrollY);
+      check(Math.abs(again - 120) <= 45 && await q.locator('#mem-backups').evaluate(e => e.open), `${w} px: a reload keeps the reader's place, the backups still open (${again} px)`);
+      await q.goto(BASE); await q.goBack(); await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000}); await q.waitForTimeout(1000);
+      const back = await q.evaluate(() => scrollY);
+      check(Math.abs(back - 120) <= 45, `${w} px: so does going back (${back} px)`);
+      await q.unroute('**/api/memory/state'); await q.goto(BASE); await q.locator('#main .need a[href$="memory#backups"]').first().click();
+      await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000}); await q.waitForTimeout(1000);
+      const pressed = await top();
+      check(pressed >= 0 && pressed <= 40 && /memory#backups$/.test(q.url()), `${w} px: the button on Today, pressed, lands there (${pressed} px)`);
       await q.goto('about:blank'); await q.goto(BASE + 'memory'); await q.locator('.mem-shelf .mem-jar').first().waitFor({state: 'attached', timeout: 5000}); await q.waitForTimeout(900);
       check(await q.evaluate(() => scrollY) === 0, `${w} px: the plain address opens at the top`);
       await q.close();

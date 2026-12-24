@@ -754,10 +754,17 @@
   }
 
   // memory#backups (Today's "See backups", 4.86.1): the backups open at the top of the screen, at once and without a glide. The
-  // library above them fills in later, so the place is held until the reader does something, or for five seconds.
+  // library above them fills in later, so the place is held until the reader does something or scrolls away, or for five seconds. Back and
+  // reload keep the reader's own place, as on every page.
   function goToBackups(el) {
-    const at = el.querySelector('#backups'), put = () => at.scrollIntoView({block: 'start', behavior: 'instant'});
+    const at = el.querySelector('#backups'), top = () => at.getBoundingClientRect().top;
     el.querySelector('#mem-backups').open = true;
+    if ((performance.getEntriesByType('navigation')[0]?.type || 'navigate') !== 'navigate') return;
+    let y, there;                                   // where the page and the heading were left: both changed means the reader scrolled
+    const put = () => {
+      if (y !== undefined && Math.abs(scrollY - y) > 1 && Math.abs(top() - there) > 1) return stop();
+      at.scrollIntoView({block: 'start', behavior: 'instant'}); y = scrollY; there = top();
+    };
     put(); at.querySelector('h3').focus({preventScroll: true});
     const seen = new ResizeObserver(put), acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     const stop = () => { seen.disconnect(); clearTimeout(timer); acts.forEach(k => removeEventListener(k, stop, true)); };
