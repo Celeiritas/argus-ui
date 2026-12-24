@@ -26,6 +26,8 @@ Any agent can make Argus glare without a failed systemd unit. For example, Herme
 A file that isn't a JSON object, or has no message, an unknown `level` or a `job` that isn't an agent's task name, is ignored. The server log (`journalctl --user -u argus-ui`) gets one line per file version, `argus-ui: ignored alert file <name>: <why>`, and not one on every refresh. Argus never glares at a broken file.
 
 ## Who writes them
+Argus also raises one without a file (4.80.0): a section whose server plugin failed to load at start (`section-<id>`, docs/leafy-plugin.md), until a start that loads it. Never for a quiet section.
+
 | Agent | File | When |
 |---|---|---|
 | Hermes | `hermes.json` (`hermes-door`) | a delivery is quarantined; Seen on the Delivery page clears it |

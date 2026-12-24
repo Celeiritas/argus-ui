@@ -18,6 +18,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+import stand_in
 from urllib.parse import quote
 import zipfile
 import zlib
@@ -663,7 +664,7 @@ class ServerTest(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=home, USERPROFILE=home, ARGUS_STATIC=static, ARGUS_BUNDLED=bundled, ARGUS_PLUGINS=os.path.join(cls.tmp, 'mine'),
                    ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'), ARGUS_REGISTRY=os.path.join(cls.tmp, 'agents'),
-                   ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.env = mock.patch.dict(os.environ, env, clear=True); cls.env.start()
         try:
             cls.a = a = load('argus_ui_models_test', 'server/argus_ui.py')

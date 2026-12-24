@@ -7,6 +7,7 @@ own-origin mode, invalid/XSS URL rejection, broken JSON, live reload on every re
 as a bundled plugin on a real server with the leafy-realm theme, and owner-only role enforcement."""
 import http.client, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
+import stand_in
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -192,7 +193,7 @@ class OnTheServer(unittest.TestCase):
         cls.port = free_port()
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=cls.home, USERPROFILE=cls.home, ARGUS_BIND='127.0.0.1', ARGUS_PORT=str(cls.port),
-                   ARGUS_STATIC=static, ARGUS_BUNDLED=bundled, ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_STATIC=static, ARGUS_BUNDLED=bundled, ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.logpath = os.path.join(cls.tmp, 'server.log')
         cls.log = open(cls.logpath, 'w', encoding='utf-8')
         cls.proc = subprocess.Popen([sys.executable, os.path.join(R, 'server', 'argus_ui.py')],
@@ -286,7 +287,7 @@ class Roles(unittest.TestCase):
                    ARGUS_PLUGINS=os.path.join(cls.tmp, 'mine'), ARGUS_PEOPLE=people, ARGUS_SERVE_UID=str(me),
                    ARGUS_DEV='1', ARGUS_MNEMOSYNE_WALL=cfg_file, ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'),
                    ARGUS_REGISTRY=os.path.join(cls.tmp, 'agents'), ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'),
-                   ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_WATCH='0', ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.env = mock.patch.dict(os.environ, env, clear=True)
         cls.env.start()
         try:

@@ -11,6 +11,7 @@ since 4.49.0 the old names (pads.json, ARGUS_PADS, ARGUS_PADS_SYSROOT) are not r
 still lands on Controllers."""
 import http.client, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
+import stand_in
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location('leafy_controllers', os.path.join(R, 'plugins', 'controllers', 'plugin.py'))
@@ -198,7 +199,7 @@ class OnTheServer(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=home, USERPROFILE=home, ARGUS_BIND='127.0.0.1', ARGUS_PORT=str(cls.port), ARGUS_STATIC=static, ARGUS_BUNDLED=bundled,
                    ARGUS_CONTROLLERS_SYSROOT=FOUR, ARGUS_PADS=os.path.join(cls.conf, 'pads.json'), ARGUS_PADS_SYSROOT=NONE,
-                   ARGUS_SYSTEMCTL=sys.executable)   # no units here: any program that prints nothing when asked for them
+                   ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.log = open(os.path.join(cls.tmp, 'server.log'), 'w')
         cls.proc = subprocess.Popen([sys.executable, os.path.join(R, 'server', 'argus_ui.py')], env=env, stdout=cls.log, stderr=cls.log)
         for _ in range(150):

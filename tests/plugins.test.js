@@ -64,12 +64,11 @@ run(async b => {
   check(await noOverflow(ph), 'phone: no sideways scrolling');
   check(await ph.locator('.plugin-full').evaluate(e => e.getBoundingClientRect().height >= 36), 'phone: the full screen button keeps its hit area');
 
-  // ---- server plugins: tests/plugin-fixtures/demo-server (works) and demo-broken (fails on import) ----
+  // ---- server plugins: tests/plugin-fixtures/demo-server; one that fails to load: tests/plugin_skip_test.py ----
   const s = await page(b);
   await s.goto(BASE); await s.waitForTimeout(600);
   const spill = s.locator('#realms a.realm', {hasText: 'Demo Server'});
   check(await spill.count() === 1, 'server plugin: it has a pill in the section bar');
-  check(await s.locator('#realms .realm', {hasText: 'Demo Broken'}).count() === 0, 'server plugin: one whose plugin.py fails to load gets no pill');
   await spill.click(); await s.waitForURL(/\/demo-server$/);
   const body = s.locator('.plugin-server .plugin-body');
   await s.locator('#demo-ping', {hasText: 'pong from demo-server'}).waitFor({timeout: 5000});
@@ -121,10 +120,8 @@ run(async b => {
   check((await s.request.post(BASE + 'api/freeze', {headers: {'Content-Type': 'application/json'}, data: {job: 'x'.repeat(5000)}})).status() === 413, 'LeafyGrove\'s own POSTs keep the 4 KB limit');
   check((await s.request.get(BASE + 'plugins/demo-server/plugin.py')).status() === 404, 'server plugin: plugin.py is never served');
   check((await s.request.get(BASE + 'plugins/demo-server/page.js')).status() === 200, 'server plugin: its page script is served');
-  check((await s.request.get(BASE + 'api/demo-broken/ping')).status() === 404 && (await s.request.get(BASE + 'demo-broken')).status() === 404,
-    'server plugin: the broken one has no API and no section');
   const log = fs.readFileSync(path.join(path.dirname(process.env.FIXTURES), 'server.log'), 'utf8');
-  check(/skipped server plugin demo-broken/.test(log) && /loaded server plugin demo-server/.test(log), 'server plugin: the log says which loaded and which was skipped');
+  check(/loaded server plugin demo-server/.test(log), 'server plugin: the log says which loaded');
   // 4.72.1: a folder left out for its manifest says why, once, however many times the page has asked for the plugins by now
   check((log.match(/argus-ui: skipped plugin demo-nopage: its page script 'page\.js' is missing/g) || []).length === 1
     && (await s.request.get(BASE + 'demo-nopage')).status() === 404, 'server plugin: one without its page.js is left out and the log says why, once');

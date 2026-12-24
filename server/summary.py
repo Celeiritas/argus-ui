@@ -8,7 +8,7 @@ It is built from the events of the last 24 hours (notify.read_events), the watch
 list as Today's (needs.py), so the message and the page never disagree. The date is saved
 BEFORE the event is made, so a restart never sends a second one. If the server was off at the set time, the summary is sent
 when it is back only within 4 hours after that time; later than that, that day has none."""
-import json, os, re, sys, threading
+import json, os, re, sys, textwrap, threading
 from datetime import datetime, timedelta
 
 import needs, notify
@@ -70,7 +70,10 @@ def names(subjects, title):
     return f'{n[0]}, {n[1]} and {len(n) - 2} more'
 
 
-def sentence(t): return t if t.endswith(('.', '!', '?')) else t + '.'
+def sentence(t):
+    """A row's title as one sentence, cut at a word: three of them and the closing sentences fit in one message (notify.make)."""
+    t = textwrap.shorten(t, 120, placeholder='…')
+    return t if t.endswith(('.', '!', '?', '…')) else t + '.'
 
 
 def compose(events, rows, now, need=(), silent=0, hushed=None):
@@ -110,7 +113,8 @@ def compose(events, rows, now, need=(), silent=0, hushed=None):
     said = []
     if n:
         said.append(' '.join(sentence(r['title']) for r in need[:3]))
-        if len(need) > 3: said[0] += f' And {needs.total(need[3:])} more on Today.'
+        if len(need) > 3: said.append(f'And {needs.total(need[3:])} more on Today.')
+        if silent: said.append(f'{silent} {plural(silent, "part", "parts")} did not answer, so more may wait for you.')
     elif broken: said.append(f'{names(broken, title)} {plural(len(broken), "does", "do")} not work right now.')
     if mine: said.append(f'You restarted {names(mine, title)} from the page, and {plural(len(mine), "it works", "they work")} now.')
     if his: said.append(f'Argus restarted {names(his, title)} as you allowed, and {plural(len(his), "it works", "they work")} now.')
@@ -118,9 +122,7 @@ def compose(events, rows, now, need=(), silent=0, hushed=None):
     if not stopped and not broken and not n:
         said.append(f'Argus checked {len(rows)} {plural(len(rows), "thing", "things")} all day, and nothing stopped working.' if rows
                     else 'Nothing stopped working in the last 24 hours.')
-    if silent: said.append(f'{silent} {plural(silent, "part", "parts")} did not answer, so more may wait for you.' if n else
-                           f'{silent} {plural(silent, "part", "parts")} did not answer, so something may wait for you.')
-    elif not n: said.append('Nothing waits for you.')
+    if not n: said.append(f'{silent} {plural(silent, "part", "parts")} did not answer, so something may wait for you.' if silent else 'Nothing waits for you.')
     return {'title': head, 'body': ' '.join(said), 'url': 'argus' if (broken or stopped) and not n else ''}
 
 
@@ -152,9 +154,8 @@ def start(rows, ask, quiet=None):
     if os.environ.get('ARGUS_SUMMARY') == '0': return None
     at()                                               # a bad setting is logged once, at start
     def loop():
-        while not STOP.is_set():
+        while not STOP.wait(EVERY):                    # not at once: the watch has its first look first
             try: tick(rows, ask=ask, quiet=quiet)
             except Exception as e: log(f'failed ({type(e).__name__}: {e})')
-            STOP.wait(EVERY)
     t = threading.Thread(target=loop, name='argus-summary', daemon=True); t.start()
     return t

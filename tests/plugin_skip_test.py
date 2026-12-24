@@ -104,12 +104,17 @@ class Skips(unittest.TestCase):
         except subprocess.TimeoutExpired: cls.proc.kill(); cls.proc.wait(10)
         cls.log.close(); shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def ids(self):
+    def get(self, path):
         c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
-        c.request('GET', '/api/state', headers={'Host': '127.0.0.1'})
+        c.request('GET', path, headers={'Host': '127.0.0.1'})
         r = c.getresponse(); body = r.read(); c.close()
-        self.assertEqual(r.status, 200)
-        return {p['id'] for p in json.loads(body)['plugins']}
+        return r.status, body
+
+    def state(self):
+        code, body = self.get('/api/state'); self.assertEqual(code, 200)
+        return json.loads(body)
+
+    def ids(self): return {p['id'] for p in self.state()['plugins']}
 
     def lines(self, name):
         # the server prints (and flushes) a skip line while it builds the answer, so it is in the file before the answer
@@ -137,6 +142,11 @@ class Skips(unittest.TestCase):
         self.assertEqual(text.count('skipped server plugin broken: it failed to load'), 1)
         self.assertIn('boom at import', text)
         self.assertEqual(self.lines('broken'), [])
+        self.assertEqual([self.get(p)[0] for p in ('/broken', '/api/broken/ping', '/api/health')], [404, 404, 200], 'no section, no API; the rest answers')
+
+    def test_3b_a_failed_plugin_py_is_on_the_list_of_what_needs_you(self):
+        self.assertIn(('alert-section-broken', "Broken did not start, so it is not in LeafyGrove now. LeafyGrove's log says why."),
+                      [(n['id'], n['title']) for n in self.state()['needs']])
 
     def test_4_a_server_plugin_added_while_running_asks_for_a_restart(self):
         server_plugin(self.plug, 'late')

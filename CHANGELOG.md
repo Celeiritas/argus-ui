@@ -9,7 +9,10 @@ One true list of what needs you. The morning message could say *Nothing waits fo
 - **Yellow, not red, for a failed task that its timer runs again**, with the time: *Next try by itself: Sun 4:00 AM.* It still counts.
 - **Plain names for tasks**: `tasks.json` on the host gives a task a title and one sentence. The service's name moves under Details.
 - **A one-time job at work is busy**, also a oneshot or one started with `systemd-run`; it is never called *always on*.
-- **A check can rest** (`"quiet_while": ["<unit>"]`, `docs/checks.md`): while a backup stops a program on purpose there is no alarm and no question.
+- **A check can rest** (`"quiet_while": ["<unit>"]`, `docs/checks.md`): while a backup stops a program on purpose there is no alarm and no question, and no restart starts it in the middle: Argus asks again right before each one.
+- **No answer is not good news.** The message counts Argus himself as a part that did not answer while a check has not been looked at (just after a start). When `systemctl` fails, that is an error, not a server without tasks. A plugin whose `get` answers nothing did not answer.
+- **A section that did not start is on the list**, by name. Before, it was simply gone and nothing said so.
+- **A task on a timer that counts from its last run** (`OnUnitActiveSec=`) shows its next time; it said *paused*.
 - **Backups in plainer words**: *No word from your PC's backup for 16 days.* A newest snapshot that is empty, or under half the usual size, *looks wrong* and needs you.
 - Argus's label for a screen reader names what is wrong in the same words as the list.
 - Tests: `tests/needs_test.py` (the list, the server's part in it, the summary, and the package installed and started) and `tests/needs.test.js` (one saved state: Today, the bar and the summary show the same number).

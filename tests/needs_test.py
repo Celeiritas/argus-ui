@@ -8,8 +8,9 @@
   * the summary says what the list says, and "Nothing waits for you" only when the list is empty and every part answered
   * the package: built, installed and started, with every server file in it (Linux)
 The page beside the summary for the same saved state: tests/needs.test.js. Nothing outside a temporary folder is touched."""
-import copy, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, types, unittest, urllib.request
+import contextlib, copy, importlib.util, io, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, types, unittest, urllib.request
 from datetime import datetime, timedelta, timezone
+import stand_in
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix='argus-needs-test-')
@@ -65,10 +66,10 @@ class Tasks(unittest.TestCase):
 
     def setUp(self):
         self.units = {}
-        real, a.sc = a.sc, self.sc; self.addCleanup(setattr, a, 'sc', real)
+        self.real_sc, a.sc = a.sc, self.sc; self.addCleanup(setattr, a, 'sc', self.real_sc)
         if os.path.exists(TASKS): os.remove(TASKS)
 
-    def sc(self, verb, *args):
+    def sc(self, verb, *args, check=False):
         if verb == 'list-unit-files': return ''.join(f'{u}.service enabled\n' for u in self.units)
         name, _, kind = args[0].rpartition('.')
         u = self.units.get(name, {}); d = u.get('timer', {}) if kind == 'timer' else u
@@ -84,6 +85,21 @@ class Tasks(unittest.TestCase):
                          {'hermes-posters': 'Oct 25', 'hermes-sort': '', 'hermes-stopped': '', 'hermes-fine': ''})
         self.assertEqual({r['id']: r['level'] for r in a.state()['needs']},
                          {'task-hermes-posters': 'warn', 'task-hermes-sort': 'alert', 'task-hermes-stopped': 'alert'})
+
+    def test_a_timer_that_counts_from_boot_tries_again_too(self):
+        # OnUnitActiveSec=: systemd gives no clock time for it, only how long after the start of the computer
+        real, a.time = a.time, types.SimpleNamespace(monotonic=lambda: 2 * 3600.0); self.addCleanup(setattr, a, 'time', real)
+        def off(**t): return (a.next_run(t) - datetime.now() - timedelta(days=2, minutes=5)).total_seconds()
+        self.assertAlmostEqual(off(NextElapseUSecRealtime='', NextElapseUSecMonotonic='2d 2h 5min 250ms'), .25, delta=2)
+        self.assertAlmostEqual(off(NextElapseUSecRealtime=self.TIMER['NextElapseUSecRealtime'], NextElapseUSecMonotonic='2d 2h 5min'), 0, delta=2, msg='the first of the two')
+        for never in ('infinity', '0', ''): self.assertIsNone(a.next_run({'NextElapseUSecRealtime': '', 'NextElapseUSecMonotonic': never}))
+        self.units = {'hermes-taildrop': dict(self.RUN, Result='exit-code', timer={'LoadState': 'loaded', 'NextElapseUSecRealtime': '', 'NextElapseUSecMonotonic': '2h 2min'})}
+        j = self.job('hermes-taildrop'); self.assertRegex(j['retry'], r'\d:\d\d [AP]M$'); self.assertEqual(j['next'], j['retry'])
+        self.assertEqual([r['level'] for r in a.state()['needs']], ['warn'])
+
+    def test_when_systemctl_fails_the_state_is_an_error_not_an_empty_list(self):
+        a.sc = self.real_sc; real, a.SYSTEMCTL = a.SYSTEMCTL, stand_in.systemctl(TMP, 1); self.addCleanup(setattr, a, 'SYSTEMCTL', real)
+        with self.assertRaises(subprocess.CalledProcessError): a.state()
 
     def test_a_one_time_job_at_work_is_busy_never_always_on(self):
         on = {'ActiveState': 'active', 'Result': 'success', 'SubState': 'running'}
@@ -122,7 +138,7 @@ class TheSummary(unittest.TestCase):
         self.sections = {}; a.plugins = lambda: [{'id': k, 'kind': 'server'} for k in self.sections]
     def tearDown(self):
         for k, v in self.saved.items(): setattr(a, k, v)
-        for d in (a.SERVER_PLUGINS, a.STATUS_LOCKS, a.PLUGIN_DIR): d.clear()
+        for d in (a.SERVER_PLUGINS, a.STATUS_LOCKS, a.PLUGIN_DIR, a.SERVER_FAILED): d.clear()
 
     def section(self, pid, get):
         self.sections[pid] = get
@@ -169,6 +185,41 @@ class TheSummary(unittest.TestCase):
         def broken(reach=None): raise OSError('systemctl')
         a.state = broken
         self.assertNotIn('Nothing waits', self.sent()['body'])
+
+    def test_a_section_whose_get_answers_nothing_did_not_answer(self):
+        self.section('mail', lambda path, q, ctx: None)
+        self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': '', 'failed': True})
+        self.assertNotIn('Nothing waits', self.sent()['body'])
+        a.SERVER_PLUGINS['mail'] = types.SimpleNamespace()               # no get at all: it has nothing to say, and that is no failure
+        self.assertEqual(a.section_status('mail', a.identity.YOU), {'line': None, 'needs': False, 'action': ''})
+
+    def test_before_argus_first_look_nothing_is_not_known_yet(self):
+        for code in ('starting', 'stale'):                 # nothing looked at since the start, or not for a while
+            with self.subTest(code):
+                self.st['watch'] = [{'id': 'player', 'title': 'Media player', 'job': '', 'mount': '', 'drive': False, 'works': None, 'code': code}]
+                self.assertTrue(self.sent()['body'].endswith('1 part did not answer, so something may wait for you.')); os.remove(os.path.join(TMP, 'summary.json'))
+        self.st['watch'][0]['code'] = 'resting'            # looked, and it is quiet on purpose
+        self.assertTrue(self.sent()['body'].endswith('Nothing waits for you.'))
+
+    def test_a_section_that_did_not_start_is_broken_and_named(self):
+        for pid, name in (('gym', 'Gym'), ('mentor', 'Mentor')):         # Mentor is quiet: it never needs him
+            put(os.path.join(TMP, 'plugins', pid, 'plugin.json'), {'id': pid, 'name': name, 'kind': 'server', 'agent': pid == 'mentor'})
+            put(os.path.join(TMP, 'plugins', pid, 'page.js'), ''); put(os.path.join(TMP, 'plugins', pid, 'plugin.py'), 'raise ImportError("broken on purpose")')
+        self.addCleanup(shutil.rmtree, os.path.join(TMP, 'plugins'))
+        with contextlib.redirect_stderr(io.StringIO()): a.load_server_plugins()
+        self.assertEqual(a.SERVER_FAILED, {'gym', 'mentor'})
+        a.state, a.plugins = self.saved['state'], self.saved['plugins']
+        real, a.sc = a.sc, lambda *x, **kw: ''; self.addCleanup(setattr, a, 'sc', real)
+        e = self.sent()
+        self.assertEqual((e['title'], e['body']), ('1 thing needs you', "Gym did not start, so it is not in LeafyGrove now. LeafyGrove's log says why."))
+        self.assertEqual([(r['id'], r['level'], r['place']) for r in a.state()['needs']], [('alert-section-gym', 'alert', 'argus')])
+
+    def test_the_last_sentence_survives_long_alerts(self):
+        alert = 'Delivery %d is held back because the disk it goes to is almost full and ' + 'the next one needs more room than there is ' * 5
+        rows = [needs.row(f'alert-{i}', 'alert', (alert % i).strip()) for i in range(5)]
+        s = summary.compose([], [], NOW, rows, 1); body = a.notify.make('summary', 'x', s['title'], s['body'])['body']
+        self.assertTrue(body.endswith(' And 2 more on Today. 1 part did not answer, so more may wait for you.'), body)
+        self.assertRegex(body, r'^Delivery 0 is held back .*\w… Delivery 1 .*\w… Delivery 2 .*\w… And')
 
     def test_a_check_that_rests_is_not_said_to_work_again(self):
         ev = [a.notify.make('broke', 'player', 'x', at=NOW - timedelta(hours=2))]

@@ -6,7 +6,7 @@
 import contextlib, json, os, re, socket, subprocess, sys, threading, time, mimetypes, ipaddress, importlib.util, inspect, traceback, types
 from urllib.parse import urlsplit, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import formatdate, parsedate_to_datetime
 
 PORT = int(os.environ.get('ARGUS_PORT', 8095))
@@ -196,7 +196,7 @@ def plugins():
     return sorted(found, key=lambda p: (p['order'], p['name']))
 
 def plugin_ctx(pid, d):
-    # what a server plugin gets at init(ctx); each request gets a copy with .headers added (H.plugin_call)
+    # what a server plugin gets at init(ctx); each call gets a copy with .headers added (ask_plugin)
     try:
         with open(os.path.join(STATIC, 'VERSION')) as f: v = f.read().strip()
     except OSError: v = 'dev'
@@ -218,11 +218,12 @@ def alone(pid):
     try: yield
     finally: STATUS_LOCKS[pid].release()
 
+def plugin_has(pid, verb): return callable(getattr(SERVER_PLUGINS[pid], verb, None))
+
 def ask_plugin(pid, verb, path, arg, who, headers=None):
-    """api/<id>/<path> -> what the plugin's get(path, query, ctx[, who]) or post(path, body, ctx[, who]) answers; None when it
-    has no such function. who goes on every call to a function that takes it, never None."""
-    fn = getattr(SERVER_PLUGINS[pid], verb, None)
-    if not callable(fn): return None
+    """api/<id>/<path> -> what the plugin's get(path, query, ctx[, who]) or post(path, body, ctx[, who]) answers (plugin_has()
+    says whether it has that function). who goes on every call to a function that takes it, never None."""
+    fn = getattr(SERVER_PLUGINS[pid], verb)
     ctx = plugin_ctx(pid, PLUGIN_DIR[pid]); ctx.headers = headers or {}
     way = H.takes_who(fn)
     args, kw = (path, arg, ctx) + ((dict(who),) if way == 'pos' else ()), ({'who': dict(who)} if way == 'kw' else {})
@@ -241,8 +242,7 @@ def section_status(pid, who, query=None, headers=None):
     """A section's status (docs/home.md "status v2"), checked: its line (or null), needs, a verb-first action. Never an error."""
     r, broke = None, False
     try:
-        res = ask_plugin(pid, 'get', 'status', query or {}, who, headers)
-        if res is not None: r = plugin_answer(res)
+        if plugin_has(pid, 'get'): r = plugin_answer(ask_plugin(pid, 'get', 'status', query or {}, who, headers))
     except Exception: plugin_failed(pid, 'get', 'status'); broke = True
     d = r[1] if r and 200 <= r[0] < 300 and isinstance(r[1], dict) else {}
     # it raised, hangs, answered 500 or says so itself: "failed", so the page keeps what it last said instead of taking it for
@@ -272,9 +272,11 @@ def statuses():
     return {pid: found.get(pid, {'failed': True}) for pid in asked}
 
 def needs_now():
-    """(what needs the owner now, how many sections did not answer), for the daily summary, which runs without a page open."""
-    said = statuses()
-    return needs.collect(state(), said), sum(1 for s in said.values() if s.get('failed'))
+    """(what needs the owner now, how many parts did not answer), for the daily summary, which runs without a page open. The
+    parts are the sections, and Argus himself: he has no answer while a check has not been looked at (watch.UNSEEN)."""
+    said, st = statuses(), state()
+    unseen = any(w['works'] is None and w['code'] in watch.UNSEEN for w in st['watch'])
+    return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + unseen
 
 def load_server_plugins():
     """Import each server plugin's plugin.py by path and call its init(ctx) once. One that fails is logged and
@@ -293,6 +295,14 @@ def load_server_plugins():
             SERVER_FAILED.add(pid); continue
         SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); STATUS_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
         print(f'argus-ui: loaded server plugin {pid} {p["version"]}'.rstrip() + (' (bundled)' if p['bundled'] else ''), file=sys.stderr, flush=True)
+
+def not_started():
+    """An alert (as alerts() gives them) for each server plugin that failed to load at start: its section is gone, so nothing else
+    would say so. A quiet section never needs him, and a folder taken away since is not missed."""
+    dirs = plugin_dirs()
+    ps = [manifest(i, dirs[i]) for i in sorted(SERVER_FAILED & set(dirs)) if not quiet.is_quiet(i)]
+    return [dict(file='section-' + p['id'], job='argus-' + p['id'], level='alert', since=STARTED.astimezone().isoformat(timespec='seconds'), link='',
+                 message=f"{p['name']} did not start, so it is not in LeafyGrove now. LeafyGrove's log says why.") for p in ps if p and p['kind'] == 'server']
 
 # Headers on every plugin file: a sandboxed, opaque origin (even when opened in its own tab) that can't
 # read Argus's state or post to its powers, plus CORS so its own module scripts and fetches still load.
@@ -429,15 +439,16 @@ def alerts(sections):
         found.append(dict(file=n, job=job, level=level, message=msg.strip()[:300], since=str(a.get('since') or '')[:40], link=link))
     return sorted(found, key=lambda a: (a['since'], a['file']))
 
-def run(*a):
-    return subprocess.run(a, capture_output=True, text=True, timeout=20).stdout
+def run(*a, check=False):
+    return subprocess.run(a, capture_output=True, text=True, timeout=20, check=check).stdout
 
 def run_ok(*a):
     r = subprocess.run(a, capture_output=True, text=True, timeout=20)
     return r.returncode == 0, (r.stderr or r.stdout).strip()
 
-def sc(*a):
-    return run(SYSTEMCTL, '--user', *a)
+def sc(*a, check=False):
+    # check: an error ends in an exception; without it the answer is only the words (`is-active` ends with 3 for "inactive")
+    return run(SYSTEMCTL, '--user', *a, check=check)
 
 def sc_ok(*a):
     return run_ok(SYSTEMCTL, '--user', *a)
@@ -451,7 +462,7 @@ def health():
     return {'ok': True, 'version': v, 'uptime_s': int((datetime.now() - STARTED).total_seconds())}
 
 def units():
-    out = sc('list-unit-files', '--type=service', '--no-legend')
+    out = sc('list-unit-files', '--type=service', '--no-legend', check=True)       # an error is not "no tasks"
     us = set()
     for l in out.splitlines():
         if not l.strip(): continue
@@ -472,11 +483,24 @@ def hb(n):
         n /= 1024
     return '-'
 
-def when(ts):
-    # compact: "9:20 AM" today, "Sat 8:52 PM" within a week, "Oct 25" further out
-    try:
-        d = datetime.strptime(' '.join(ts.split()[1:3]), '%Y-%m-%d %H:%M:%S')
-    except Exception: return ''
+def stamp(ts):
+    # systemd's "Sun 2026-10-18 09:20:44 MDT" as a datetime; None for '' and anything else
+    try: return datetime.strptime(' '.join(ts.split()[1:3]), '%Y-%m-%d %H:%M:%S')
+    except (AttributeError, ValueError): return None
+
+SPAN = {'us': 1e-6, 'ms': 1e-3, 's': 1, 'min': 60, 'h': 3600, 'd': 86400, 'w': 604800, 'month': 2629800, 'y': 31557600}     # as systemd writes a length of time
+
+def next_run(t):
+    """When a timer (its props) starts its task next, or None. One that counts from the last run (OnUnitActiveSec=) has no clock
+    time: systemd says how long after the computer's start, on the clock time.monotonic() reads on Linux."""
+    span = re.findall(r'([\d.]+)(us|ms|s|min|h|d|w|month|y)\b', t.get('NextElapseUSecMonotonic', ''))      # '' for "infinity" and "0": never
+    due = [stamp(t.get('NextElapseUSecRealtime', '')),
+           datetime.now() + timedelta(seconds=sum(float(n) * SPAN[u] for n, u in span) - time.monotonic()) if span else None]
+    return min(filter(None, due), default=None)
+
+def when(d):
+    # compact: "9:20 AM" today, "Sat 8:52 PM" within a week, "Oct 25" further out; '' for None
+    if not d: return ''
     now = datetime.now(); t = d.strftime('%I:%M %p').lstrip('0')
     if d.date() == now.date(): return t
     if abs((d - now).days) < 6: return d.strftime('%a ') + t
@@ -539,7 +563,7 @@ def info(u, fz):
     p = props(u + '.service', 'Result', 'ActiveState', 'ExecMainExitTimestamp', 'ExecMainStartTimestamp',
               'MemoryPeak', 'IOWriteBytes', 'Description', 'Type', 'ExecMainStatus', 'UnitFileState', 'SubState')
     timer = has_timer(u)
-    t = props(u + '.timer', 'NextElapseUSecRealtime', 'ActiveState') if timer else {}
+    t = props(u + '.timer', 'NextElapseUSecRealtime', 'NextElapseUSecMonotonic') if timer else {}
     if u in fz: state = 'frozen'
     elif p.get('ActiveState') in ('active', 'activating', 'reloading'): state = 'running'
     elif p.get('ActiveState') == 'failed' or p.get('Result') not in ('success', '', None): state = 'failed'
@@ -551,12 +575,12 @@ def info(u, fz):
     # oneshot that stays "active" after its work (RemainAfterExit) has ended
     once = p.get('SubState') != 'exited' and (base or p.get('Type') == 'oneshot' or p.get('UnitFileState') == 'transient')
     persona, prefix = owner_of(u)
-    due = when(t.get('NextElapseUSecRealtime', ''))
+    due = when(next_run(t))
     if u in fz: nxt = 'paused by Medusa'
     elif timer: nxt = due or 'paused'
     else: nxt = 'always on' if state == 'running' and not once else 'manual'
     return dict(job=u, persona=persona, name=u[len(prefix) + 1:], state=state,
-                last=when(p.get('ExecMainExitTimestamp') or p.get('ExecMainStartTimestamp', '')) or '—',
+                last=when(stamp(p.get('ExecMainExitTimestamp') or p.get('ExecMainStartTimestamp'))) or '—',
                 next=nxt, mem=hb(p.get('MemoryPeak')), wrote=hb(p.get('IOWriteBytes')),
                 notes=reg.get('notes', '') or p.get('Description', ''), canfreeze=u not in NEVER_FREEZE, canrun=True,
                 restarts=bolt_verb(timer, p.get('Type')) == 'restart',     # its button says Restart (always on) or Run: bolt()'s own choice
@@ -733,7 +757,7 @@ def state(reach=None):
                 soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name), now_name=name,
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
-                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
+                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + not_started() + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
     d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
     try: m = modes.probe(sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
     except Exception as e: m = None; print(f'argus-ui: the Desktop / Game mode could not be read: {e}', file=sys.stderr, flush=True)
@@ -1095,9 +1119,9 @@ class H(BaseHTTPRequestHandler):
         # api/<id>/<path> -> the plugin (ask_plugin). The role was checked before this.
         headers = {k: self.headers[k] for k in self.PASS_HEADERS if self.headers.get(k)} if self.via_serve and not self.from_self else {}
         if verb == 'get' and path == 'status': return self.out(json.dumps(section_status(pid, self.who, arg, headers)), 'application/json')   # reserved
+        if not plugin_has(pid, verb): return self.deny(404, 'not found')
         try:
             res = ask_plugin(pid, verb, path, arg, self.who, headers)
-            if res is None: return self.deny(404, 'not found')
             if verb == 'get' and isinstance(res, tuple) and len(res) == 3 and isinstance(res[1], (bytes, bytearray)):
                 return self.plugin_file_answer(*res)          # (200, bytes, {'type', 'name'}): a file, 4.68.0
             code, _, text = plugin_answer(res)
@@ -1246,14 +1270,14 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/watch/fix': return self.watch_fix(body)
         if p == 'api/known':
             try: return self.known(body)
-            except OSError: return self.deny(500, 'The mark could not be saved. Try again in a moment.')
+            except (OSError, subprocess.SubprocessError): return self.deny(500, 'The mark could not be saved. Try again in a moment.')
         if p == 'api/mode': return self.mode(body)
         if p == 'api/today': return self.today_save(body)
         u = str(body.get('job', ''))
         actions = {'api/freeze': freeze, 'api/thaw': thaw, 'api/bolt': bolt, 'api/run': bolt}
         if p not in actions: return self.deny(404, 'not found')
-        if u not in units(): return self.deny(400, 'unknown task')
         try:
+            if u not in units(): return self.deny(400, 'unknown task')
             with LOCK: ok, msg = actions[p](u)
         except subprocess.TimeoutExpired: ok, msg = False, 'systemctl timed out'
         except Exception: ok, msg = False, 'server error'

@@ -1,5 +1,7 @@
-"""What needs the owner: one list, made only here (docs/home.md "One list of needs"). Today's rows and number, the number on the
-bar, Argus's page and the 08:00 summary (summary.py) all read it, so they never disagree about what is wrong or how much.
+"""What needs the owner: one list (docs/home.md "One list of needs"). Today's rows and number, the number on the bar, Argus's
+page and the 08:00 summary (summary.py) all read it, so they never disagree about what is wrong or how much. The broken things
+are made only here. The sections are added by the page itself as each one answers: its rules (needCount in web/js/core.js,
+needRank and lead in web/js/home.js) are those of collect() and cost() here, and change together with them.
 
 collect(state, statuses) -> the rows, in the order of what it costs to leave them (cost()). A row:
   id      'check-<check>', 'task-<job>', 'alert-<file>' or 'needs-<section>'
