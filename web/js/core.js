@@ -252,16 +252,24 @@ async function askServer(path, ms = 12000) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error(`${path} answered no object`);
   return j;
 }
+// api/state, or an error: something else than a state must never become the page's
+async function askState(ms) {
+  const j = await askServer('api/state', ms);
+  if (!Array.isArray(j.jobs) || !Array.isArray(j.needs)) throw new Error('api/state answered no state');
+  return j;
+}
 // `ok`: the server answers. `since`: when the state it last gave was asked for (an answer can wait hours in a phone that sleeps).
 // `old`: what shows is from then, not from now. A server plugin has it as api.live and hears "leafy-live" when ok changes.
 const live = {ok: true, since: Date.now(), old: false};
 // The one rule for news, the state's and each section's: over 20 s (a round, as refresh() asks every 15 s, and its answer) it
-// is old. When the server's own news is old, that is said once, by mark(), and not again for each section.
-const isOld = t => Date.now() - t > 20000;
+// is old, and so is news from a time that has not come yet (the device's clock was put back). When the server's own news is old,
+// that is said once, by mark(), and not again for each section.
+const isOld = t => { const age = Date.now() - t; return age > 20000 || age < 0; };
 const aged = s => !!s && !live.old && isOld(s.at);
 const clock = t => new Date(t).toDateString() === new Date().toDateString() ? since(t) : exact(t);
 const asOf = s => !live.old || !s ? s : `${s} · at ${clock(live.since)}`;
 let why = '', missed = 0;                                     // what is wrong, a sentence; when a state did not come (0: none missed since the last one)
+let turns = 0, answered = 0, missedBy = 0;                    // the questions for the state, counted: the last one asked, the newest answered, the last one asked when one was missed
 // The line under the bar and html.old (argus.css: grey marks) while what shows is old; the buttons that send are off while !ok.
 function mark(ok, old) {
   const turned = ok !== live.ok, line = $('#silence'), y = scrollY, h = line.offsetHeight;
@@ -275,13 +283,14 @@ function mark(ok, old) {
   if (!ok && armed) disarm();                                 // a power in hand goes home
   sendersLook(); document.dispatchEvent(new Event('leafy-live'));
 }
-// The state asked for at `from` came, or not (`e`: why; what a page nobody sees misses counts for nothing). One miss says nothing about the server: refresh() asks again after a
-// second, and only when that one is missed too is the server called silent.
-function heard(from, e) {
-  if (!e) { live.since = Math.max(live.since, from); missed = 0; return mark(true, isOld(live.since)); }   // asked for before a sleep: it came, and is old
-  if (live.since > from || document.hidden) return;           // it has answered since
-  if (!missed) { missed = Date.now(); setTimeout(refresh, 1000); return; }
-  if (missed > from) return;                                  // asked before that first miss: it counts with it
+// The state asked for at `from`, as question number `turn`, came, or not (`e`: why; what a page nobody sees misses counts for
+// nothing). One miss says nothing about the server: refresh() asks again after a second, and only when that one is missed too is
+// the server called silent.
+function heard(turn, from, e) {
+  if (!e) { answered = turn; live.since = from; missed = 0; return mark(true, isOld(from)); }   // asked for before a sleep: it came, and is old
+  if (document.hidden) return;
+  if (!missed) { missed = Date.now(); missedBy = turns; setTimeout(refresh, 1000); return; }
+  if (turn <= missedBy) return;                               // asked before that first miss: it counts with it
   const name = S.now_name || 'The server';
   why = e.status >= 400 && e.status < 500 ? `${name} refused this page${e.said ? `: ${e.said}` : ` (${e.status}).`}` : `${name} does not answer.`;
   mark(false, true);
@@ -482,7 +491,7 @@ async function askMode(to) {
 async function modePoll() {
   clearTimeout(modePoll.t); const w = modeWait; if (!w) return;
   if (document.hidden) { modePoll.t = setTimeout(modePoll, 2000); return; }   // nobody sees it: asked again, and judged, when it is seen
-  try { const j = await askServer('api/state'); S.modes = j.modes; } catch (e) {}   // S may be a newer one by then
+  try { S.modes = (await askState()).modes; } catch (e) {}   // S may be a newer one by then
   if (modeWait !== w) return;                                          // another press started a new wait meanwhile
   const m = S?.modes;
   if (!m || (m.current === w.to && !m.switching)) { modeWait = null; haptic.shift(); drawModes(); return; }
@@ -625,7 +634,7 @@ const showGoing = () => [['#tabs', '#tabs .more'], ['#realms', '#realmMore']].fo
   const to = going ? $(`${bar} [data-id="${CSS.escape(going)}"]`) : $(`${bar} [aria-current]`) || $(more);
   if (to) { $$(`${bar} .on,${more}.on`).forEach(e => e.classList.remove('on')); to.classList.add('on'); }
 });
-const goTo = id => { going = id; clearTimeout(goingEnds); if (id) goingEnds = setTimeout(goTo, 5000, ''); showGoing(); placeMarker(); };
+const goTo = id => { going = id; clearTimeout(goingEnds); if (id) goingEnds = setTimeout(goTo, 5000, ''); showGoing(); if (!id) fitRealms(); placeMarker(); };   // the strip keeps the place you are on in sight: measured again once that is the marked one
 document.addEventListener('click', e => { const a = e.target.closest('#tabs a,#realms a:not(.link)');
   if (a && !e.defaultPrevented && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) goTo(a.dataset.id); });
 addEventListener('pageshow', e => { if (e.persisted && going) goTo(''); });
@@ -839,8 +848,8 @@ const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   //
 let asked = Date.now(), undrawn = false;                      // when the state was last asked for (it came with the page); a state came that nobody saw
 async function refresh() {
   const n = strikes, held = busy || holding(), from = Date.now(); let next, err;
-  if (document.hidden) { missed = 0; if (from - asked < 50000) return; }
-  asked = from;
+  if (document.hidden) { missed = 0; if (Math.abs(from - asked) < 50000) return; }
+  asked = from; const turn = ++turns;
   const draw = () => {
     if (held || busy || strikes !== n) return;                // a strike or a hold was on, or a strike began since (it may have ended already): a refresh follows it
     if (next) S = next;
@@ -856,8 +865,9 @@ async function refresh() {
   const back = !document.hidden && !live.old && isOld(Math.max(live.since, missed));
   if (back) mark(true, true);
   if (back || undrawn) draw();
-  try { next = await askServer('api/state', 8000); } catch (e) { err = e; }   // 8 s: two misses, one after the other, fit in 35 s
-  heard(from, err);
+  try { next = await askState(8000); } catch (e) { err = e; }   // 8 s: two misses, one after the other, fit in 35 s
+  if (turn < answered) return;                                // a newer question has its answer: this one says nothing any more
+  heard(turn, from, err);
   if (next || live.old) draw();
 }
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo

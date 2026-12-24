@@ -52,6 +52,11 @@ async function press(b, w, h, bar) {
   await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
   check(await on() === 'home', `${w}: back on the page the browser kept, Today is marked again (${await on()})`);
   await go({ctrlKey: true}); check(await on() === 'home', `${w}: opened in a new tab, this page keeps its mark`);
+  // a place that is on the strip only because you are on it: folded away when the strip was measured during the press, it comes back with its mark
+  if (bar === '#realms') { await p.setViewportSize({width: 900, height: 900}); await p.goto(BASE + 'mail'); await p.waitForTimeout(1500);
+    const there = () => p.locator('#realms [data-id=mail]').isVisible(), before = await there(); await go(); await p.evaluate(() => fitRealms()); const during = await there();
+    await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+    check(before && !during && await there() && await on() === 'mail', `${w}: the place you are on is in sight again (${before}, ${during}, ${await there()}, ${await on()})`); }
   if (bar === '#tabs') { await p.goto(BASE + 'mail'); await p.waitForTimeout(1500); await go(); const lit = await on(); await p.waitForTimeout(5200);
     check(lit === 'mentor' && await p.locator('#tabs .on').count() === 1 && await p.locator('#tabs .more.on').count() === 1, `${w}: on a place inside More, More is marked again`); }
   check(p.errors.length === 0, `${w}: no page errors ${p.errors.join(' | ')}`);

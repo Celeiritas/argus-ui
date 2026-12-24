@@ -368,7 +368,7 @@ run(async b => {
       const c = [...document.querySelectorAll('#main summary, #main a, #main button')].find(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.top < 200 && r.height; });
       if (!c) return null; c.focus({preventScroll: true}); return {top: c.getBoundingClientRect().top, y: scrollY, max: document.documentElement.scrollHeight - innerHeight}; });
     await p.unroute('**/api/devices*'); await p.unroute('**/api/events*'); await p.route('**/api/devices*', devs(6)); await p.route('**/api/events*', evs(10));
-    await p.evaluate(async w => { if (w === 'devices') await devices.ask(true); else { lately.at = 0; await askLately(); } }, what); await p.waitForTimeout(400);
+    await p.evaluate(async w => { if (w === 'devices') await devices.ask(true); else { lately.at = 0; await askLately(); } }, what); await p.waitForTimeout(400); await atRest(p, '#main');
     const e1 = await p.evaluate(() => document.activeElement.getBoundingClientRect().top);
     check(!!e0 && Math.abs(e1 - e0.top) <= 2, `1440, end of the page: ${what === 'devices' ? 'the Devices list' : '"What happened lately"'} growing leaves the focused control where it was (moved ${e0 ? Math.round(e1 - e0.top) : '?'} px; ${JSON.stringify(e0)})`);
     await p.unroute('**/api/devices*'); await p.unroute('**/api/events*');

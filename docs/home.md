@@ -346,8 +346,9 @@ A page is right before any script runs, so nothing jumps while it opens.
 ## When the server does not answer (4.79.0)
 Old news never looks new. `live` in `web/js/core.js` holds from when the state is (`since`: when it was asked for), whether what
 shows is from then (`old`) and whether the server answers (`ok`). One rule says when news is old, the state's and each section's:
-after 20 seconds (`isOld()`).
-- **A miss** is no answer to `api/state` within 8 seconds, an error status, or something that is not a JSON object. After one miss the page
+after 20 seconds, or when it is from a time that has not come yet, because the device's clock was put back (`isOld()`). An older
+question that is answered after a newer one is dropped: questions are counted, not timed.
+- **A miss** is no answer to `api/state` within 8 seconds, an error status, or something that is not a state. After one miss the page
   asks again a second later and says nothing: one lost or slow request is not an outage.
 - **The second miss in a row**, 32 seconds after the last good answer at the latest: one line under the bar says *<name> does not
   answer. What you see is from 9:41 PM.*, on every page, also while a press still waits for its answer; it stays at the top of a

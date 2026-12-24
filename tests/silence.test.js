@@ -211,6 +211,28 @@ async function backLate(b) {
   check(await line(p).isHidden() && /^\d+ things? needs? you/.test(await heading(p)), `the next answer is the news of now ("${await heading(p)}")`);
   await p.close();
 }
+// two questions on the way, the newer one answered first: the older answer (or its loss) says nothing any more
+async function outOfOrder(b) {
+  const p = await page(b); await calm(p); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+  const out = []; await p.unroute('**/api/state'); await p.route('**/api/state', r => { out.push(r); });
+  await p.evaluate(() => { refresh(); refresh(); refresh(); }); await p.waitForTimeout(300);
+  const say = async (r, needs) => { const j = await (await r.fetch()).json(); await json(r, {...j, alerts: [], watch: [], unseen: [], needs}); await p.waitForTimeout(500); };
+  await say(out[2], []); check(await heading(p) === 'Nothing needs you', `the newest answer first ("${await heading(p)}")`);
+  await say(out[0], [needRow('task-hermes-rename', 'Hermes rename failed')]); check(await heading(p) === 'Nothing needs you', `an older answer never replaces it ("${await heading(p)}")`);
+  await out[1].abort(); await p.waitForTimeout(1500); check(out.length === 3 && await p.evaluate(() => live.ok && !missed), `nor is an older question that was lost a miss (${out.length} asked)`);
+  await p.close();
+}
+// the device's clock is put back two hours: what shows is from a time that has not come yet, so nobody can say how old it is
+async function clockBack(b) {
+  const p = await page(b); await calm(p); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+  await p.evaluate(() => { const now = Date.now; Date.now = () => now() - 2 * 3600000; }); await p.route(API, r => r.abort()); await p.evaluate(() => refresh()); await p.waitForTimeout(300);
+  check(await line(p).isVisible(), `clock put back: old at once ("${await line(p).textContent()}")`);
+  await p.waitForFunction(() => !live.ok, null, {timeout: 6000}).catch(() => {}); check(SILENT.test(await line(p).textContent()), `and two misses are an outage ("${await line(p).textContent()}")`);
+  await p.unroute(API); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
+  check(await line(p).isHidden() && await p.evaluate(() => live.ok && Math.abs(Date.now() - live.since) < 10000), 'the next answer counts from the new time');
+  await p.evaluate(() => { const now = Date.now; Date.now = () => now() - 2 * 3600000; window.told = 0; const f = window.fetch; window.fetch = (...a) => { window.told++; return f(...a); }; }); await hide(p, true); await p.evaluate(() => refresh()); await p.waitForTimeout(300);
+  check(await p.evaluate(() => window.told) > 0, 'and a page nobody sees goes on asking'); await p.close();
+}
 async function backPart(b) {
   const p = await away(b, calm); check(await heading(p) === 'Nothing needs you', 'calm before');
   await p.route('**/api/throne/status', hang); await hide(p, false); await p.waitForTimeout(1500);
@@ -233,8 +255,12 @@ async function slowPart(b) {
   check(await heading(p) === '1 thing needs you · 1 part did not answer' && /Zeus did not answer/.test(await p.locator('[data-key="needs-throne"]').textContent()), `an empty answer is no answer ("${await heading(p)}")`);
   await p.route('**/api/throne/status', r => json(r, {line: 'Nothing waits', needs: false})); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
   check(await heading(p) === 'Nothing needs you', `and the next one counts ("${await heading(p)}")`);
-  await p.route('**/api/state', r => json(r, null)); await p.evaluate(() => refresh()); await p.waitForTimeout(2500);
-  check(SILENT.test(await line(p).textContent()), `a state that is empty is no answer either ("${await line(p).textContent()}")`);
+  for (const empty of [null, {}, {ok: true}]) {
+    await p.route('**/api/state', r => json(r, empty)); await p.evaluate(() => refresh()); await p.waitForTimeout(2500);
+    check(SILENT.test(await line(p).textContent()), `a state that is ${JSON.stringify(empty)} is no answer either ("${await line(p).textContent()}")`);
+    await p.unroute('**/api/state'); await calm(p); await p.route('**/api/throne/status', r => json(r, {line: 'Nothing waits', needs: false})); await p.evaluate(() => refresh()); await p.waitForTimeout(1000);
+    check(await line(p).isHidden(), 'and the next good one is');
+  }
   check(p.errors.length === 0, 'slow part: no page errors ' + p.errors.join(' | '));
   await p.close();
 }
@@ -268,5 +294,5 @@ async function sends(b) {
 }
 run(async b => {
   await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), unseen(b), hidden(b), sends(b)]);
-  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backLate(b), backPart(b), slowPart(b), onPlugin(b)]);
+  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backLate(b), outOfOrder(b), clockBack(b), backPart(b), slowPart(b), onPlugin(b)]);
 });
