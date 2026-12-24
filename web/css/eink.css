@@ -25,7 +25,6 @@ html.eink :is(.on:is(a,button,.mode-seg),[aria-pressed=true]:not(.tool,.seat),.t
 html.eink :is(.on:is(a,button,.mode-seg),[aria-pressed=true]:not(.tool,.seat),.tool[aria-pressed=true] .hint,.seg label:has(:checked)) *,
 html.eink :is(.realm .dot,.tabcount,.alarm,.alarm *){background-color:#000!important;color:#fff!important}
 html.eink :is(.realm .dot,.tabcount,.alarm){outline:2px solid #fff}
-html.eink .tabmark{display:none}
 /* fills */
 html.eink :is(.meter span,.pknob,.pswitch[aria-checked=true] .ptrack,.edswitch input:checked),html.eink .edswitch input::before{background-color:#000!important}
 html.eink .pswitch[aria-checked=true] .pknob,html.eink .edswitch input:checked::before{background-color:#fff!important}

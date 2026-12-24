@@ -332,7 +332,9 @@ const openName = (x, media) => myToday().open?.names?.[openKey(x, media)] || x.n
 // Quiet sections (server/quiet.py; Mentor for now): their tile keeps its line, but they never count as needing the owner,
 // so no row, no number and no dot. The server sends the set in his state; a learner's has none (Mentor is what she studies).
 const isQuiet = id => role() === 'owner' && Array.isArray(S?.quiet) && S.quiet.includes(id);
-const PRIMARY = ['home', 'argus', 'mentor', 'throne'];        // the phone's bottom bar; every other place is under More
+// The bars (4.86.0, the owner's order), a computer's and a phone's; every other place is under More at every width. On a computer
+// a section that opens elsewhere (links.json) stands before Olympus.
+const BAR = ['home', 'ariad-node', 'memory', 'mentor', 'argus', 'throne', 'olympus'], PRIMARY = BAR.slice(0, 4);
 // Who sees which places. Until the server says who is asking, everyone is the owner; a learner sees Today and Study only.
 const LEARNER = ['home', 'mentor'];
 const role = () => S?.role === 'learner' ? 'learner' : 'owner';
@@ -370,7 +372,7 @@ const agentOf = w => { const k = ownerKey(w.job); return AGENT_KEYS.includes(k) 
 const agentName = k => (S.personas.find(p => p.key === k) || {name: k}).name;
 // whose row it is, said with Argus's name for the place it is on: "Hermes · Argus", or just "Argus" for his own (4.45.0)
 const onArgus = k => k === 'argus' ? wordOf('argus') : `${agentName(k)} · ${wordOf('argus')}`;
-const sinceText = t => { const s = since(t); return s ? `since ${s}` : ''; };
+const sinceText = t => { const s = since(t, here === 'home' && !PHONE.matches ? 'long' : 'short'); return s ? `since ${s}` : ''; };   // Today on a wide screen has room for "December"
 const noArgus = s => String(s || '').replace(/^Argus (\w)/, (m, c) => c.toUpperCase());     // the server's notes begin "Argus ..."
 const CAN = {'drive-missing': 'Plug the drive in again. Programs that use it may need a restart after that.',
   'drive-dropped': 'Plug the drive in again. Programs that use it may need a restart after that.',
@@ -379,10 +381,13 @@ const CAN = {'drive-missing': 'Plug the drive in again. Programs that use it may
 const DRIVE_WAIT = 'Waits for the drive: a restart would not help until it is back.';
 // the server's note after "Argus:"; the trial day's note is said the way a person says it (the program never restarts by itself)
 const noteWords = w => /^Argus would have restarted .* by itself and did not/.test(w.note || '') ? `Today he only notes what he would do: he would have restarted ${w.fix_say}.` : noArgus(w.note);
+// what happened to it, for its row on Today, which leaves the rest of "Argus:" and "You:" to his page (4.86.0): a restart on its way,
+// or one that did not help
+const restartTold = w => w.fixing ? 'Restarting it now.' : w.queued ? 'The restart is being sent.' : /^(You (restarted|asked)|Argus (restarted|tried))/.test(w.note || '') ? w.note : '';
 function checkItem(w) {
   const j = (S.jobs || []).find(x => jobIs(x, w.job)), agent = j ? j.persona : agentOf(w), gone = /^drive-/.test(w.code), can = !gone && w.fix;
   const say = w.drive ? (w.title_line || w.reason) : w.code === 'unit-down' ? `${w.title} is not running` : `${w.title} is running but not working`;
-  return {agent, who: onArgus(agent), when: sinceText(w.since), say,
+  return {agent, who: onArgus(agent), from: agentName(agent), when: sinceText(w.since), say, told: restartTold(w),
     row: w, unsure: w.unsure || '',
     did: w.fixing ? `Restarting it now${w.by === 'argus' ? ' by himself, as you allowed' : ', as you asked'}. Looks again for up to 90 seconds and tells you if it helped.`
       : w.queued ? (w.by === 'argus' ? 'His restart is being sent, as you allowed.' : 'Your restart is being sent.')
@@ -393,15 +398,15 @@ function checkItem(w) {
 }
 function taskItem(j) {
   const go = always(j) ? 'Restart' : 'Run';
-  return {agent: j.persona, who: onArgus(j.persona), when: j.last && j.last !== '—' ? `last ran ${j.last}` : '', did: 'Does not restart a failed task by himself.',
+  return {agent: j.persona, who: onArgus(j.persona), from: agentName(j.persona), when: j.last && j.last !== '—' ? `last ran ${j.last}` : '', did: 'Does not restart a failed task by himself.',
     can: `${j.retry ? 'Wait for the next try, or read' : 'Read'} its log on its card, then press ${go} to try again${j.retry ? ' now' : ''}.`, fix: null, href: WATCH, known: j.job};
 }
 function alertItem(a) {
   const k = ownerKey(a.job), g = S.personas.find(p => p.key === k), name = g ? g.name : k, watch = g && !SIDE.includes(k);
-  return {agent: k, who: g ? onArgus(k) : a.job, when: sinceText(a.since),
+  return {agent: k, who: g ? onArgus(k) : a.job, from: g ? name : a.job, when: sinceText(a.since),
     did: k === 'argus' ? 'Found this himself, and cannot fix it.' : `Passes on what ${name} raised.`,
     can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : k === 'argus' ? 'Look at it on the server.' : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
-    label: a.link ? `Open ${sectionName(a.link)}` : `Open ${wordOf('argus')}`, href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
+    label: goLabel(a.link || 'argus'), href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
 }
 // S.needs with those words: `key` and `what` are the row's id and title; the rest of a row (level, detail, place, n, also) as it came
 const troubleItems = () => S.needs.map(r => {
@@ -463,7 +468,7 @@ function drawModes() {
   const had = box.contains(document.activeElement);
   if (put($('#modePill'), html)) {
     // the visible word is the mode ("Game"); its name for a screen reader starts with the verb ("Switch to Game")
-    $$('#modePill button[data-mode-to]:not([disabled])').forEach(b => holdConfirm(b, () => askMode(b.dataset.modeTo), {name: `Switch to ${label(b.dataset.modeTo)}`}));
+    $$('#modePill button[data-mode-to]:not([disabled])').forEach(b => holdConfirm(b, () => askMode(b.dataset.modeTo), {name: `Switch to ${label(b.dataset.modeTo)}`, short: true}));
     sendersLook();
     // the half that had the keyboard was drawn again: the keyboard stays in the pill (its button, or the group while it switches)
     if (had && !box.contains(document.activeElement)) ($('#modePill button[data-mode-to]:not([disabled])') || box).focus();
@@ -509,6 +514,10 @@ function needCount(id) {
   const s = STATUS[id], c = Math.floor(Number(s?.count));          // the server's count, if any, made a plain number first
   return s && s.needs ? (c > 0 ? c : 1) : 0;
 }
+// the number on Today, the only one on the bars (4.86.0): everything that needs you, as Today's heading and the summary count it
+const needTotal = () => visible([{id: 'argus'}, ...PLUGINS]).reduce((t, p) => t + needCount(p.id), 0);
+// a row's button on Today: what you go there for (WORDS "go": "See backups"), else "Open <its name>"
+const goLabel = id => WORDS[id]?.go || `Open ${sectionName(id)}`;
 const icon = k => `<img src="static/icons/${esc(k)}.png" alt="">`;
 const LINK_MARK = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#2A9D8F" stroke-width="1.5"/><path d="M20 11h5v5M25 11l-8 8M23 20v4a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V14a1 1 0 0 1 1-1h4" fill="none" stroke="#A7B6C4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const BLADES = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#A7B6C4" stroke-width="1.5"/><path d="M10 26 26 10M26 26 10 10" stroke="#C9A36A" stroke-width="2" stroke-linecap="round"/><path d="M23 9h4v4M13 9H9v4" stroke="#A7B6C4" stroke-width="1.5" fill="none"/></svg>`;
@@ -521,7 +530,7 @@ function pluginMark(p) {
   const god = WORDS[p.id]?.god;
   return p.icon ? `<img src="${esc(url(`plugins/${p.id}/${p.icon}`))}" alt="">` : god && AGENT_KEYS.includes(god) ? icon(god) : p.agent ? icon(p.id) : BLADES;
 }
-// every place, in order: Today, Argus, Mentor, Zeus, then Mnemosyne, Olympus, the other plugins, links to other pages. A place
+// every place, in order: those of the bar (BAR), the other plugins, links to other pages. A place
 // has one name (wordOf: its god's); only links and coming-later pills carry a second, smaller line (what they are).
 function sections() {
   const out = [], seen = new Set();
@@ -529,25 +538,23 @@ function sections() {
   const sec = id => { const p = PLUGINS.find(x => x.id === id), a = S.personas.find(x => x.key === id);
     if (p) add(id, url(id), p.name, pluginMark(p)); else if (a && SIDE.includes(id)) add(id, url(id), a.name, icon(id)); };
   add('home', url(''), 'Today', HOME_MARK);
+  ['ariad-node', 'memory', 'mentor'].forEach(sec);
   add('argus', WATCH, 'Argus', icon('argus'));
-  ['mentor', 'throne'].forEach(sec);
+  sec('throne');
   // a link that says "section": true (links.json on the host, 4.54.0: Tactylos Studio) is a section that opens another page: a
-  // pill on the strip with the opens-elsewhere mark, right after Zeus, so on a narrow strip it stays on the bar while the later
-  // sections fold into More (the owner's call, 2026-11-17); on a phone, the last row of More's sections (drawMore). Its name:
+  // pill on the strip with the opens-elsewhere mark, right after Zeus (the owner's call, 2026-11-17); on a phone, the last row of More's sections (drawMore). Its name:
   // links.json's, or the owner's from Edit Today.
   (S.links || []).forEach((x, i) => { if (x.section === true) out.push({id: `link-${i}`, kind: 'link', section: true, href: x.href, word: openName(x), own: x.name, what: x.what || '', realm: '', mark: LINK_MARK}); });
-  sec('memory');
   add('olympus', url('olympus'), 'Olympus', icon('olympus'));
-  ['controllers', 'spartamelee', 'ariad-node'].forEach(sec);
+  ['controllers', 'spartamelee'].forEach(sec);
   PLUGINS.forEach(p => sec(p.id));
   add('phone', url('phone'), 'Phone alerts', icon('argus'));   // the owner's (visible() leaves it out for a learner); More's Settings: alerts.js
   (S.links || []).forEach((x, i) => { if (x.section !== true) out.push({id: `link-${i}`, kind: 'link', href: x.href, word: openName(x), realm: x.what || 'Opens another page', mark: LINK_MARK}); });
   (S.soon || []).filter(x => !PLUGINS.some(p => p.name === x.name)).forEach((x, i) => out.push({id: `soon-${i}`, kind: 'soon', word: x.name, realm: `${x.what} · coming later`, mark: BLADES}));
-  return out.map(e => ({...e, on: e.id === 'argus' ? !side : e.id === here, count: e.kind ? 0 : needCount(e.id)}));
+  return out.map(e => ({...e, on: e.id === 'argus' ? !side : e.id === here, count: e.id === 'home' ? needTotal() : 0}));
 }
-const sumNeeds = list => list.reduce((s, e) => s + e.count, 0);
-// a count when something needs you (red for Watch's failures, gold for what waits), said to a screen reader after the name
-const badge = (n, cls, id) => n ? `<span class="${cls}"${id ? ` id="${id}"` : ''} aria-hidden="true">${n}</span>` : '';
+// Today's count when something needs you, said to a screen reader after the name
+const badge = (n, cls) => n ? `<span class="${cls}" aria-hidden="true">${n}</span>` : '';
 const needSay = n => n ? `<span class="sr">, ${n} need${n === 1 ? 's' : ''} you</span>` : '';
 const words = e => `<b>${esc(e.word)}</b>${e.realm ? `<small>${esc(e.realm)}</small>` : ''}${e.kind === 'link' || e.kind === 'media' ? '<span class="sr">, opens another page</span>' : ''}${needSay(e.count)}`;
 // the pointer at the end of a row that takes you somewhere (Today's section lines, Watch's folded groups): one drawing, 16 px
@@ -558,7 +565,7 @@ function placeLine(e) {
   const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   if (e.kind === 'link') return e.what || '';
   if (e.id === 'argus') {
-    const f = e.count, kn = S.jobs.filter(j => j.known && failing(j)).length, all = S.needs.every(r => r.id.startsWith('task-'));
+    const f = needCount('argus'), kn = S.jobs.filter(j => j.known && failing(j)).length, all = S.needs.every(r => r.id.startsWith('task-'));
     return asOf(!f ? `All ${pl((S.jobs || []).length, 'task')} well${kn ? ` · ${kn} known` : ''}` : all ? `${pl(f, 'task')} failed` : `${pl(f, 'thing')} need${f === 1 ? 's' : ''} a look`);
   }
   if (e.id === 'olympus') return 'Powers, weather, seasons';
@@ -568,15 +575,15 @@ function placeLine(e) {
 }
 const cur = e => e.on ? ' aria-current="page"' : '';
 function pill(e) {          // the strip on wider screens
-  const inner = `${e.mark}${badge(e.count, 'dot', e.id === 'argus' ? 'realmDot' : '')}<span>${words(e)}</span>`;
+  const inner = `${e.mark}${badge(e.count, 'dot')}<span>${words(e)}</span>`;
   return e.kind === 'soon' ? `<span class="realm soon" aria-disabled="true">${inner}</span>`
     : `<a class="realm${e.on ? ' on' : ''}${e.kind === 'link' ? ' link' : ''}" href="${esc(e.href)}" data-id="${esc(e.id)}"${cur(e)}>${inner}</a>`;
 }
 function tab(e) {           // a slot of the phone's bottom bar
   return `<a class="tab${e.on ? ' on' : ''}" href="${esc(e.href)}" data-id="${esc(e.id)}"${cur(e)}><span class="tabicon">${e.mark}${badge(e.count, 'tabcount')}</span>${words(e)}</a>`;
 }
-function srow(e) {          // a line of the More sheet: its mark (none in Settings), its name and line, its count
-  const inner = `${e.mark || ''}<span>${words(e)}</span>${badge(e.count, 'tabcount')}`;
+function srow(e) {          // a line of the More sheet: its mark (none in Settings), its name and line
+  const inner = `${e.mark || ''}<span>${words(e)}</span>`;
   return e.kind === 'soon' ? `<span class="srow soon" aria-disabled="true">${inner}</span>`
     : `<a class="srow${e.on ? ' on' : ''}" href="${esc(e.href)}" data-id="${esc(e.id)}"${cur(e)}${e.kind === 'media' ? ' rel="noopener noreferrer"' : ''}>${inner}</a>`;
 }
@@ -586,27 +593,25 @@ function put(el, html) { if (!el || drawn[el.id] === html) return false; drawn[e
 function drawNav() {
   if (!S) return;
   const all = visible(sections()), prim = all.filter(e => PRIMARY.includes(e.id)), more = all.filter(e => !PRIMARY.includes(e.id));
-  put($('#realms'), all.filter(isPlace).map(pill).join(''));   // Phone alerts, the media and the other links: in More
-  const open = more.find(e => e.on);   // you are on a place inside More: the More slot is the current one and names it
-  put($('#tabs'), prim.map(tab).join('') + (more.length ? `<button class="tab more${open ? ' on' : ''}" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false"><span class="tabicon">${MORE_MARK}${badge(sumNeeds(more), 'tabcount')}</span><b>More</b>${open ? `<small>${esc(open.word)}</small><span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(sumNeeds(more))}</button>` : ''));
-  $('#tabbar').style.setProperty('--slots', prim.length + (more.length ? 1 : 0));
-  fitRealms(); if (going) showGoing(); placeMarker();   // fitRealms fills the More sheet for whichever bar is showing
+  put($('#realms'), all.filter(onStrip).map(pill).join(''));   // every other place, the media and the other links: in More
+  const open = more.find(e => e.on);   // you are on a place inside More: the More slot is the current one, and a screen reader hears the name
+  put($('#tabs'), prim.map(tab).join('') + (more.length ? `<button class="tab more${open ? ' on' : ''}" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false"><span class="tabicon">${MORE_MARK}</span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}</button>` : ''));
+  fitRealms(); if (going) showGoing();   // fitRealms fills the More sheet for whichever bar is showing
 }
 // a section: a place of LeafyGrove or a section that opens elsewhere (Tactylos Studio); not Phone alerts, a media player or a link
-const isPlace = e => (!e.kind || e.section) && e.id !== 'phone';
+const isPlace = e => (!e.kind || e.section) && e.id !== 'phone', onStrip = e => !!e.section || BAR.includes(e.id);
 // The More sheet (4.54.0, docs/home.md "One way to each place"), top to bottom:
-//   the sections the bar that is showing leaves out (a phone: every one after Today, Argus, Mentor and Zeus, a section that
-//   opens elsewhere last; a wider screen: the pills folded off the strip, in the strip's order), each with its live line and
-//   its count;
+//   the sections the bar that is showing leaves out (a phone: a section that opens elsewhere last; a wider screen: the pills
+//   folded off the strip, then those that are never on it), each with its live line;
 //   Media: the players (media.json; Mealie has its own section), another site each, so a plain link that sends no referrer;
 //   Other pages: the links (links.json) that are not sections, and sections still to come;
 //   Settings: Phone alerts, Mute sounds (a phone; the strip has its own), E-ink mode, Wallpaper and Edit Today (the owner's;
 //   wallpaper-panel.js, today-edit.js).
-// Media and the links in the owner's order and under his names (Edit Today). The strip's More pill carries the sections'
-// count and, on a place inside the sheet, is the current one (like the phone's More).
+// Media and the links in the owner's order and under his names (Edit Today). On a place inside the sheet the strip's More pill
+// is the current one (like the phone's More).
 function drawMore(strip) {
   const all = visible(sections()), folded = new Set($$('#realms .realm.over').map(a => a.dataset.id)), owner = role() === 'owner';
-  const secs = all.filter(e => isPlace(e) && (strip ? folded.has(e.id) : !PRIMARY.includes(e.id)));
+  const secs = all.filter(e => isPlace(e) && (strip ? folded.has(e.id) || !onStrip(e) : !PRIMARY.includes(e.id)));
   if (!strip) secs.sort((a, b) => !!a.section - !!b.section);   // a phone: a section that opens elsewhere is More's last section row
   put($('#moreList'), secs.map(e => row({...e, realm: placeLine(e)})).join('')); $('#moreList').hidden = !secs.length;
   const opens = owner && typeof home !== 'undefined' ? home.openList() : [];   // home.js: media then links, his order and names
@@ -621,10 +626,10 @@ function drawMore(strip) {
   $('#moreWall').hidden = $('#moreEdit').hidden = !owner;
   const sets = (ph ? 1 : 0) + (owner ? 2 : 0) + (strip ? 0 : 1);   // Mute sounds is in the sheet on a phone only
   $('#moreSetH').hidden = $('#moreSet').hidden = !sets;
-  const b = $('#realmMore'), open = [...secs, ...(ph ? [ph] : [])].find(e => e.on), n = sumNeeds([...secs, ...(ph ? [ph] : [])]);
+  const b = $('#realmMore'), open = [...secs, ...(ph ? [ph] : [])].find(e => e.on);
   b.hidden = !secs.length && !media.length && !away.length && !sets; b.classList.toggle('on', !!open);
   // no second line naming the open page (only read out): it made More wider on that page alone, and the strip changed shape
-  put(b, `${MORE_MARK}${badge(n, 'dot')}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(n)}</span>`);
+  put(b, `${MORE_MARK}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}</span>`);
 }
 // A press on the bar marks that place at once, while its page is on the way. The place you are on is marked again when that page
 // did not come within 5 s (its loading was stopped), and when the browser brings this page back as it was (Back). Only the mark
@@ -634,20 +639,12 @@ const showGoing = () => [['#tabs', '#tabs .more'], ['#realms', '#realmMore']].fo
   const to = going ? $(`${bar} [data-id="${CSS.escape(going)}"]`) : $(`${bar} [aria-current]`) || $(more);
   if (to) { $$(`${bar} .on,${more}.on`).forEach(e => e.classList.remove('on')); to.classList.add('on'); }
 });
-const goTo = id => { going = id; clearTimeout(goingEnds); if (id) goingEnds = setTimeout(goTo, 5000, ''); showGoing(); if (!id) fitRealms(); placeMarker(); };   // the strip keeps the place you are on in sight: measured again once that is the marked one
+const goTo = id => { going = id; clearTimeout(goingEnds); if (id) goingEnds = setTimeout(goTo, 5000, ''); showGoing(); if (!id) fitRealms(); };   // the strip keeps the place you are on in sight: measured again once that is the marked one
 document.addEventListener('click', e => { const a = e.target.closest('#tabs a,#realms a:not(.link)');
   if (a && !e.defaultPrevented && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) goTo(a.dataset.id); });
 addEventListener('pageshow', e => { if (e.persisted && going) goTo(''); });
-// the bar's marker sits over the current slot, and slides over from the one it was on, here or on the page you left (200 ms)
-function placeMarker() {
-  const bar = $('#tabbar'), m = $('.tabmark', bar), on = bar.querySelector('.tab.on');
-  if (!on || !bar.offsetWidth) { m.hidden = true; return; }
-  m.hidden = false; const x = on.offsetLeft + on.offsetWidth / 2; m.style.left = x + 'px';
-  let from = placeMarker.at; placeMarker.at = x / bar.offsetWidth;
-  try { from ??= parseFloat(sessionStorage.getItem('elaia-tab')); sessionStorage.setItem('elaia-tab', String(placeMarker.at)); } catch (e) {}
-  if (from >= 0 && Math.abs(from * bar.offsetWidth - x) > 2 && !RM.matches) m.animate([{transform: `translateX(${from * bar.offsetWidth - x}px)`}, {transform: 'none'}], {duration: 200, easing: 'ease-out'});
-}
-addEventListener('resize', () => requestAnimationFrame(placeMarker));
+// words set larger (a phone's text size) can need a second row in the bottom bar: the page ends above it all the same (--tabh, scene.css)
+new ResizeObserver(([r]) => document.documentElement.style.setProperty('--tabh', `${Math.max(72, Math.ceil(r.contentRect.height))}px`)).observe($('#tabbar'));
 // More: a sheet with the other places, the links to other pages and (on a phone) the sound switch. Esc, Close or a tap
 // outside closes it, and the keyboard goes back to the More that opened it (the phone's bar or the strip).
 let moreFrom = null;
@@ -749,9 +746,9 @@ const loneAlerts = () => (S.alerts || []).filter(a => !S.jobs.some(j => alertsFo
 function sectionName(id) {
   return wordOf(id, (S.personas.find(p => p.key === id) || PLUGINS.find(p => p.id === id))?.name);
 }
-function since(t) {
+function since(t, month = 'short') {
   const d = new Date(t); if (!t || isNaN(d)) return '';
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : d.toLocaleDateString([], {month: 'short', day: 'numeric'});
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : d.toLocaleDateString([], {month, day: 'numeric'});
 }
 function alertNote(a) {
   const s = since(a.since);
@@ -963,7 +960,7 @@ const look = (() => {
     const bad = S.needs, n = sumOf(bad);
     target = $(".tblock") || $('.card[data-state="failed"]:not(.known)') || $('.card.alerted') || $('.card.notworking:not(.known)');   // a known failure is not looked at
     alarmed = n > 0; A.classList.toggle('glare', alarmed); A.classList.toggle('calm', !n);
-    $('#alarm').hidden = !n; $('#alarmN').textContent = n > 1 ? n : '';
+    $('#alarm').hidden = !n; $('#alarmN').textContent = n > 1 && here !== 'home' ? n : '';   // on Today the one number is the heading's and the bar's (4.86.0)
     const say = n ? `${n} thing${n === 1 ? ' needs' : 's need'} a look: ${bad.map(r => r.title).join('; ')}` : 'all tasks well';
     A.setAttribute('aria-label', side ? `Argus: ${asOf(say)}. Open Argus` : `Argus, the watchman: ${asOf(say)}`);
     if (lastBad !== null && n > lastBad) alarmChime();               // a short alarm only when something newly fails
