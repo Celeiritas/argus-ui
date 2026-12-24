@@ -112,13 +112,14 @@ async function parts(b) {
 async function hangs(b, at, press, still) {
   const p = await page(b), name = `hanging ${at || 'today'}`; await p.goto(BASE + at); await p.waitForTimeout(2500);
   await p.evaluate(() => refresh()); await p.waitForTimeout(500);
-  await p.route(API, hang); const t0 = Date.now(); await press(p);
+  const out = []; await p.route(API, r => { out.push(r); }); const t0 = Date.now(); await press(p);
   check(await still(p), `${name}: the press waits for its answer`);
   check(await seen(p, '#silence', 35000 - (Date.now() - t0)), `${name}: the line is there within 35 s, while the press still waits (${Math.round((Date.now() - t0) / 1000)} s)`);
   await p.waitForFunction(() => !live.ok, null, {timeout: Math.max(1, 35000 - (Date.now() - t0))}).catch(() => {});
   check(SILENT.test(await line(p).textContent()), `${name}: and says that the server does not answer`);
   check(await still(p), `${name}: the pressed button is the same one, not drawn again`);
   check(p.errors.length === 0, `${name}: no page errors ${p.errors.join(' | ')}`);
+  await Promise.all(out.map(r => r.abort().catch(() => {})));   // a request still held when its page closes goes on to the server, and the press would run a task there
   await p.close();
 }
 const hold = async p => { const k = p.locator('#modePill button[data-mode-to]').first(); await k.evaluate(e => { window.pressed = e; }); await k.focus(); await p.keyboard.down('Enter'); await p.waitForTimeout(3300); await p.keyboard.up('Enter'); };
