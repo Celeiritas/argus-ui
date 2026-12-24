@@ -35,7 +35,7 @@
   // one tap away and stays the default on a wide screen. The choice is remembered on this device
   const REVEAL = ['define', 'explain', 'predict', 'write'];
   const answerMode = () => stored('mentor-answer') || (matchMedia('(max-width: 600px)').matches ? 'think' : 'type');
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => RM.matches;
   // one idea per screen: about 80 words before an action; the rest behind "More"
   const brief = (t, n = 80) => {
     const s = String(t || ''); if (s.includes('```') || words(s) <= n) return rich(s);
@@ -139,9 +139,9 @@
         <div class="pick"><label for="mdeck">Topic</label><select id="mdeck"></select></div></div>
       <p class="mstats" id="mstats" aria-live="polite"></p>
       <details class="msettings"><summary>Study settings</summary>
-        <label class="check"><input type="checkbox" id="mbury" ${(s.settings || {}).bury !== false ? 'checked' : ''}> Hide a card's siblings until tomorrow</label>
+        <label class="check"><input type="checkbox" data-sends id="mbury" ${(s.settings || {}).bury !== false ? 'checked' : ''}> Hide a card's siblings until tomorrow</label>
         <p class="help">Siblings are cards made from the same note of a course. After you answer one, the others wait until tomorrow, so one doesn't give the next away.</p>
-        <label class="check"><input type="checkbox" id="mfirst" ${(s.settings || {}).teach_first ? 'checked' : ''}> Show a lesson's reading cards before its questions</label>
+        <label class="check"><input type="checkbox" data-sends id="mfirst" ${(s.settings || {}).teach_first ? 'checked' : ''}> Show a lesson's reading cards before its questions</label>
         <p class="help">Off: a question comes first and its lesson card is the feedback, or tap "Teach me first". On: the older order, reading before every question.</p></details>
       <div class="tbar" id="mtime" hidden><div class="tfill" role="progressbar" aria-label="Time studied" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><span></span></div><p class="tleft" id="mtleft" aria-live="polite"></p></div>
       <div id="mpanel"></div></section>`;
@@ -289,10 +289,10 @@
       ${big && c.kind !== 'term' ? `<details class="big"><summary>Show the big picture of this lesson</summary>${rich(big)}</details>` : ''}<div id="teachbox" aria-live="polite"></div>`;
     const conf = askConf ? `<fieldset><legend>How sure are you?</legend><div class="seg">${CONF.map(([v, n]) => `<label><input type="radio" name="conf" value="${v}">${n}</label>`).join('')}</div></fieldset>` : '';
     const swap = REVEAL.includes(c.kind) ? `<button type="button" class="link" id="modeBtn">${c.think ? 'Type my answer instead' : 'Think it, then reveal'}</button>` : '';
-    const go = c.think ? `<div class="row"><button type="submit" class="primary" id="checkBtn">Show the answer</button><button type="button" id="hintBtn" aria-describedby="hinthelp">Show a hint</button></div>
+    const go = c.think ? `<div class="row"><button type="submit" class="primary" id="checkBtn" data-sends>Show the answer</button><button type="button" id="hintBtn" data-sends aria-describedby="hinthelp">Show a hint</button></div>
       <p class="links">${swap}${teachBtn}</p>
       <p class="help" id="hinthelp">Say the answer to yourself first, then show it and rate how well you knew it. <kbd>Space</kbd> shows the answer.</p><div id="hints" aria-live="polite"></div>`
-      : `<div class="row"><button type="submit" class="primary" id="checkBtn">Check answer</button><button type="button" id="hintBtn" aria-describedby="hinthelp">Show a hint</button></div>
+      : `<div class="row"><button type="submit" class="primary" id="checkBtn" data-sends>Check answer</button><button type="button" id="hintBtn" data-sends aria-describedby="hinthelp">Show a hint</button></div>
       ${swap || teachBtn ? `<p class="links">${swap}${teachBtn}</p>` : ''}
       <p class="help" id="hinthelp">A hint lowers the rating Mentor suggests; the answer counts as a blank. <kbd>Alt</kbd>+<kbd>H</kbd> opens the next hint; <kbd>Esc</kbd> leaves the answer box, then <kbd>Space</kbd> shows the answer.</p><div id="hints" aria-live="polite"></div>`;
     let body;
@@ -401,7 +401,7 @@
       e.preventDefault();
       // a blank "Show answer" first offers a hint (one click either way); thinking it is an answer, so no offer then
       if (!c.think && !typed() && M.hints === 0 && !$('#offer')) {
-        $('#hints').insertAdjacentHTML('beforeend', `<div class="hint offer" id="offer"><p>Try a hint first?</p><div class="row"><button type="button" class="primary" id="offerHint">Show a hint</button><button type="button" id="offerAns">Show the answer</button></div></div>`);
+        $('#hints').insertAdjacentHTML('beforeend', `<div class="hint offer" id="offer"><p>Try a hint first?</p><div class="row"><button type="button" class="primary" id="offerHint" data-sends>Show a hint</button><button type="button" id="offerAns" data-sends>Show the answer</button></div></div>`);
         $('#offerHint').onclick = () => { $('#offer').remove(); hint(); }; $('#offerAns').onclick = () => { $('#offer').remove(); hint(4); };
         $('#offerHint').focus(); return;
       }
@@ -524,7 +524,7 @@
       ${c.replaying ? `<p class="coach">A replay: practice only. The card keeps the schedule from your first try.</p><div class="row"><button type="button" class="primary" id="replayNext">${M.replay.length ? 'Go to the next mistake' : 'Finish the replay'}</button></div></div>` : `${r.check ? '<p class="coach checkline">A module check: it counts toward passing the module (80% right, no hint above the second). It is not scheduled for practice.</p>' : ''}<fieldset class="rategroup"><legend>How well did you know it?${r.suggested ? ` Mentor suggests <b>${esc(RATES.find(x => x[0] === r.suggested)[1])}</b>.` : ''}</legend>
         <div class="seg rates">${RATES.map(([v, nm, d], i) => `<label><input type="radio" name="rate" value="${v}" ${v === r.suggested ? 'checked' : ''}><span><b>${i + 1}. ${nm}</b><small>${d}</small>${r.previews && r.previews[v] != null ? `<small class="when">In ${back(r.previews[v])}${lvl(v)}</small>` : ''}${v === r.suggested ? '<em class="tag">Mentor suggests</em>' : ''}</span></label>`).join('')}</div>
         <p class="help">${r.suggested ? `The suggestion comes from what you got right${M.hints ? ' and the hints you used' : ''}; pick what feels true.` : 'Compare it with what you thought, then pick one.'} Keys <kbd>1</kbd>–<kbd>4</kbd> choose, <kbd>Enter</kbd> saves, <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes the last rating back.</p></fieldset>
-      <div class="row"><button type="button" class="primary" id="rateBtn">${verb(r.suggested, r.previews)}</button></div>
+      <div class="row"><button type="button" class="primary" id="rateBtn" data-sends>${verb(r.suggested, r.previews)}</button></div>
       <details class="report"><summary>Report a problem with this question</summary>${r.compare || r.think ? '' : `<label class="check"><input type="checkbox" id="gw"> Mentor's grade was wrong: my answer was better or worse than it scored</label>`}<label class="check"><input type="checkbox" id="unclear"> The question was unclear: it did not give what I needed to answer it</label></details></div>`}`;
     if (c.replaying) { $('#rhead').focus(); $('#replayNext').onclick = () => { M.result = null; next(); }; return; }
     $('#rhead').focus();
@@ -588,7 +588,7 @@
   function learnCard(c, readOnly) {
     const g = M.guess && M.guess.id === c.id ? M.guess : null; M.guess = null;
     const head = `<p class="deckname">${esc(sourceName(c))} · <span class="kind">${esc(kindLabel(c))}</span>${c.refresh ? ' · back to the lesson' : readOnly ? ' · reading again' : ''}</p>${crumb(c.breadcrumb)}`;
-    const skip = !readOnly && (c.kind === 'teach' || c.kind === 'level0') ? `<button type="button" id="skipBtn">I know this, test me</button>` : '';
+    const skip = !readOnly && (c.kind === 'teach' || c.kind === 'level0') ? `<button type="button" id="skipBtn" data-sends>I know this, test me</button>` : '';
     const done = readOnly ? `<button type="button" class="primary" id="doneBtn">Back to lessons</button>` : '';
     if (c.try && !readOnly && !g && !c.refresh) return tryFirst(c, head, skip);
     // the try-first question stays above the explanation: with the guess beside it, or as plain text when reading again
@@ -599,7 +599,7 @@
         <p class="kicker">What this lesson covers</p><div class="prompt">${rich(c.prompt)}</div>
         ${c.terms && c.terms.length ? `<p class="kicker">Terms you'll meet</p><p class="termline">${c.terms.map(esc).join(', ')}</p>` : ''}
         ${c.bridge ? `<p class="kicker">Why it matters</p><div class="prompt">${rich(c.bridge)}</div>` : ''}`;
-      go = readOnly ? done : `<button type="submit" class="primary" id="goBtn">Start the lesson</button>`;
+      go = readOnly ? done : `<button type="submit" class="primary" id="goBtn" data-sends>Start the lesson</button>`;
     } else if (c.kind === 'teach') {
       const lines = c.spot ? c.spot.snippet.split('\n') : [];
       body = `<h3>${esc(c.prompt)}</h3>${tried}
@@ -607,7 +607,7 @@
         ${c.spot ? `<p class="task" id="spotq">Spot it: ${readOnly ? `line ${c.spot.line}` : 'pick the line that uses it'}</p>
           <ol class="lines" aria-labelledby="spotq">${lines.map((l, i) => `<li><button type="button" class="line${readOnly && i + 1 === c.spot.line ? ' is' : ''}" data-line="${i + 1}" ${readOnly ? 'disabled' : ''}><span class="n">${i + 1}</span><code>${esc(l) || ' '}</code></button></li>`).join('')}</ol>
           ${readOnly ? `<p class="coach">${inline(esc(c.spot.why))}</p>` : `<p class="help"><kbd>↑</kbd>/<kbd>↓</kbd> move, <kbd>Enter</kbd> picks; or type the line number: <input class="blank" id="lineNo" inputmode="numeric" aria-label="Line number" style="width:4ch"></p>`}` : ''}`;
-      go = readOnly ? done : c.spot ? `<button type="submit" class="primary" id="goBtn">Check this line</button>${skip}` : `<button type="submit" class="primary" id="goBtn">Go to the next card</button>${skip}`;
+      go = readOnly ? done : c.spot ? `<button type="submit" class="primary" id="goBtn" data-sends>Check this line</button>${skip}` : `<button type="submit" class="primary" id="goBtn" data-sends>Go to the next card</button>${skip}`;
     } else if (c.kind === 'level0') {
       const lines = c.code.split('\n'), ann = c.annotations || [];
       body = `${title(c.context || 'Read the code, one line at a time', 'Read the code, one line at a time')}
@@ -621,7 +621,7 @@
         ${c.near ? `<p class="label">A near example</p><pre class="code"><code>${esc(c.near.code)}</code></pre>
           ${readOnly ? `<p class="coach"><b>${inline(esc(c.near.ask))}</b> ${inline(esc(c.near.answer || ''))}</p>`
           : `<div class="field"><label for="ans" class="task">${esc(c.near.ask)}</label><input id="ans" class="blank wide" autocomplete="off"><p class="help"><kbd>Enter</kbd> reveals the answer.</p></div>`}` : ''}`;
-      go = readOnly ? done : `<button type="submit" class="primary" id="goBtn">${c.near ? 'Show the answer' : 'Go to the next card'}</button>`;
+      go = readOnly ? done : `<button type="submit" class="primary" id="goBtn" data-sends>${c.near ? 'Show the answer' : 'Go to the next card'}</button>`;
     }
     $('#mpanel').innerHTML = `<form class="panel learn" id="qform" novalidate>${head}${body}<div class="row">${go}</div></form>`;
     M.t0 = performance.now();
@@ -705,7 +705,7 @@
   function selfExplain(c, go) {
     $('#annot').insertAdjacentHTML('beforeend', `<div class="callout ask"><label for="ans">${inline(esc(c.prompt))}</label><textarea id="ans" rows="3"></textarea><p class="help"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> checks.</p></div>`);
     $('#annhelp').textContent = 'Last step: explain it in your own words.';
-    const ta = $('#ans'); ta.focus(); go.textContent = 'Check my explanation';
+    const ta = $('#ans'); ta.focus(); go.textContent = 'Check my explanation'; go.dataset.sends = '';
     const finish = async () => {
       if (!ta.value.trim()) return need(ta, 'Explain it first: any length, in your own words.');
       go.disabled = true;
@@ -731,7 +731,7 @@
       band = `<h3 tabindex="-1" id="rhead">${inline(esc(c.near ? c.near.ask : 'Read'))}</h3>${text ? `<p class="label">You wrote</p><p class="model mine">${esc(text)}</p>` : ''}${r.answer ? `<p class="label">Answer</p>${answerBlock(r.answer)}` : ''}<p class="coach">${inline(esc(r.coach))}</p>`;
     }
     $('#mpanel').innerHTML = `<div class="panel learn" id="rpanel"><p class="deckname">${esc(sourceName(c))} · ${esc(kindLabel(c))}</p>
-      ${band}<div class="row"><button type="button" class="primary" id="rateBtn">Next card</button></div></div>`;
+      ${band}<div class="row"><button type="button" class="primary" id="rateBtn" data-sends>Next card</button></div></div>`;
     $('#rhead').focus(); $('#rateBtn').onclick = () => rate(0);
   }
 
@@ -751,8 +751,8 @@
     const waiting = [t.due ? `${t.due} due` : '', t.new_left ? `${t.new_left} new` : ''].filter(Boolean).join(' · ');
     const total = t.week.reduce((a, d) => a + d.minutes, 0);
     const row = x => `<li class="trow"><div class="tname"><h4>${esc(x.name)}</h4><p class="meta">${plural(x.cards, 'question')}${x.lessons > 1 ? ` in ${x.lessons} lessons` : ''} · ${x.learned} started${x.last ? ` · studied ${esc(ago(x.last))}` : ''}</p></div>
-        <div class="tacts">${x.id === 'focus' ? '' : x.pinned ? `<button type="button" data-unpin="${esc(x.id)}">Unpin<span class="sr"> ${esc(x.name)}</span></button>` : `<button type="button" data-pin="${esc(x.id)}">Pin<span class="sr"> ${esc(x.name)}</span></button>`}
-          ${x.id === 'focus' ? '' : x.shelved ? `<button type="button" data-unshelve="${esc(x.id)}">Take off the shelf<span class="sr">: ${esc(x.name)}</span></button>` : `<button type="button" data-shelve="${esc(x.id)}">Shelve<span class="sr"> ${esc(x.name)}</span></button>`}
+        <div class="tacts">${x.id === 'focus' ? '' : x.pinned ? `<button type="button" data-sends data-unpin="${esc(x.id)}">Unpin<span class="sr"> ${esc(x.name)}</span></button>` : `<button type="button" data-sends data-pin="${esc(x.id)}">Pin<span class="sr"> ${esc(x.name)}</span></button>`}
+          ${x.id === 'focus' ? '' : x.shelved ? `<button type="button" data-sends data-unshelve="${esc(x.id)}">Take off the shelf<span class="sr">: ${esc(x.name)}</span></button>` : `<button type="button" data-sends data-shelve="${esc(x.id)}">Shelve<span class="sr"> ${esc(x.name)}</span></button>`}
           <button type="button" data-preview="${esc(x.id)}" aria-expanded="false" aria-controls="pv-${esc(x.id)}">Preview<span class="sr"> ${esc(x.name)}</span></button></div>
         <div class="pview" id="pv-${esc(x.id)}" hidden></div></li>`;
     // everything done (4.38): "for now" while a card comes back later today, "for today" when nothing more is due today; "Study a little more" really asks for
@@ -840,7 +840,7 @@
           || '<p class="coach">No lessons yet. Lessons appear here once they are copied to the server.</p>'}</fieldset>
       <div class="field"><label for="fnew">New questions a day</label><input type="number" id="fnew" min="0" max="20" step="1" inputmode="numeric" value="${F ? F.new_per_day : 2}" aria-describedby="fnewhelp"><p class="help" id="fnewhelp">From 0 to 20. Reviews always come first.</p></div>
       <p class="needmsg" id="ferr" role="alert" hidden></p>
-      <div class="row"><button type="submit" class="primary">Save focus</button>${F ? '<button type="button" id="clearFocus">Clear focus</button>' : ''}<button type="button" id="cancelFocus">Cancel</button></div></form>`;
+      <div class="row"><button type="submit" class="primary" data-sends>Save focus</button>${F ? '<button type="button" id="clearFocus" data-sends>Clear focus</button>' : ''}<button type="button" id="cancelFocus">Cancel</button></div></form>`;
     box.hidden = false; btn.setAttribute('aria-expanded', 'true'); $('#fgoal').focus();
     const done = async (focus, msg) => {
       let r; try { r = await send('settings', {focus}); } catch (e) { r = {ok: false}; }

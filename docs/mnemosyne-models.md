@@ -169,8 +169,8 @@ reader folder: `plugins/memory/reader/model.html?id=<id>&revision=<revision>&for
   WebGL ("This browser cannot draw 3D here (WebGL is off or missing), so the model is not shown. What it holds is
   listed below.").
 - **Battery and calm**: it draws only when something changes (a drag, a key, a toggle, a swap) and never while the
-  tab is hidden. With reduced motion nothing moves on its own (no easing, no turning by itself). In the Library's
-  e-ink mode it is black and white paper and draws one still frame at the end of each drag.
+  tab is hidden. With reduced motion nothing moves on its own (no easing, no turning by itself). In e-ink
+  mode it is black and white paper and draws one still frame at the end of each drag.
 - **Closing** (Back to library, or leaving the page) frees the model's geometry, materials, textures and swapped
   pictures (and the blob URLs made of a model's pictures), the controls and the renderer, and gives the graphics
   context back, so a phone does not keep the memory.

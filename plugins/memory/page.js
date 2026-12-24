@@ -112,34 +112,8 @@
   const pick = (local, server) => !local ? server : !server ? local
     : local.pending && typeof local.seen === 'string' ? (server.at === local.seen ? local : server) : newer(server, local);
 
-  // Reading settings (4.67.0, docs/mnemosyne-library.md): kept on this browser, never on the server. E-ink mode is Automatic,
-  // On or Off; Automatic looks for a slow-refresh or monochrome screen, or an e-ink tablet's name in the browser's user agent.
-  // The side index's vibration is off until the reader turns it on.
-  const prefsKey = 'mnemosyne-reading-settings-v1', EINK_MODES = ['auto', 'on', 'off'];
-  // BOOX/Onyx in any case; model names only as BOOX writes them (case-sensitive), so a phone called "nova 9" is not one.
-  const EINK_UA = {test: ua => /\b(?:BOOX|Onyx)\b/i.test(ua) || /\b(?:NoteAir|NoteMax|Tab ?Ultra|Go ?10\.3|Palma|Poke ?\d|Nova ?(?:Air|Pro|\d)|Leaf ?\d)/.test(ua)};
-  let sessionPrefs = null;
-  function readingPrefs() {
-    if (sessionPrefs) return {...sessionPrefs};
-    try {
-      const raw = JSON.parse(localStorage.getItem(prefsKey) || '{}') || {};
-      return {eink: EINK_MODES.includes(raw.eink) ? raw.eink : 'auto', vibrate: raw.vibrate === true};
-    } catch (_) { return {eink: 'auto', vibrate: false}; }
-  }
-  function savePrefs(prefs) {
-    try { localStorage.setItem(prefsKey, JSON.stringify(prefs)); sessionPrefs = null; return true; }
-    catch (_) { sessionPrefs = {...prefs}; return false; }
-  }
-  const einkScreen = () => matchMedia('(update: slow)').matches || matchMedia('(monochrome)').matches || EINK_UA.test(navigator.userAgent);
-  const einkActive = () => { const m = readingPrefs().eink; return m === 'on' || (m === 'auto' && einkScreen()); };
-  const applyEink = () => { document.documentElement.classList.toggle('eink', einkActive()); document.dispatchEvent(new Event('mnemosyne-eink')); };
-  const EINK_SAY = {on: 'On: black and white, page by page, no motion.', off: 'Off: the usual colours and scrolling.'};
-  const einkSay = m => EINK_SAY[m] || (einkScreen() ? 'Automatic: e-ink screen found.' : 'Automatic: not an e-ink screen.');
-
   function libraryUI(el, api, bin) {
     const $ = s => el.querySelector(s), e = api.esc;
-    const removed = new MutationObserver(() => { if (!el.isConnected) { document.documentElement.classList.remove('eink'); removed.disconnect(); } });
-    removed.observe(document.getElementById('main'), {childList: true, subtree: true});
     let request = 0, offset = 0, browsing = true;
     let activeLeaf = null;                          // the reader whose page Page Up/Page Down turn (e-ink)
     // Synced places (4.67.0, docs/mnemosyne-library.md): the server keeps the signed-in person's recent list and saved places
@@ -213,11 +187,11 @@
     const bookFormat = d => /\.(epub|pdf)$/i.exec(d.original || '')?.[1].toLowerCase() || '';
     // The library's title goes along (4.69.1): a PDF often has no title of its own, and the reader showed "Book".
     const bookLink = d => api.url('plugins/memory/reader/?' + new URLSearchParams({id: d.id, revision: d.revision, format: bookFormat(d),
-      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(einkActive() ? {eink: '1'} : {})}));
+      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(eink.on() ? {eink: '1'} : {})}));
     // The model previewer (4.74.0, plugins/memory/reader/model.html): a 3D model's original, by its recorded format
     const modelFormat = d => d.original && MODEL_FORMATS.includes(d.file_format) ? d.file_format : '';
     const modelLink = d => api.url('plugins/memory/reader/model.html?' + new URLSearchParams({id: d.id, revision: d.revision, format: modelFormat(d),
-      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(einkActive() ? {eink: '1'} : {})}));
+      ...(d.title ? {title: String(d.title).slice(0, 200)} : {}), ...(eink.on() ? {eink: '1'} : {})}));
     const original = (d, file) => api.url(`api/memory/library/${file}?id=${encodeURIComponent(d.id)}&revision=${encodeURIComponent(d.revision)}`);
     function item(r, passage, recent = null) {
       const id = passage ? r.source_id : r.id;
@@ -238,7 +212,7 @@
       body.innerHTML = `
         ${bookFormat(d) ? `<a class="lib-read-book" href="${e(bookLink(d))}">Read book</a>` : ''}
         ${modelFormat(d) ? `<a class="lib-read-book lib-preview-model" href="${e(modelLink(d))}">Preview model</a>` : ''}
-        <details class="lib-reader"><summary>Read source text</summary><div class="lib-reader-body"><div class="lib-reader-tools"><button type="button" class="lib-save" disabled>Save place</button><button type="button" class="lib-resume" hidden>Resume reading</button></div><p class="lib-place-status lib-meta" role="status"></p><details class="lib-navigation"><summary>Jump to section</summary><form class="lib-jump"><label>Section number <input type="number" min="1" step="1" required inputmode="numeric" disabled></label><button type="submit" disabled>Read section</button></form></details><p class="lib-reader-status" role="status" tabindex="-1"></p><div class="lib-page" role="region" aria-label="Page of the source text"><p class="lib-reader-text lib-full"></p></div><p class="lib-page-status lib-meta" role="status" hidden></p><p class="lib-page-hint lib-meta" hidden>Tap the left or right edge, or press Page Up or Page Down, to turn the page.</p><div class="lib-reader-nav"><button type="button" class="lib-prev">Read previous section</button><button type="button" class="lib-next">Read next section</button></div></div></details>
+        <details class="lib-reader"><summary>Read source text</summary><div class="lib-reader-body"><div class="lib-reader-tools"><button type="button" class="lib-save" data-sends disabled>Save place</button><button type="button" class="lib-resume" hidden>Resume reading</button></div><p class="lib-place-status lib-meta" role="status"></p><details class="lib-navigation"><summary>Jump to section</summary><form class="lib-jump"><label>Section number <input type="number" min="1" step="1" required inputmode="numeric" disabled></label><button type="submit" disabled>Read section</button></form></details><p class="lib-reader-status" role="status" tabindex="-1"></p><div class="lib-page" role="region" aria-label="Page of the source text"><p class="lib-reader-text lib-full"></p></div><p class="lib-page-status lib-meta" role="status" hidden></p><p class="lib-page-hint lib-meta" hidden>Tap the left or right edge, or press Page Up or Page Down, to turn the page.</p><div class="lib-reader-nav"><button type="button" class="lib-prev">Read previous section</button><button type="button" class="lib-next">Read next section</button></div></div></details>
         <details class="lib-file-details"><summary>View file details</summary><dl><dt>File format</dt><dd>${e(d.file_format || 'unknown')}</dd><dt>Authorship</dt><dd>${e(d.authorship)}</dd><dt>Source version</dt><dd>${e(d.source_version)}</dd><dt>Extraction</dt><dd>${e(d.health)} · ${e(d.extraction_version)}</dd><dt>Indexed</dt><dd>${e(d.indexed_at)}</dd><dt>Revision</dt><dd>${e(d.revision)}</dd></dl></details>
         ${d.url ? `<a href="${e(d.url)}" target="_blank" rel="noopener noreferrer">Open source website</a>` : ''}
         ${d.original ? `<p class="lib-meta">Original: ${e(d.original.split('/').pop())}</p>${bookFormat(d) === 'pdf' ? `<a class="lib-original" href="${e(original(d, 'original.pdf'))}" target="_blank" rel="noopener">Open original PDF<span class="sr"> (opens in a new tab)</span></a>`
@@ -271,7 +245,6 @@
       const leaf = body.querySelector('.lib-page'), pageStatus = body.querySelector('.lib-page-status'), pageHint = body.querySelector('.lib-page-hint');
       const GAP = 32;
       let page = 0, pages = 1, anchor = 0;
-      const paged = () => document.documentElement.classList.contains('eink');
       const step = () => text.clientWidth + GAP;
       function goPage(n) {
         page = Math.max(0, Math.min(pages - 1, n)); text.scrollLeft = page * step();
@@ -290,7 +263,7 @@
         return Math.floor((r.getBoundingClientRect().left - text.getBoundingClientRect().left + text.scrollLeft + 1) / step());
       }
       function layout(at = null) {
-        const on = paged() && loaded;
+        const on = eink.on() && loaded;
         text.classList.toggle('paged', on); pageStatus.hidden = !on; pageHint.hidden = !on;
         if (on) leaf.tabIndex = 0; else leaf.removeAttribute('tabindex');
         if (!on) { text.scrollLeft = 0; return; }
@@ -326,8 +299,8 @@
       };
       document.addEventListener('keydown', pageKeys);
       new ResizeObserver(() => { if (leaf.isConnected) layout(); }).observe(leaf);
-      const relayout = () => { if (!leaf.isConnected) document.removeEventListener('mnemosyne-eink', relayout); else layout(); };
-      document.addEventListener('mnemosyne-eink', relayout);
+      const relayout = () => { if (!leaf.isConnected) document.removeEventListener('leafy-eink', relayout); else layout(); };
+      document.addEventListener('leafy-eink', relayout);
       prev.disabled = true; next.disabled = true;
       async function readSection(offset, initial = false, at = 'first') {
         if (reading) return;
@@ -461,23 +434,31 @@
       if (more) $('#lib-results').insertAdjacentHTML('beforeend', content); else { $('#lib-results').innerHTML = content; }
       wire();
     }
+    // An address from LeafyGrove's Search (web/js/find.js): that one work, opened.
+    async function one(id) {
+      const seq = ++request; bin.count();
+      $('#lib-heading').textContent = 'From your search'; status('Loading this work…');
+      const r = await api.get('library/source?id=' + encodeURIComponent(id));
+      if (seq !== request || !el.isConnected) return;
+      if (!r.ok) { status(r.status === 404 ? 'This work is no longer in the library.' : 'Could not load this work. Reload the page to try again.'); return; }
+      $('#lib-results').innerHTML = item(r.data, false); status(''); wire(); el.querySelector('.lib-source').open = true;
+    }
     $('#lib-search').addEventListener('submit', event => { event.preventDefault(); load(false); });
     $('#lib-browse').addEventListener('click', () => load(true));
     $('#lib-more').addEventListener('click', () => load(true, true));
     $('#lib-home').addEventListener('click', home);
-    const prefs = readingPrefs(), modeSelect = $('#lib-eink'), vibrateBox = $('#lib-vibrate');
-    const sayPrefs = kept => { $('#lib-settings-say').textContent = einkSay(readingPrefs().eink) + (kept ? '' : ' This browser could not keep the setting; it applies until you leave.'); };
-    /* The preview is sandboxed without storage, so the vibration and e-ink choices travel in its link. */
+    /* Reading settings (4.67.0, docs/mnemosyne-library.md): this browser's, never the server's (web/js/eink.js keeps them; e-ink mode
+       itself is under More > Settings, for every page). The preview is sandboxed without storage, so both travel in its link. */
+    const vibrateBox = $('#lib-vibrate');
     const previewLink = $('#lib-preview'), previewHref = previewLink.getAttribute('href');
     const linkPrefs = () => {
-      const q = [readingPrefs().vibrate && 'vibrate=1', einkActive() && 'eink=1'].filter(Boolean).join('&');
+      const q = [eink.settings().vibrate && 'vibrate=1', eink.on() && 'eink=1'].filter(Boolean).join('&');
       previewLink.setAttribute('href', previewHref + (q ? '?' + q : ''));
     };
-    modeSelect.value = prefs.eink; vibrateBox.checked = prefs.vibrate; applyEink(); sayPrefs(true); linkPrefs();
-    modeSelect.addEventListener('change', () => { const kept = savePrefs({...readingPrefs(), eink: modeSelect.value}); applyEink(); sayPrefs(kept); linkPrefs(); });
-    vibrateBox.addEventListener('change', () => { sayPrefs(savePrefs({...readingPrefs(), vibrate: vibrateBox.checked})); linkPrefs(); });
+    vibrateBox.checked = eink.settings().vibrate; linkPrefs(); document.addEventListener('leafy-eink', linkPrefs);
+    vibrateBox.addEventListener('change', () => { $('#lib-settings-say').textContent = eink.save({vibrate: vibrateBox.checked}) ? '' : 'This browser could not keep the setting; it applies until you leave.'; linkPrefs(); });
     for (const id of ['#lib-kind', '#lib-collection', '#lib-health']) $(id).addEventListener('change', () => load(id === '#lib-health' ? true : browsing));
-    home();
+    const asked = new URLSearchParams(location.search).get('source'); if (asked) one(asked); else home();
   }
 
   // Mnemosyne's bin (4.73.0, docs/mnemosyne-bin.md): new files wait here until a sorter (Claude, Codex, Antigravity or a
@@ -541,7 +522,7 @@
       const state = i.state === 'published' ? `<p class="bin-state">Published.${pub && pub.health !== 'ready' ? ` Not searchable yet: ${e(heldSay(pub.diagnostic, pub.health))}.` : ''}</p>`
         : STATE_SAY[i.state] ? `<p class="bin-state">${STATE_SAY[i.state]}</p>` : '';
       const acts = (ACTS[i.state] || []).filter(v => v !== 'approve' || p?.action === 'add');
-      const buttons = acts.map(v => `<button type="button" data-verdict="${v}" aria-describedby="${e(hid)}"${v === 'reject' ? ' class="bin-reject"' : ''}>${VERB[v]}</button>`).join('');
+      const buttons = acts.map(v => `<button type="button" data-sends data-verdict="${v}" aria-describedby="${e(hid)}"${v === 'reject' ? ' class="bin-reject"' : ''}>${VERB[v]}</button>`).join('');
       return `<article class="lib-result bin-item" data-id="${e(i.id)}" data-name="${e(i.name)}" data-seen="${e(p?.ref || '')}">
         <h5 id="${e(hid)}" tabindex="-1">${e(i.name)}</h5>
         <p class="lib-meta">${e(i.format === 'other' ? 'Other file' : i.format === 'zip' ? 'ZIP with a 3D model' : String(i.format).toUpperCase())} · ${e(bytes(i.size))} · From ${e(from)} · ${e(when(i.received_at))}</p>
@@ -786,9 +767,10 @@
           </details>
           <div class="lib-tools"><button id="lib-home" type="button">Library home</button><button id="lib-browse" type="button">Browse shelves</button><button id="lib-bin" type="button" aria-describedby="lib-bin-say">Open the bin</button><span id="lib-bin-say"></span><span id="lib-totals"></span></div>
           <details class="lib-settings"><summary>Reading settings</summary>
-            <label>E-ink mode<select id="lib-eink"><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option></select></label>
-            <p id="lib-settings-say" class="lib-meta" role="status"></p>
+            <button type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false">Change e-ink mode</button>
+            <p class="lib-meta">One switch for every page, in More under Settings.</p>
             <label class="lib-check"><input type="checkbox" id="lib-vibrate"> Vibrate when the side index moves</label>
+            <p id="lib-settings-say" class="lib-meta" role="status"></p>
           </details>
           <p class="lib-preview"><a id="lib-preview" href="${api.esc(api.url('plugins/memory/reading-room-preview.html'))}">Try the reading room preview</a><small>Sample books · Colorful shelves and a sliding index</small></p>
           <p class="lib-preview lib-kept" hidden><a id="lib-kept" href="${api.esc(api.url('plugins/memory/reader/model.html'))}">See models kept on this device</a><small id="lib-kept-say"></small></p>
@@ -798,11 +780,11 @@
           <h3 id="bin-heading" tabindex="-1">The bin</h3>
           <p class="lib-meta">New files wait here until a sorter suggests where each one belongs. You approve, then hold to publish: nothing reaches the library before that, and nothing in the library is removed.</p>
           <div class="bin-upload"><label for="bin-from">Sent from</label><input id="bin-from" type="text" maxlength="60" autocomplete="off" placeholder="Device name">
-            <input id="bin-files" type="file" multiple hidden><button id="bin-upload" type="button" class="primary">Upload files</button></div>
+            <input id="bin-files" type="file" multiple hidden><button id="bin-upload" data-sends type="button" class="primary">Upload files</button></div>
           <div id="bin-progress" class="bin-progress" hidden><progress id="bin-bar" max="100" value="0" aria-label="Upload progress"></progress><span id="bin-bar-say" aria-hidden="true"></span></div>
-          <div class="bin-said"><p id="bin-status" role="status" aria-live="polite"></p><button id="bin-undo" type="button" aria-describedby="bin-status" hidden>Undo</button></div>
-          <div id="bin-fail" role="alert"></div><button id="bin-again" type="button" hidden>Send again</button>
-          <div class="bin-publish"><button id="bin-review" type="button" hidden>Publish approved</button>
+          <div class="bin-said"><p id="bin-status" role="status" aria-live="polite"></p><button id="bin-undo" data-sends type="button" aria-describedby="bin-status" hidden>Undo</button></div>
+          <div id="bin-fail" role="alert"></div><button id="bin-again" data-sends type="button" hidden>Send again</button>
+          <div class="bin-publish"><button id="bin-review" data-sends type="button" hidden>Publish approved</button>
             <p id="bin-ready"></p><ul id="bin-plan" class="lib-meta"></ul><button id="bin-hold" type="button" class="primary" aria-describedby="bin-ready" hidden>Hold to publish</button></div>
           <p id="bin-counts" class="lib-meta"></p><div id="bin-items"></div>
           <button id="bin-close" type="button">Close the bin</button>

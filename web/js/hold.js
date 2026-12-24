@@ -6,25 +6,28 @@
 // Argus watches the button while it is held, then nods when onDone finishes, or winces if it returns false or throws.
 // `name`: when the visible label is not a verb (the mode pill shows "Game"), the verb-first name a screen reader hears
 // ("Switch to Game") and the armed button says ("Click again to switch to Game"). Default: the label itself.
-function holdConfirm(btn, onDone, {ms = 3000, name = ''} = {}) {
+// `short`: for a button too narrow for "Hold… 3" (the mode pill): the seconds alone beside the ring, so that it does not grow while it
+// is held. In e-ink mode there is no ring, so it says the words there too.
+function holdConfirm(btn, onDone, {ms = 3000, name = '', short = false} = {}) {
   const label = btn.textContent.trim(), secs = Math.ceil(ms / 1000);
   const said = name || label, again = name ? name[0].toLowerCase() + name.slice(1) : label.toLowerCase();
-  btn.classList.add('hold'); btn.type = 'button';
+  btn.classList.add('hold'); btn.type = 'button'; btn.dataset.sends = '';   // off while the server is silent (core.js sendersLook)
   btn.innerHTML = `<span class="hold-ring" aria-hidden="true"></span><span class="hold-label"></span>`;
   const text = $('.hold-label', btn), say = s => { text.textContent = s; };
   say(label); btn.setAttribute('aria-label', `${said} (hold ${secs} seconds to confirm)`);
-  let t0 = 0, raf = 0, busy = false, armed = 0, pressed = false, hStep = -1;
+  const brief = () => short && !eink.on(); let t0 = 0, raf = 0, busy = false, armed = 0, pressed = false, hStep = -1;
   const set = p => btn.style.setProperty('--p', p);
   function tick() {
     const p = Math.min(1, (performance.now() - t0) / ms); set(p);
     if (p >= 1) return finish();
     const hs = Math.floor(p * 12); if (hs > hStep) { hStep = hs; haptic.hold(p); }
-    say(`Hold… ${Math.ceil((1 - p) * ms / 1000)}`); raf = requestAnimationFrame(tick);
+    say(`${brief() ? '' : 'Hold… '}${Math.ceil((1 - p) * ms / 1000)}`); raf = requestAnimationFrame(tick);
   }
   function start() {
     if (busy || t0) return;
-    clearTimeout(armed); armed = 0; hStep = -1; btn.classList.remove('hold-armed'); t0 = performance.now(); btn.classList.add('holding');
-    btn.style.minWidth = `${btn.offsetWidth}px`;   // the countdown is shorter than the label: the button must not shrink out from under the finger
+    clearTimeout(armed); armed = 0; hStep = -1; btn.classList.remove('hold-armed'); t0 = performance.now();
+    btn.style.minWidth = `${btn.getBoundingClientRect().width}px`;   // the countdown is shorter than the label: the button must not shrink out from under the finger
+    btn.classList.add('holding');
     look.watch(btn); look.react('wide'); haptic.tick();   // Argus keeps his eyes on the button and opens them wide while you hold
     tick();
   }
@@ -35,7 +38,7 @@ function holdConfirm(btn, onDone, {ms = 3000, name = ''} = {}) {
   }
   async function finish() {
     cancelAnimationFrame(raf); t0 = 0; hStep = -1; clearTimeout(armed); armed = 0; btn.classList.remove('hold-armed'); busy = true;
-    btn.classList.remove('holding'); btn.classList.add('done'); btn.setAttribute('aria-busy', 'true'); say('Working…');
+    btn.classList.remove('holding'); btn.classList.add('done'); btn.setAttribute('aria-busy', 'true'); say(brief() ? '…' : 'Working…');
     look.watch(null); look.react('rest'); haptic.snap();
     try { const r = await onDone(); if (r !== false) haptic.confirm(); look.react(r === false ? 'wince' : 'nod'); } catch (e) { look.react('wince'); throw e; } finally { busy = false; set(0); btn.classList.remove('done'); btn.removeAttribute('aria-busy'); btn.style.minWidth = ''; say(label); }
   }

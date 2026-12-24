@@ -55,7 +55,7 @@ bash ~/argus-ui/install.sh
 ```
 To show live weather, run the last line as `WEATHER=<lat>,<lon> bash ~/argus-ui/install.sh`.
 
-Argus listens on this machine only (`127.0.0.1:8095`) by default. Publish it to your devices over HTTPS on your tailnet at `https://<host>.<tailnet>.ts.net/argus` (Tailscale provides the certificate):
+Argus listens on this machine only (`127.0.0.1:8095`) by default. Publish it to your devices over HTTPS on your tailnet at `https://<host>.<tailnet>.ts.net/argus/` (Tailscale provides the certificate):
 ```bash
 sudo tailscale serve --bg --set-path /argus http://127.0.0.1:8095
 ```

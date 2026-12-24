@@ -20,7 +20,7 @@ run(async b => {
   await known(p, false);                                               // no mark left from an earlier run
   // the realm otherwise quiet (alerts and checks from earlier tests left out, every other section's line kept but needing
   // nothing), and Mentor with six cards due that says it needs him: the page itself must keep Mentor quiet, whatever it says
-  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));
+  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; j.needs = j.needs.filter(n => n.id.startsWith('task-')); await r.fulfill({json: j}); }));
   await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
   await p.route('**/api/mentor/status*', r => r.fulfill({json: {line: '6 cards due', needs: true, action: 'Study 10 minutes', count: 6}}));
   await p.goto(BASE); await settled(p); await p.waitForTimeout(400);
@@ -70,7 +70,7 @@ run(async b => {
   // ---- from its card on Argus: grey, "Known, low priority · marked today", Unmark ----
   // on Hermes' own page: on a phone the All view folds a group whose only failure is known (4.52.0, docs/home.md "On a phone"),
   // so there the card stays on its group's page (before, this was the All view at 412 px); the fold is checked below
-  const w = await page(b, 412, 915); await w.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));
+  const w = await page(b, 412, 915); await w.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; j.needs = j.needs.filter(n => n.id.startsWith('task-')); await r.fulfill({json: j}); }));
   await w.goto(BASE + 'hermes'); await w.waitForTimeout(900);
   const card = w.locator(`.card[data-job="${JOB}"]`);
   await card.locator('button.knownbtn[data-on="1"]').click();
@@ -95,7 +95,7 @@ run(async b => {
   await w.keyboard.press('Escape'); await w.waitForTimeout(150);
   check(await w.evaluate(j => !!document.activeElement?.matches(`button.knownbtn[data-known="${CSS.escape(j)}"][data-on="0"]`), JOB), 'Escape on the toast\'s Undo puts focus on the card\'s Unmark');
   // the phone's All view: Hermes, its only failure known, is one line that counts it and opens Hermes' page
-  const a = await page(b, 412, 915); await a.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));
+  const a = await page(b, 412, 915); await a.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; j.needs = j.needs.filter(n => n.id.startsWith('task-')); await r.fulfill({json: j}); }));
   await a.goto(BASE + 'argus'); await a.locator('.persona').first().waitFor({timeout: 5000}).catch(() => {});
   const hf = a.locator('.persona.folded', {has: a.locator('#h-hermes')}), hs = await hf.locator('.dom').textContent({timeout: 3000}).catch(() => '');
   check(await hf.count() === 1 && /^All well · .*\b1 known$/.test(hs) && await a.locator(`.card[data-job="${JOB}"]`).count() === 0 && /\/hermes$/.test(await hf.locator('a.ph').getAttribute('href').catch(() => '')),

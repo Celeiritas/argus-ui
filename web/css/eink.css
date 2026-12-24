@@ -1,0 +1,33 @@
+/* E-ink mode (html.eink, web/js/eink.js, docs/eink.md): black on white, 2 px lines, nothing moves, no scene, words of 16 and 18 px.
+   One look for every section, also those of other repositories: it says what may not be there (colour, shadow, motion) instead of
+   naming each card and badge, hence the !important. What a fill says (how full, on or off, how many) is black, named below; a
+   section names its own fills in its own style, with html.eink in front. */
+html.eink{color-scheme:light;accent-color:#000;--night:#fff;--card:#fff;--slate:#fff;--bg:#fff;--line:#000;--edge:#000;--snow:#000;--powder:#000;--frost:#000;
+ --bolt:#000;--teal:#000;--stone:#000;--ok:#000;--run:#000;--bad:#000;--danger:#000;
+ --fs-body:18px;--fs-sec:16px;--fs-meta:16px;--fs-h2:20px;background:#fff}
+html.eink :is(#scene,#fx,#flash,#moreWall,.hold-ring){display:none!important}   /* no scene, so no wallpaper to choose; a hold counts in words */
+html.eink body *,html.eink body *::before,html.eink body *::after{color:#000!important;background-color:transparent!important;background-image:none!important;border-color:#000!important;
+ border-radius:0!important;box-shadow:none!important;text-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html.eink :is(img,svg){filter:grayscale(1)!important}
+/* what lies over the page is white; behind an open window the page stays as it is */
+html.eink :is(.realms,.tabbar,.silence,.satedge,dialog,.toast,.tip){background-color:#fff!important}
+html.eink dialog::backdrop{background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.eink .realms{border-bottom:2px solid #000}
+html.eink .tabbar{border-top:2px solid #000}
+html.eink :is(.panel,.card,.trouble,.home-server,dialog,.toast){border:2px solid #000}
+/* pressed, chosen, off; the one strong button of a page has a thicker edge */
+html.eink :is(button:not(.srow,.link,.tool,.nowgo,.qline),select,textarea,input:not([type=range]),.realm,.need .go){border:2px solid #000!important}
+html.eink :is(.primary,.need.top .go){border-width:4px!important}
+html.eink :is(button,select,input,textarea,[aria-disabled=true]):is(:disabled,[aria-disabled=true]){border-style:dashed!important;opacity:1!important}
+html.eink :focus-visible{outline:3px solid #000!important;outline-offset:3px!important}
+/* where you are and what is chosen: white on black; of a power in hand its name, beside the ring around its picture */
+html.eink :is(.on:is(a,button,.mode-seg),[aria-pressed=true]:not(.tool,.seat),.tool[aria-pressed=true] .hint,.seg label:has(:checked)),
+html.eink :is(.on:is(a,button,.mode-seg),[aria-pressed=true]:not(.tool,.seat),.tool[aria-pressed=true] .hint,.seg label:has(:checked)) *,
+html.eink :is(.realm .dot,.tabcount,.alarm,.alarm *){background-color:#000!important;color:#fff!important}
+html.eink :is(.realm .dot,.tabcount,.alarm){outline:2px solid #fff}
+/* fills */
+html.eink :is(.meter span,.pknob,.pswitch[aria-checked=true] .ptrack,.edswitch input:checked),html.eink .edswitch input::before{background-color:#000!important}
+html.eink .pswitch[aria-checked=true] .pknob,html.eink .edswitch input:checked::before{background-color:#fff!important}
+/* larger words: room for the two tools' names beside each other */
+html.eink .tools{gap:var(--s8);padding-right:var(--s6);padding-bottom:var(--s8)}
+@media(max-width:767.98px){html.eink .tools{padding-bottom:52px}}

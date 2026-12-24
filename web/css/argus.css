@@ -10,7 +10,7 @@
  --teal:#2BB5A0;--ok:#6EE7B7;--bad:#F48FA2;--run:#F3CE7A;--stone:#8FC4A4;--bolt:#FFE27A;--danger:#F87171;
  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;
  --fs-body:16px;--fs-sec:14px;--fs-meta:12px;--fs-h2:18px;--fs-h1:24px;
- --t1:100ms;--t2:150ms;--t3:200ms;--t4:300ms;--hit:44px;--wide:1600px;--gutter:max(var(--s4),calc((100vw - var(--wide)) / 2));
+ --t1:100ms;--t2:150ms;--t3:200ms;--t4:300ms;--hit:44px;--wide:1600px;--col:880px;--gutter:max(var(--s4),calc((100vw - var(--wide)) / 2));
  --server-bg:var(--card);--server-border:var(--line);--server-name:var(--snow);--server-words:var(--powder)}   /* Today's server band: neutral here; a theme's "colors" set its own (docs/themes.md, 4.45.0) */
 /* the Desktop / Game pill's colours (docs/modes.md): Game purple, Desktop green, white words on each (6.4:1 and 6.0:1) and an
    edge that stands out from the page (5.5:1, 6.4:1). To swap the colours, exchange the game pair (#6B46C1, #A383F0) with
@@ -54,6 +54,12 @@ header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:va
 nav.chips{max-width:var(--wide);margin:var(--s2) auto 0;padding:0 var(--s4);display:flex;gap:var(--s1);flex-wrap:wrap}
 nav.chips a{display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit);min-width:var(--hit);text-decoration:none;font-size:var(--fs-sec);font-weight:600;color:var(--powder);padding:0 var(--s3);border-radius:99px;border:1px solid transparent;transition:border-color var(--t2),background-color var(--t2)}
 nav.chips a:hover,nav.chips a.on{color:var(--snow);border-color:var(--line);background:var(--card)}
+/* the server does not answer (core.js mark()): one line under the bar, in sight on a scrolled page, over what is old; the
+   green marks go grey, and Argus's two tools lose their colour (the other buttons that send: below, with the busy ones) */
+.silence{position:sticky;top:0;z-index:30;margin:0;padding:var(--s2) var(--gutter);background:var(--card);border-bottom:1px solid var(--run);color:var(--snow);font-size:var(--fs-sec);line-height:1.5}
+.silence[hidden]{display:none}
+html.old{--ok:var(--frost);--server-name:var(--server-words);--mode-desktop:var(--dev-offline);--mode-desktop-edge:var(--edge)}
+html.old .tool[aria-disabled=true]{filter:grayscale(1);cursor:default}
 /* the owner's one line when the people file cannot be used (core.js render(), docs/people.md): 14 px, wraps at 360 px */
 .people-problem{max-width:var(--wide);margin:var(--s2) auto 0;padding:var(--s2) var(--s3);border-left:3px solid var(--run);background:var(--card);
  color:var(--snow);font-size:var(--fs-sec);line-height:1.5;overflow-wrap:anywhere;width:calc(100% - 2 * var(--s4))}
@@ -71,8 +77,10 @@ section.persona{margin-top:var(--s4)}
 .card{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:var(--s3);box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.22);transition:border-color var(--t3) ease-out,box-shadow var(--t3) ease-out}
 /* a task that failed, or runs but isn't working, stands out by more than its pill: a red edge, a red bar on its left and a faint
    red tint (4.70.0 review round 3). Known ones stay grey (below). :where() keeps it as light as .card.target, which comes after
-   and wins, so a card in a power's sights still shows the bolt's yellow */
-.card:where([data-state=failed],.notworking):not(.known){border-color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--card));box-shadow:inset 3px 0 0 var(--bad),inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.22)}
+   and wins, so a card in a power's sights still shows the bolt's yellow. --fault: red, or yellow for a failed task that its
+   timer tries again by itself (.again, .need.warn) */
+.card,.need{--fault:var(--bad)}.card.again,.need.warn{--fault:var(--run)}
+.card:where([data-state=failed],.notworking):not(.known){border-color:var(--fault);background:color-mix(in srgb,var(--fault) 8%,var(--card));box-shadow:inset 3px 0 0 var(--fault),inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.22)}
 .card.target,.card.armed-target:focus-visible{border-color:var(--bolt);outline:none}
 .card.armable{cursor:crosshair}
 .card .top{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s2)}
@@ -90,8 +98,8 @@ dl .wide{grid-column:2/5}
 button{font:inherit;font-size:var(--fs-sec);font-weight:600;color:var(--snow);background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 var(--s3);cursor:pointer;min-height:var(--hit);min-width:var(--hit);position:relative;transition:border-color var(--t2)}   /* 44 px to the thumb, and it looks it */
 button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible,#main h1:focus-visible,#main h2:focus-visible,#main:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 button[disabled]{opacity:.45;cursor:default}
-/* busy, not disabled: it keeps keyboard focus, and its focus ring stays at full strength (no opacity: round-5 review S5) */
-.knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"]{color:var(--frost);border-color:var(--frost);border-style:dashed;cursor:progress}
+/* busy, or off while the server does not answer, never disabled: it keeps keyboard focus, and its focus ring stays at full strength (no opacity: round-5 review S5) */
+.knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"],html.old button[aria-disabled="true"]:not(.tool),html.old .need .nacts button[aria-disabled="true"]{background:transparent;color:var(--frost);border-color:var(--frost);border-style:dashed;cursor:progress}
 :where(#main) h3:focus-visible{outline:2px solid var(--powder);outline-offset:2px}   /* a heading focus lands on (landing(), keepFocus); :where() leaves e-ink its own ring */
 /* a redraw that keeps focus on a control must not scroll the page: scroll anchoring moved it 41px a redraw on a phone (round-5
    M1). Off for good, not only while #main is written (a block that settles a frame later crept again: round-5 review 4 M1),
@@ -150,18 +158,23 @@ button.mode-seg{background:transparent}button.mode-seg:hover:not([disabled]){col
 .mode-seg.on{color:var(--mode-ink)}
 .mode-seg .hold-ring{display:none}.mode-seg.holding .hold-ring{display:block}   /* the other half reads as a plain segment, not a radio; the ring shows while held (4.54.0) */
 .mode-seg.on.m-game,.mode-seg.on.m-desktop{background:var(--mode-desktop);border-color:var(--mode-desktop-edge)}
-.home-server{min-width:0}.home-server .modes{margin-top:var(--s3);width:fit-content}
+/* on Today the switch stands at the right of the server's words, at every width (4.86.0). What it says while it switches goes to its
+   left, on a phone under it, so the switch itself never moves; a long line wraps beside it */
+.home-server{min-width:0;display:flex;align-items:center;gap:var(--s1) var(--s3)}#home-mode-slot{display:contents}
+.home-server .now{flex:1 1 8em;min-width:0}
+.home-server .modes{margin:0;flex:0 1 auto;flex-direction:row-reverse}.home-server .mode-note:not(:empty){margin:0 var(--s2) 0 0}
+@media (max-width:600px){.home-server .modes{flex:none;flex-direction:column;align-items:flex-start}.home-server .mode-note{width:0;min-width:100%}.home-server .mode-note:not(:empty){margin:var(--s1) 0 0}}   /* a phone: under the switch, no wider than it */
 /* while it switches, the mode it leaves keeps its colour (the white words keep 6.4:1 / 6.0:1) and gets a dashed white edge */
 .modes.switching .mode-seg.on{border-style:dashed;border-color:var(--mode-ink)}
 .modes:focus-visible{outline:2px solid var(--powder);outline-offset:2px;border-radius:22px}   /* the group holds the keyboard while it switches (core.js drawModes) */
 .mode-seg.mode-unknown{color:var(--frost);font-weight:400;cursor:default}.modes.unknown .mode-pill{border-style:dashed}
-.mode-note{display:inline-flex;align-items:center;gap:var(--s1);margin-left:var(--s2);font-size:var(--fs-meta);line-height:1.4;color:var(--powder)}.mode-note:empty{margin:0}
+.mode-note{display:inline-flex;align-items:center;gap:var(--s1);margin-left:var(--s2);font-size:var(--fs-sec);line-height:1.4;color:var(--powder)}.mode-note:empty{margin:0}
 .mode-note.busy::before,.mode-note.bad::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--powder)}
 .mode-note.busy::before{animation:mode-busy 1.2s ease-in-out infinite}
 .mode-note.bad::before{background:var(--bad)}   /* a switch that failed: the words say so in the note's own colour; a still red dot adds to them */
 @keyframes mode-busy{50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.mode-note.busy::before{animation:none}}   /* the dot stays still */
-.mute{margin-left:auto;align-self:center;color:var(--powder)}
+.mute{align-self:center;color:var(--powder)}
 /* Mentor / Practice (pattern: 3 Form - one card at a time, stats strip above) */
 .practice{max-width:760px}
 .decks{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s2) 0 var(--s3)}
@@ -228,32 +241,35 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .plugin-own-card p{margin:0;font-size:var(--fs-sec);color:var(--powder);max-width:60ch}
 .plugin-own-card .ver{font-size:var(--fs-meta);color:var(--frost)}
 /* Today (docs/home.md): what needs you, then one line per section with news; one column at every width (4.54.0) */
-.home{position:relative;z-index:2;padding:0 0 var(--s6);max-width:880px}
-.home h2{font-size:var(--fs-meta);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--frost);margin:var(--s2) 0 var(--s2)}
+.home{position:relative;z-index:2;padding:0 0 var(--s6);max-width:var(--col);margin:0 auto}   /* in the middle of the page (4.86.0) */
+.home h2{font-size:var(--fs-sec);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--frost);margin:var(--s2) 0 var(--s2)}
 .home h2 .count{display:inline-block;min-width:1.6em;padding:0 var(--s1);border-radius:999px;background:var(--bad);color:#fff;text-align:center;letter-spacing:0}
+.home>section.news{padding-top:var(--s1);padding-bottom:var(--s1)}
 .home>section{background:rgb(12 24 34 / .9);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-bottom:var(--s4);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.12),0 8px 24px rgba(0,0,0,.24)}   /* one quiet panel per part, not a card per item: Watch has the cards */
 .needlist{list-style:none;margin:0;padding:0}.need:last-child{border-bottom:0}
 .need{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:var(--s3);padding:var(--s3) 0;border-bottom:1px solid var(--line)}
 .need.fresh{animation:needin var(--t3) ease-out}   /* only a row that is new since the last draw slides in; a met need fades out (home.js) */
 .need .nmark img,.need .nmark svg{width:44px;height:44px;display:block}
-.need p{margin:0;color:var(--snow);font-size:var(--fs-body)}.need p small{display:block;color:var(--powder);font-size:var(--fs-meta)}
-.need p.ndetail{margin-top:2px;color:var(--powder);font-size:var(--fs-sec);line-height:1.4}   /* the rest after a row's first sentence (4.54.0) */
-.need.alert{box-shadow:inset 3px 0 0 var(--bad);margin-left:calc(-1 * var(--s2));padding-left:var(--s2)}   /* the bar sits in the panel's own padding, so its mark and words line up with the rows below (4.52.0) */
-.need .go{display:inline-flex;align-items:center;min-height:var(--hit);padding:0 var(--s3);border-radius:8px;background:var(--bolt);color:#081118;font-weight:600;font-size:var(--fs-sec);text-decoration:none;white-space:nowrap}
+.need .nb p{margin:0;color:var(--snow);font-size:var(--fs-body);font-weight:600;line-height:1.35;text-wrap:balance;overflow-wrap:break-word}.need .nb p small{display:block;color:var(--powder);font-size:var(--fs-sec);font-weight:400;line-height:1.4}
+.need .nb p.ndetail{margin-top:2px;color:var(--powder);font-size:var(--fs-sec);font-weight:400;line-height:1.4}   /* the lines under a row's title (4.54.0) */
+.need:is(.alert,.warn){position:relative}.need:is(.alert,.warn)::before{content:"";position:absolute;left:-10px;top:var(--s3);bottom:var(--s3);width:3px;border-radius:3px;background:var(--fault)}   /* the bar stands in the panel's own padding, so its mark and words line up with the rows below (4.52.0) */
+.need .go{display:inline-flex;align-items:center;justify-content:center;min-width:124px;min-height:var(--hit);padding:0 var(--s3);border-radius:8px;background:var(--bolt);color:#081118;font-weight:600;font-size:var(--fs-sec);text-decoration:none;white-space:nowrap}
 .need .go:focus-visible{outline:2px solid var(--powder);outline-offset:3px}
 @keyframes needin{from{opacity:0;translate:-12px 0}to{opacity:1;translate:0 0}}
 .quiet{margin:0;padding:0 0 var(--s2);color:var(--powder)}
 /* the server's line on what it does now: a band across Today in the server's own colours (the theme's, 4.45.0), lined up with
    the panels below; its name in the name colour, the words in the words colour. Not a button: it does nothing when pressed. */
-.home>.home-server{grid-column:1 / -1;margin:0 0 var(--s4);padding:var(--s2) var(--s4);border:1px solid var(--server-border);border-radius:14px;background:var(--server-bg);color:var(--server-words);font-size:var(--fs-body);font-weight:400;line-height:1.4;overflow-wrap:anywhere;box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.2)}
-.home-server>.now{margin:0;color:var(--server-words);font-size:var(--fs-body);line-height:1.4}
-.home-server .nowname{color:var(--server-name);font-weight:600}
+.home>.home-server{grid-column:1 / -1;margin:0 0 var(--s4);padding:var(--s2) var(--s2) var(--s2) var(--s4);border:1px solid var(--server-border);border-radius:14px;background:var(--server-bg);color:var(--server-words);font-size:var(--fs-body);font-weight:400;line-height:1.4;overflow-wrap:anywhere;box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.2)}
+.home-server h2.now{margin:0;font-size:var(--fs-body);letter-spacing:0;text-transform:none}
+.nowgo{display:block;width:100%;padding:0;border:0;text-align:left;color:var(--server-words)}.nowgo:hover .nowsay,.nowgo:hover .chev{color:var(--snow)}
+.nowname{display:block;color:var(--server-name);font-size:var(--fs-body);font-weight:600;line-height:1.35}.nowsay{display:block;font-size:var(--fs-sec);font-weight:400;line-height:1.4}
+.nowsay .chev{display:inline-block;width:12px;height:12px;margin-left:var(--s1);vertical-align:-1px;color:inherit}
 .home h2.state{font-size:var(--fs-h2);text-transform:none;letter-spacing:0;color:var(--snow);margin:var(--s2) 0}.home h2.state.bad{color:var(--snow)}
 /* a broken today.json (Edit Today, 4.50.0, today-edit.js, docs/home.md "Edit Today") is said in the people-file line's look */
 .home>.today-problem{grid-column:1 / -1;width:auto;margin:0 0 var(--s4)}
 /* Edit mode: one panel each for the top (Done, Cancel), Sections, Links in More, Reminders and the end (Reset to default). Each row: its
    mark, its name (a field; a god's name as plain words), Show, and Move up / down (44 px buttons: the keyboard and touch path) */
-.home.edit{display:block;max-width:880px}
+.home.edit{display:block}
 .home.edit>.edtop,.home.edit>.edend{background:rgb(12 24 34 / .9);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-bottom:var(--s4);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.1)}
 .home.edit h2.state:focus{outline:none}.home.edit h2.state:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .edhint{margin:0 0 var(--s2);color:var(--powder);font-size:var(--fs-sec)}
@@ -264,7 +280,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .edrow.edlink{grid-template-columns:32px minmax(0,1fr) auto;grid-template-areas:"m n v"}
 .edmark{grid-area:m}.edmark img,.edmark svg{width:32px;height:32px;display:block}
 .edname{grid-area:n;min-width:0}.edname b{display:block;color:var(--snow);font-size:var(--fs-body);font-weight:600;line-height:1.3}
-.edname small{display:block;font-size:var(--fs-meta);line-height:1.3;color:var(--frost)}
+.edname small{display:block;font-size:var(--fs-sec);line-height:1.3;color:var(--frost)}
 .edin{width:100%;min-height:var(--hit);padding:0 var(--s2);border:1px solid var(--line);border-radius:8px;background:var(--night);color:var(--snow);font:inherit;font-size:var(--fs-body)}
 .edin:hover{border-color:var(--powder)}.edin:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .edshow{grid-area:s;padding:0 var(--s1)}
@@ -277,14 +293,14 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .edswitch input:checked{background:var(--teal);border-color:var(--teal)}.edswitch input:checked::before{transform:translateX(18px);background:#fff}
 .edswitch input:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .edswitch.locked{cursor:default}.edswitch.locked input{opacity:.5;cursor:default}
-.edsw b{display:block;color:var(--snow);font-size:var(--fs-sec);font-weight:600;line-height:1.3}.edsw small{display:block;font-size:var(--fs-meta);line-height:1.3;color:var(--powder)}
-.ednote{margin:0 0 var(--s2) calc(44px + var(--s3));font-size:var(--fs-meta);line-height:1.3;color:var(--powder)}   /* under a switch, lined up with its words */
+.edsw b{display:block;color:var(--snow);font-size:var(--fs-sec);font-weight:600;line-height:1.3}.edsw small{display:block;font-size:var(--fs-sec);line-height:1.3;color:var(--powder)}
+.ednote{margin:0 0 var(--s2) calc(44px + var(--s3));font-size:var(--fs-sec);line-height:1.3;color:var(--powder)}   /* under a switch, lined up with its words */
 @media (max-width:600px){
  .edrow{grid-template-columns:32px minmax(0,1fr) auto;grid-template-areas:"m n n" ". s v"}
  .edrow.edlink{grid-template-areas:"m n v"}
  .home.edit>.edtop,.home.edit>.edend{padding:var(--s2) var(--s3);margin-bottom:var(--s3)}}
 @media (prefers-reduced-motion:reduce){.edswitch input,.edswitch input::before{transition:none}}
-@media (max-width:600px){.need{grid-template-columns:44px 1fr}.need .go{grid-column:1 / -1;justify-content:center}.home>section,.home>.home-server{padding:var(--s2) var(--s3);margin-bottom:var(--s3)}}
+@media (max-width:600px){.need{grid-template-columns:44px minmax(0,1fr);align-items:start}.need .go{min-width:min(124px,100%)}.home>section,.home>.home-server{padding:var(--s2) var(--s3);margin-bottom:var(--s3)}.home>.home-server{padding-right:var(--s2)}}
 @media (prefers-reduced-motion:reduce){.need{animation:none}}
 /* Screen sizes (docs/ui-plan.md §14). Today is one column at every width (4.54.0). Ultrawide (2:1 or wider, 1800px+): the sections
    bar becomes a rail down the left edge (scene.css, after the bar's own rules), and content may run wider. Short screens (a phone on its
@@ -292,7 +308,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 /* Watch: trouble first (core.js troubleBlock, docs/home.md "Trouble first"). One block per broken thing, three plain lines, the
    declared fix as one press-and-hold button in the bolt's look. Compact rows for checks with no card; "What happened lately". */
 .trouble,.lately{position:relative;z-index:2;background:rgb(12 24 34 / .92);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border:1px solid var(--line);border-radius:14px;padding:var(--s2) var(--s4) var(--s3);margin-top:var(--s4);box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 8px 24px rgba(0,0,0,.26)}
-.trouble{border-color:var(--bad)}
+.trouble{border-color:var(--run)}.trouble:has(.tblock.alert){border-color:var(--bad)}
 .trouble>h2,.lately>h2{margin:var(--s2) 0;font-size:var(--fs-h2);font-weight:600;line-height:1.25}
 .tblock{position:relative;padding:var(--s3) 0;border-top:1px solid var(--line)}
 .tblock h3{margin:0;font-size:var(--fs-body);font-weight:600;line-height:1.35;color:var(--snow)}
@@ -300,10 +316,10 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .tl{margin:var(--s1) 0 0;font-size:var(--fs-sec);line-height:1.45;color:var(--snow);max-width:70ch}.tl b{color:var(--powder);font-weight:600}
 .fixbtn{margin-top:var(--s3);background:var(--bolt);color:#081118;border-color:var(--bolt)}.fixbtn:hover{border-color:#fff}
 .fixbtn.hold .hold-ring{background:conic-gradient(#081118 calc(var(--p,0) * 360deg),rgba(8,17,24,.3) 0)}
-.need .nb{min-width:0}.need .nb .tl{font-size:var(--fs-sec)}
+.need .nb{min-width:0}
 .need .nacts{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center;justify-content:flex-end}.need .nacts .fixbtn{margin-top:0}
 .need .nacts .knownbtn{white-space:nowrap}   /* "Mark as known": outlined like the other need buttons (the frost edge, below) */
-@media (max-width:600px){.need .nacts{grid-column:1 / -1;justify-content:stretch}.need .nacts>*{flex:1 1 auto;justify-content:center}}
+@media (max-width:600px){.need .nacts{grid-column:2;justify-content:flex-start}}   /* under the words, on their edge */
 .crows{list-style:none;margin:0 0 var(--s2);padding:var(--s1) var(--s3);background:var(--card);border:1px solid var(--line);border-radius:12px}
 .crow{display:flex;align-items:center;gap:var(--s3);min-height:var(--hit);padding:var(--s1) 0;border-top:1px solid var(--line)}.crow:first-child{border-top:0}
 .cdot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--frost)}
@@ -332,13 +348,9 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .devices .devbad{border:1px solid var(--bad)}.devwhy{display:block;color:var(--snow);margin-bottom:var(--s1);overflow-wrap:anywhere}
 .devices .empty a{display:inline-flex;align-items:center;min-height:var(--hit)}
 .devlist,.devmeta,.devices .empty{max-width:760px}
-.home>.devline{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);min-height:var(--hit);margin:0 0 var(--s4);
-  padding:var(--s1) var(--s4);border-radius:14px;background:rgb(12 24 34 / .9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(146,174,191,.16),inset 0 1px 0 rgba(196,241,232,.08);color:var(--snow);text-decoration:none;font-size:var(--fs-sec)}
-.home>.devline>b{font-size:var(--fs-sec);font-weight:600}
-.home>.devline:hover{background:var(--card)}
-.dchips{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}.dchip{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--snow)}
+.dchip{display:inline-flex;align-items:baseline;gap:7px;min-width:0;max-width:100%;overflow-wrap:anywhere;color:var(--snow);font-size:var(--fs-sec);line-height:1.4}
+.dchip>:is(.ddot,.dq){margin-left:2px}
 .ddot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--dc);box-shadow:0 0 0 2px color-mix(in srgb,var(--dc) 55%,#fff)}
-@media (max-width:600px){.home>.devline{padding:var(--s1) var(--s3);margin-bottom:var(--s3)}}
 .worksline{margin:var(--s2) 0 0;font-size:var(--fs-sec);line-height:1.4;color:var(--powder)}.worksline b{color:var(--ok);font-weight:600}
 .events{list-style:none;margin:0;padding:0}
 .ev{padding:var(--s2) 0 var(--s2) var(--s3);border-top:1px solid var(--line);box-shadow:inset 3px 0 0 var(--ok)}.ev:first-child{border-top:0}
@@ -380,15 +392,18 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .home>.needs.calm{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s2);padding:var(--s2) var(--s3);border:1px solid var(--server-border);background:var(--server-bg)}
 .needs.calm>h2.state{margin:0;font-size:var(--fs-body);line-height:1.4}
 .needs.calm>.home-server{flex:1 0 100%}   /* the server and its control on their own line */
-.needs.calm .nowname{color:var(--server-name);font-weight:600}
 .needs.calm>.needlist{flex:1 0 100%}.needs.calm>.needlist:empty{display:none}
-/* one line per section with news (home.js newsLines): its mark, its name with its line under it, the chevron; the whole row
-   is the link, 44 px or more */
+/* the devices, then one line per section (home.js box): its mark, its name and what it says on one line where there is room, the
+   chevron; the whole row is the link, 52 px or more */
 .newslist{list-style:none;margin:0;padding:0}.newslist>li+li{border-top:1px solid var(--line)}
-.qline{display:grid;grid-template-columns:28px minmax(0,1fr) 16px;align-items:center;gap:var(--s3);min-height:var(--hit);margin:0 calc(-1 * var(--s2));padding:var(--s2);border-radius:8px;color:var(--snow);text-decoration:none}
+.qline{display:grid;grid-template-columns:28px minmax(0,1fr) 16px;align-items:center;gap:var(--s3);width:calc(100% + 2 * var(--s2));min-height:52px;margin:0 calc(-1 * var(--s2));padding:var(--s1) var(--s2);border:0;border-radius:8px;color:var(--snow);text-align:left;text-decoration:none}
+.news p.qstill{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s1);margin:0;padding:var(--s1) 0;color:var(--powder);font-size:var(--fs-sec)}.qstill>span{margin-right:var(--s1)}
+.qstill a{display:inline-flex;align-items:center;min-width:var(--hit);min-height:var(--hit);padding:0 var(--s2);border-radius:8px;color:var(--snow);font-weight:600;overflow-wrap:anywhere;text-underline-offset:4px;text-decoration-color:var(--edge)}
+.qstill a:hover{background:var(--card);text-decoration-color:currentColor}   /* the sections with nothing new, by name: one press goes there */
+.qline.devline{grid-template-columns:minmax(0,1fr) 16px}
 .qline>img,.qline>svg:first-child{width:28px;height:28px}
-.qline .qw{min-width:0}.qline .qw b{display:block;font-size:var(--fs-body);font-weight:600;line-height:1.3}
-.qline .qt{display:block;color:var(--powder);font-size:var(--fs-sec);line-height:1.4;overflow-wrap:break-word}
+.qline .qw{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s3)}.qline .qw b{font-size:var(--fs-body);font-weight:600;line-height:1.3}
+.qline .qt{min-width:0;font-weight:400;color:var(--powder);font-size:var(--fs-sec);line-height:1.4;overflow-wrap:break-word}
 .qline:hover{background:var(--card)}.qline:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 .chev{width:16px;height:16px;flex:none;color:var(--powder)}
 section.persona.folded{margin-top:var(--s2)}

@@ -14,11 +14,16 @@ The host's two modes and their units live in one file on the host, never in the 
 The host rule: Argus only ever starts a switch unit (start --no-block), never a session unit itself. Starting a game session
 from a script while the desktop runs makes a hidden second session (a black screen until a reboot).
 
-probe(sc, name)              -> {"current": id | "unknown", "switching": id | None, "failed": id | None, "modes": [{"id", "label"}],
+probe(sc, name, until=None)  -> {"current": id | "unknown", "switching": id | None, "failed": id | None, "modes": [{"id", "label"}],
                                 "name"}, or None when off. ONE systemctl call for all four units, cached for CACHE_S seconds.
+                                sc None: systemctl gives no answer now, so it is not asked and the mode is unknown.
+                                until: when who asks stops waiting (reading.py); then it is what was read before, or unknown.
 switch(to, sc, sc_ok, name)  -> (HTTP code, ok, msg): one switch at a time, re-probed under its own lock.
 `sc` / `sc_ok` are the server's systemctl --user helpers (argus_ui.sc / sc_ok, with their 20 s timeout)."""
 import json, os, re, subprocess, sys, threading, time
+from datetime import datetime
+
+import reading
 
 ID = re.compile(r'^[a-z][a-z0-9-]{0,15}$')
 UNIT = re.compile(r'^[A-Za-z0-9@._:-]+$')
@@ -31,12 +36,13 @@ BUSY = ('activating', 'active', 'reloading')   # a switch_unit in one of these: 
 # the one show call asks for these. InactiveEnterTimestampMonotonic: when the unit last stopped (inactive or failed), on
 # CLOCK_MONOTONIC, the clock time.monotonic() reads on Linux; it tells a failure of this switch from an old one, and lets a
 # restarted Argus see a switch that ended a moment ago.
-PROPS = ('Id', 'ActiveState', 'SubState', 'InactiveEnterTimestampMonotonic')
+# ActiveEnterTimestamp: since when it runs, so since when the host is in that mode (by the wall clock: the other one stops while it sleeps).
+PROPS = ('Id', 'ActiveState', 'SubState', 'InactiveEnterTimestampMonotonic', 'ActiveEnterTimestamp')
 
 _cfg_lock = threading.Lock()
 _cfg = {'key': None, 'modes': None}
-_probe_lock = threading.Lock()            # the cache, the pending switch and _seed; never the server's LOCK
-_cache = {'at': None, 'modes': None, 'states': None}
+_seen = reading.Reading(CACHE_S)          # the four units: (when it was asked, their states)
+_probe_lock = threading.Lock()            # the pending switch and _seed; never the server's LOCK, and never held while systemctl is asked
 _pending = {}                             # {'to': id, 'at': monotonic seconds}: a start this server sent (noted just before it), or one _seed found
 _seed = [True]                            # the next probe looks for a switch that ended a moment ago (Argus restarted, or the file changed, mid-switch)
 _switch_lock = threading.Lock()           # one switch at a time
@@ -97,7 +103,8 @@ def config():
                 why = e.strerror if isinstance(e, OSError) and e.strerror else e
                 print(f'argus-ui: {os.path.basename(path)}: {why}; the Desktop / Game pill is off', file=sys.stderr, flush=True)
         _cfg.update(key=key, modes=modes)
-    with _probe_lock: _cache.update(at=None, modes=None, states=None); _pending.clear(); _seed[0] = True
+    _seen.forget()
+    with _probe_lock: _pending.clear(); _seed[0] = True
     return modes
 
 
@@ -119,11 +126,12 @@ def parse_show(text, units):
     return {d['Id']: d for d in blocks if d.get('Id') in units}
 
 
-def show(modes, sc):
-    """The four units' states in ONE systemctl call; {} when systemctl fails or hangs (then the mode is unknown)."""
+def show(modes, sc, now, until=None):
+    """(when they were asked for, the four units' states) in ONE systemctl call; no states when systemctl fails, hangs or is not
+    to be asked (sc None): then the mode is unknown."""
     us = unit_list(modes)
-    try: return parse_show(sc('show', *us, *[x for p in PROPS for x in ('-p', p)]), us)
-    except Exception: return {}
+    try: return _seen.get(lambda: (now, parse_show(sc('show', *us, *[x for p in PROPS for x in ('-p', p)]), us)), until, now) if sc else (now, {})
+    except Exception: return now, {}
 
 
 def busy(d):
@@ -138,8 +146,14 @@ def ended(d):
     return us / 1e6 if us > 0 else None
 
 
-def compute(modes, states, now):
-    """(current, switching, failed) from the units' states and the pending switch. Call with _probe_lock held.
+def entered(d):
+    """Since when the unit runs, as an ISO time; None when systemd does not say ("Thu 2026-12-24 09:05:12 MST", the host's own time)."""
+    try: return datetime.strptime(' '.join(d['ActiveEnterTimestamp'].split()[1:3]), '%Y-%m-%d %H:%M:%S').astimezone().isoformat(timespec='minutes')
+    except (KeyError, AttributeError, ValueError): return None
+
+
+def compute(modes, states, asked, now):
+    """(current, switching, failed) from the units' states, `asked` for when, and the pending switch. Call with _probe_lock held.
     Ages below 0 (a note or a unit's stop newer than `now`, which was read a moment before) count as fresh."""
     st = lambda u: states.get(u) or {}
     on = [m['id'] for m in modes if st(m['active_unit']).get('ActiveState') in ON]
@@ -156,7 +170,7 @@ def compute(modes, states, now):
     p = dict(_pending)
     if p:
         t, bad = end.get(p['to'], (None, False))
-        if (p['to'] == current or now - p['at'] >= PENDING_S or p['to'] not in end
+        if ((p['to'] == current and asked >= p['at']) or now - p['at'] >= PENDING_S or p['to'] not in end      # states from before the switch say nothing about it
                 or (bad and t is not None and t >= p['at'])):      # its switch unit failed after this switch began: it is over
             _pending.clear()
         elif switching is None: switching = p['to']
@@ -167,20 +181,19 @@ def compute(modes, states, now):
     return current, switching, failed
 
 
-def probe(sc, name, now=None):
+def probe(sc, name, now=None, until=None):
     """What the pill shows, or None when the feature is off. Cached for CACHE_S seconds; never holds the server's LOCK."""
     modes = config()
     if not modes: return None
-    with _probe_lock:
-        t = time.monotonic() if now is None else now     # read under the lock: a note switch() wrote meanwhile is never newer
-        fresh = _cache['modes'] is modes and _cache['at'] is not None and 0 <= t - _cache['at'] < CACHE_S
-        if not fresh: _cache.update(at=t, modes=modes, states=show(modes, sc))
-        current, switching, failed = compute(modes, _cache['states'], t)
-    return {'current': current, 'switching': switching, 'failed': failed, 'modes': [{'id': m['id'], 'label': m['label']} for m in modes], 'name': name}
+    t = time.monotonic() if now is None else now
+    asked, states = show(modes, sc, t, until)
+    with _probe_lock: current, switching, failed = compute(modes, states, asked, t)
+    unit = next((m['active_unit'] for m in modes if m['id'] == current), None)
+    since = entered(states.get(unit) or {})
+    return {'current': current, 'since': since, 'switching': switching, 'failed': failed, 'modes': [{'id': m['id'], 'label': m['label']} for m in modes], 'name': name}
 
 
-def clear_cache():
-    with _probe_lock: _cache.update(at=None, modes=None, states=None)
+def clear_cache(): _seen.forget()
 
 
 def short(err):
@@ -203,18 +216,18 @@ def switch(to, sc, sc_ok, name, now=None):
         if p['switching']: return 409, False, f'{name} is already switching to {label.get(p["switching"], p["switching"])} mode.'
         if p['current'] == 'unknown': return 409, False, f"Can't tell which mode {'the server' if name == 'The server' else name} is in right now. Try again in a minute."
         if p['current'] == to: return 200, True, f'Already in {m["label"]} mode.'
-        with _probe_lock: d = (_cache['states'] or {}).get(m['switch_unit']) or {}
+        at = time.monotonic() if now is None else now
+        d = show(modes, sc, at)[1].get(m['switch_unit']) or {}
         if d.get('ActiveState') == 'active' and d.get('SubState') == 'exited':      # RemainAfterExit=yes: a start would do nothing
             return 409, False, f"{name} can't switch to {m['label']} mode: its switch unit stays active after it runs (RemainAfterExit=yes), so a start would do nothing."
-        at = time.monotonic() if now is None else now
-        with _probe_lock:                      # the note goes in BEFORE the start: no page ever sees the unit started and no note
-            _cache.update(at=None, modes=None, states=None); _pending.clear(); _pending.update(to=to, at=at)
+        with _probe_lock: _pending.clear(); _pending.update(to=to, at=at)       # the note goes in BEFORE the start: no page ever sees the unit started and no note
+        clear_cache()
         timed_out = False
         try: ok, err = sc_ok('start', '--no-block', m['switch_unit'])
         except subprocess.TimeoutExpired: ok, err, timed_out = False, '', True
         except Exception: ok, err = False, 'systemctl could not be run'
+        clear_cache()
         with _probe_lock:
-            _cache.update(at=None, modes=None, states=None)
             # refused: nothing is switching. No answer in 20 s: the start may still have been queued (--no-block), so the note
             # stays and a second press is refused until the mode shows up or PENDING_S pass.
             if not ok and not timed_out and _pending.get('to') == to and _pending.get('at') == at: _pending.clear()

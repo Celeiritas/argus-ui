@@ -58,7 +58,7 @@ def wrapper(name, script):
     return os.path.join(FX, name)
 
 # three server plugins whose status says they need him: mentor (always quiet), throne (Zeus: never quiet, 4.50.1) and
-# memory (quiet once switched off). This memory has no summary_line, so backups_line() raises unless it is quiet.
+# memory (quiet once switched off).
 NEEDY = textwrap.dedent('''
     def get(path, query, ctx, who=None):
         if path == 'status': return 200, {'line': '3 waiting', 'needs': True, 'action': 'Look now', 'count': 3}
@@ -182,14 +182,6 @@ class File(unittest.TestCase):
         self.assertEqual(a.quiet.switchable(['throne', 'memory', 'throne']), ['memory'])
         self.assertEqual(a.quiet.switchable('not a list'), 'not a list', 'left for today.clean to refuse')
 
-    def test_mnemosyne_off_leaves_the_backup_line_out_of_the_summary(self):
-        # this fixture's Memory has no summary_line: while it reminds him, backups_line() asks it (and says it cannot)
-        with self.assertRaises(LookupError): a.backups_line()
-        T.save({'quiet': ['memory']})
-        self.assertEqual(a.backups_line(), '', 'switched off: no backup line in the 08:00 summary')
-        T.save({})
-        with self.assertRaises(LookupError): a.backups_line()
-
 
 class Route(unittest.TestCase):
     """POST api/today and the state, on a real server."""
@@ -225,8 +217,9 @@ class Route(unittest.TestCase):
 
     def test_a_switched_off_section_never_needs_him(self):
         code, st = self.req('GET', 'api/memory/status')
-        self.assertTrue(st['needs'])
+        self.assertTrue(st['needs']); self.assertEqual(sorted(a.statuses()), ['memory', 'throne'], 'what the 08:00 summary asks: never Mentor')
         self.save({'quiet': ['memory']})
+        self.assertEqual(list(a.statuses()), ['throne'], 'switched off: not in the summary either')
         code, st = self.req('GET', 'api/memory/status')
         self.assertEqual((st['needs'], st.get('action', ''), st.get('count')), (False, '', None), st)
         self.assertEqual(st['line'], '3 waiting', 'its tile keeps its own line')

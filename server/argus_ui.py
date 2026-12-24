@@ -3,11 +3,12 @@
 #   Open it at http://<host>:8095, or anywhere on your tailnet with:  tailscale serve --bg --set-path /argus http://127.0.0.1:8095
 # Powers on the page: Medusa freezes/thaws a task (stop + pause its timer; thaw restores it), Zeus's bolt runs/restarts it.
 # Which agents exist, their names and the page title come from the theme (static/theme.json).
-import json, os, re, socket, subprocess, sys, threading, mimetypes, ipaddress, importlib.util, inspect, traceback, types
+import contextlib, json, os, re, socket, subprocess, sys, threading, time, mimetypes, ipaddress, importlib.util, inspect, traceback, types
 from urllib.parse import urlsplit, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import formatdate, parsedate_to_datetime
+from html import escape
 
 PORT = int(os.environ.get('ARGUS_PORT', 8095))
 BIND = os.environ.get('ARGUS_BIND', '127.0.0.1')        # this machine only (tailscale serve passes requests on); 0.0.0.0 only on purpose
@@ -24,8 +25,10 @@ import sky          # weather for the background scene (sky.py; fetched server-s
 import watch        # "works, not just runs": checks.json, the mount table, one event per change (watch.py, docs/checks.md)
 import identity     # who is asking: Tailscale Serve's login (trusted only from Serve's own connection) and the people file (docs/people.md)
 import push, summary  # phone alerts (Web Push) and the daily summary (docs/phone-alerts.md)
+import needs        # what needs the owner: the one list Today, the bar, Argus's page and the summary read (needs.py, docs/home.md)
 import notify       # the events file those changes go to (notify.py); api/events reads it for Watch's "What happened lately"
 import quiet        # what keeps still: quiet sections (Mentor) and tasks marked "Known, low priority" (quiet.py, docs/home.md)
+import reading      # one answer for everyone who asks: the tasks here, the mode in modes.py (reading.py)
 import modes        # Desktop / Game mode: the pill at the top and POST api/mode, set up in modes.json on the host (modes.py, docs/modes.md)
 import today        # the owner's own Today: tiles, Open's links, reminders per section; POST api/today (today.py, docs/home.md)
 import devices      # the device list on Watch and its line on Today, set up in devices.json on the host (devices.py, docs/devices.md)
@@ -45,6 +48,27 @@ PKEYS = [p[0] for p in PERSONAS]
 RENAMED = {str(k): v for k, v in (THEME.get('renamed_prefixes') or {}).items()
            if re.fullmatch(r'[a-z][a-z0-9]{0,31}', str(k)) and str(k) not in PKEYS and v in PKEYS}
 PAGES = ['olympus', 'home', 'phone']   # sections that are not agents: the Olympus playground, Home (docs/home.md), Phone alerts (docs/phone-alerts.md)
+# A section that belongs to a god is called by the god's name, and only that, everywhere: the bar, the strip, More, its tile, its
+# page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and whose
+# medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. Sections without a god
+# (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0. For Search (web/js/find.js): `does`,
+# one line that says what it is for (without it, the plugin's subtitle), and `found_by`, the plain words it is found by, the name it had
+# before 4.45.0 first ("Watch", "Study", "Approvals", "Backups", "Playground"). `go`: its button on Today, where "Open <name>" says too little. The page gets these in its state (core.js WORDS), so the
+# heading the server writes and the names the page writes come from one table.
+WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'found_by': ['Home', 'needs', 'news']},
+         'argus': {'god': 'argus', 'name': 'Argus', 'does': 'Is everything running? Tasks, programs, drives and devices', 'found_by': ['Watch', 'jobs', 'services', 'errors', 'failed', 'logs', 'status', 'restart', 'pause']},
+         'mentor': {'god': 'mentor', 'name': 'Mentor', 'does': 'Short lessons, and questions that help you remember them', 'found_by': ['Study', 'learn', 'cards', 'quiz', 'practice']},
+         'throne': {'god': 'zeus', 'name': 'Zeus', 'does': 'New versions that wait for your yes', 'found_by': ['Approvals', 'approve', 'deploys', 'updates', 'install', 'undo']},
+         'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'go': 'See backups', 'found_by': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
+         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'The game controllers that are connected, and what each can do', 'found_by': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
+         'olympus': {'name': 'Olympus', 'does': 'A playground: powers, weather and seasons', 'found_by': ['Playground', 'lightning', 'sky', 'trees']},
+         'phone': {'name': 'Phone alerts', 'does': 'What may buzz your phone, and which devices get it', 'found_by': ['notifications', 'push', 'messages', 'summary']},
+         'mail': {'does': 'Your inbox, to read only', 'found_by': ['email', 'letters', 'messages']},
+         'mealie': {'does': 'The meals and recipes of this week', 'found_by': ['food', 'dinner', 'cooking', 'shopping']},
+         'mnemosyne-wall': {'does': 'Your whole library on its shelves', 'found_by': ['books', 'papers', 'reading']},
+         'ariad-node': {'found_by': ['map', 'threads', 'tracker', 'boards', 'notes', 'ideas', 'decisions']},
+         'chiron': {'does': 'Your workouts and how they go', 'found_by': ['training', 'gym', 'exercise', 'fitness']},
+         'spartamelee': {'does': 'Your fighting game, to play here', 'found_by': ['game', 'fighter']}}
 # sections that changed their address: an old bookmark to <base>/pads lands on Controllers (renamed in 4.33.0); the agents the
 # 4.48.0 naming retired land where their work went (Heracles' workouts: Chiron; Hephaestus' workshop: Controllers, the section Daedalus names), the two
 # with no work on Today. A redirect only to a place that exists (an agent, a page or a plugin), and never over a plugin's id.
@@ -70,6 +94,8 @@ mimetypes.add_type('model/gltf-binary', '.glb'); mimetypes.add_type('application
 mimetypes.add_type('application/wasm', '.wasm'); mimetypes.add_type('font/woff2', '.woff2')
 SERVER_PLUGINS = {}      # id -> the loaded plugin.py module (load_server_plugins, at startup)
 PLUGIN_LOCKS = {}        # id -> lock: one POST at a time per plugin, like the powers' LOCK
+STATUS_LOCKS = {}        # id -> lock: one status call at a time per plugin (alone())
+STATUS_WAIT = 6          # seconds a status waits for the one before it: longer than a slow plugin takes (Mail 5), shorter than the page waits (12)
 PLUGIN_DIR = {}          # id -> the folder its plugin.py was loaded from (bundled or yours)
 PLUGIN_BODY = {}         # id -> its POST size limit ("max_body" in plugin.json, 4.23.0)
 
@@ -117,8 +143,9 @@ def manifest(pid, d):
 
 def check_manifest(pid, d):
     """(manifest, '') for a valid plugin folder, else (None, why): why in plain words for the log (note_skip). why is ''
-    for a folder that is not meant as a plugin: one without plugin.json, or a hidden one (.set-aside-..., .git)."""
-    if pid.startswith('.') or not os.path.isfile(os.path.join(d, 'plugin.json')): return None, ''
+    for a folder that is not meant as a plugin: one without plugin.json, a hidden one (.git), or one that was set aside
+    (<id>.set-aside-<date>, as Ariad-Node's install does with the one before)."""
+    if pid.startswith('.') or '.set-aside-' in pid or not os.path.isfile(os.path.join(d, 'plugin.json')): return None, ''
     if not PLUGIN_ID.fullmatch(pid):                                   # fullmatch: "$" alone lets a final newline through
         return None, 'its folder name is not a plugin id (a lowercase letter, then up to 31 of a-z, 0-9 and -)'
     if pid in RESERVED or pid in PAGES: return None, "its id is the name of one of LeafyGrove's own pages or addresses"
@@ -193,7 +220,7 @@ def plugins():
     return sorted(found, key=lambda p: (p['order'], p['name']))
 
 def plugin_ctx(pid, d):
-    # what a server plugin gets at init(ctx); each request gets a copy with .headers added (H.plugin_call)
+    # what a server plugin gets at init(ctx); each call gets a copy with .headers added (ask_plugin)
     try:
         with open(os.path.join(STATIC, 'VERSION')) as f: v = f.read().strip()
     except OSError: v = 'dev'
@@ -203,18 +230,83 @@ def plugin_ctx(pid, d):
 def plugin_jobs(prefix=''):
     """ctx.jobs(prefix): the tasks Watch shows (state, last, next, frozen ...) whose unit starts with prefix, so a server
     plugin reads what LeafyGrove already collects instead of running systemctl itself (Memory reads mnemosyne-*)."""
-    fz = frozen()
-    return collapse([info(u, fz) for u in units() if u.startswith(str(prefix))])
+    fz, seen = frozen(), tasks(reading.page_limit())
+    return collapse([info(u, fz, seen) for u in seen if u.startswith(str(prefix))])
 
-def backups_line():
-    """The daily summary's one backups line (server/summary.py), straight from the Memory plugin's own view and rules
-    (summary_line there), so the backup folders are read once, by the plugin. '' when backups are fine. LookupError when
-    Memory is not loaded (or is too old to have the line): the summary then goes out without it and says so once.
-    '' too while Memory's section is quiet (quiet.py)."""
-    if quiet.is_quiet('memory'): return ''
-    p = SERVER_PLUGINS.get('memory')
-    if p is None or not callable(getattr(p, 'summary_line', None)): raise LookupError('the Memory plugin is not loaded')
-    return p.summary_line(p.view(plugin_ctx('memory', PLUGIN_DIR['memory'])))
+@contextlib.contextmanager
+def alone(pid):
+    """A plugin's status, one call at a time. Every open page asks for it every 15 s and gives up on a slow one, but the call
+    itself goes on: a plugin that hangs (a read on a drive that is gone) would keep one more thread and connection each time,
+    until none is left for anyone (MAX_CONNECTIONS)."""
+    if not STATUS_LOCKS[pid].acquire(timeout=STATUS_WAIT): raise TimeoutError(f'its last status call has not ended after {STATUS_WAIT} s more')
+    try: yield
+    finally: STATUS_LOCKS[pid].release()
+
+def plugin_has(pid, verb): return callable(getattr(SERVER_PLUGINS[pid], verb, None))
+
+def ask_plugin(pid, verb, path, arg, who, headers=None):
+    """api/<id>/<path> -> what the plugin's get(path, query, ctx[, who]) or post(path, body, ctx[, who]) answers (plugin_has()
+    says whether it has that function). who goes on every call to a function that takes it, never None."""
+    fn = getattr(SERVER_PLUGINS[pid], verb)
+    ctx = plugin_ctx(pid, PLUGIN_DIR[pid]); ctx.headers = headers or {}
+    way = H.takes_who(fn)
+    args, kw = (path, arg, ctx) + ((dict(who),) if way == 'pos' else ()), ({'who': dict(who)} if way == 'kw' else {})
+    with PLUGIN_LOCKS[pid] if verb == 'post' else alone(pid) if path == 'status' else contextlib.nullcontext(): return fn(*args, **kw)
+
+def plugin_answer(res):
+    """(status, object) as a plugin answered it -> (status, object, its JSON); anything else raises."""
+    code, obj = res
+    if not isinstance(code, int) or not 100 <= code <= 599: raise ValueError(f'status {code!r} is not an HTTP status')
+    return code, obj, json.dumps(obj)
+
+def plugin_failed(pid, verb, path):
+    print(f'argus-ui: server plugin {pid} failed on {verb.upper()} {path}\n{traceback.format_exc()}', file=sys.stderr, flush=True)
+
+def section_status(pid, who, query=None, headers=None):
+    """A section's status (docs/home.md "status v2"), checked: its line (or null), needs, a verb-first action. Never an error."""
+    r, broke = None, False
+    try:
+        if plugin_has(pid, 'get'): r = plugin_answer(ask_plugin(pid, 'get', 'status', query or {}, who, headers))
+    except Exception: plugin_failed(pid, 'get', 'status'); broke = True
+    d = r[1] if r and 200 <= r[0] < 300 else None
+    # it raised, hangs, answered 500, nothing or something else than a status, needs him but not what for, or says so itself:
+    # "failed", so the page keeps what it last said instead of taking it for a section with nothing to say (4.79.0)
+    failed = broke or bool(r) and (r[0] >= 500 or r[0] < 300 and (not d or not isinstance(d, dict) or d.get('needs') is True and not d.get('line') or d.get('failed') is True))
+    if failed or not d: d = {}
+    line, act, n = d.get('line'), d.get('action'), d.get('count')
+    out = {'line': clip(line, 160) if line else None, 'needs': bool(line) and d.get('needs') is True, 'action': clip(act, 32) if line and act else ''}   # cut at a word (4.45.0)
+    if line and isinstance(n, int) and not isinstance(n, bool) and n >= 0: out['count'] = min(n, 9999)   # how many wait (the bar shows "2")
+    if failed: out['failed'] = True
+    if line and d.get('news') is False: out['news'] = False      # its line is nothing new (docs/leafy-plugin.md)
+    if who['role'] == 'owner' and quiet.is_quiet(pid):   # a quiet section keeps its line, never needs him (quiet.py)
+        out.update(needs=False, action=''); out.pop('count', None)
+    return out
+
+STATUS_LIMIT = 12        # seconds a section gets to answer, as on the page (core.js askServer)
+
+def statuses():
+    """{section: its status}, every section asked at once as the owner's page asks them. A quiet one is left out: it never
+    needs him. One that has not answered in time counts as failed, and its thread ends with its call."""
+    found, asked = {}, [p['id'] for p in plugins() if p['kind'] == 'server' and not quiet.is_quiet(p['id'])]
+    def ask(pid): found[pid] = section_status(pid, identity.YOU)
+    threads = [threading.Thread(target=ask, args=(pid,), daemon=True) for pid in asked]
+    for t in threads: t.start()
+    end = time.monotonic() + STATUS_LIMIT
+    for t in threads: t.join(max(0, end - time.monotonic()))
+    return {pid: found.get(pid, {'failed': True}) for pid in asked}
+
+def needs_now():
+    """(what needs the owner now, how many parts did not answer), for the daily summary, which runs without a page open. The
+    parts are the sections, and Argus himself while there is something he has no answer about (state()'s `unseen`)."""
+    st = state(); said = statuses()       # in this order: the state waits for a slow systemctl, and the sections then have what it read
+    return needs.collect(st, said), sum(1 for s in said.values() if s.get('failed')) + bool(st['unseen'])
+
+def left_out():
+    """An alert (as alerts() gives them) for each plugin folder that plugins() leaves out, with note_skip's reason: its section is
+    gone, so nothing else would say so. A quiet section never needs him."""
+    with SKIP_LOCK: skipped = [(os.path.basename(d), why) for d, why in SKIPPED.items()]
+    return [dict(file='folder-' + pid, job='argus-plugins', level='alert', since='', link='', message=f'"{pid[:40]}" is not in LeafyGrove now: {why}.')
+            for pid, why in skipped if not quiet.is_quiet(pid)]
 
 def load_server_plugins():
     """Import each server plugin's plugin.py by path and call its init(ctx) once. One that fails is logged and
@@ -231,8 +323,21 @@ def load_server_plugins():
         except Exception:
             print(f'argus-ui: skipped server plugin {pid}: it failed to load\n{traceback.format_exc()}', file=sys.stderr, flush=True)
             SERVER_FAILED.add(pid); continue
-        SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
+        SERVER_PLUGINS[pid] = mod; PLUGIN_LOCKS[pid] = threading.Lock(); STATUS_LOCKS[pid] = threading.Lock(); PLUGIN_DIR[pid] = d; PLUGIN_BODY[pid] = p['max_body']
         print(f'argus-ui: loaded server plugin {pid} {p["version"]}'.rstrip() + (' (bundled)' if p['bundled'] else ''), file=sys.stderr, flush=True)
+
+def no_tasks(e):
+    """The alert (as alerts() gives them) for a systemctl that failed: an empty list of tasks must never pass for a calm server."""
+    print(f'argus-ui: the tasks could not be read: {e}', file=sys.stderr, flush=True)
+    return dict(file='tasks', job='argus-tasks', level='alert', since='', link='', message='Argus could not read the tasks on this server.')
+
+def not_started():
+    """An alert (as alerts() gives them) for each server plugin that failed to load at start: its section is gone, so nothing else
+    would say so. A quiet section never needs him, and a folder taken away since is not missed."""
+    dirs = plugin_dirs()
+    ps = [manifest(i, dirs[i]) for i in sorted(SERVER_FAILED & set(dirs)) if not quiet.is_quiet(i)]
+    return [dict(file='section-' + p['id'], job='argus-' + p['id'], level='alert', since=STARTED.astimezone().isoformat(timespec='seconds'), link='',
+                 message=f"{p['name']} did not start, so it is not in LeafyGrove now. LeafyGrove's log says why.") for p in ps if p and p['kind'] == 'server']
 
 # Headers on every plugin file: a sandboxed, opaque origin (even when opened in its own tab) that can't
 # read Argus's state or post to its powers, plus CORS so its own module scripts and fetches still load.
@@ -369,15 +474,16 @@ def alerts(sections):
         found.append(dict(file=n, job=job, level=level, message=msg.strip()[:300], since=str(a.get('since') or '')[:40], link=link))
     return sorted(found, key=lambda a: (a['since'], a['file']))
 
-def run(*a):
-    return subprocess.run(a, capture_output=True, text=True, timeout=20).stdout
+def run(*a, check=False):
+    return subprocess.run(a, capture_output=True, text=True, timeout=20, check=check).stdout
 
 def run_ok(*a):
     r = subprocess.run(a, capture_output=True, text=True, timeout=20)
     return r.returncode == 0, (r.stderr or r.stdout).strip()
 
-def sc(*a):
-    return run(SYSTEMCTL, '--user', *a)
+def sc(*a, check=False):
+    # check: an error ends in an exception; without it the answer is only the words (`is-active` ends with 3 for "inactive")
+    return run(SYSTEMCTL, '--user', *a, check=check)
 
 def sc_ok(*a):
     return run_ok(SYSTEMCTL, '--user', *a)
@@ -391,7 +497,7 @@ def health():
     return {'ok': True, 'version': v, 'uptime_s': int((datetime.now() - STARTED).total_seconds())}
 
 def units():
-    out = sc('list-unit-files', '--type=service', '--no-legend')
+    out = sc('list-unit-files', '--type=service', '--no-legend', check=True)       # an error is not "no tasks"
     us = set()
     for l in out.splitlines():
         if not l.strip(): continue
@@ -412,11 +518,24 @@ def hb(n):
         n /= 1024
     return '-'
 
-def when(ts):
-    # compact: "9:20 AM" today, "Sat 8:52 PM" within a week, "Oct 25" further out
-    try:
-        d = datetime.strptime(' '.join(ts.split()[1:3]), '%Y-%m-%d %H:%M:%S')
-    except Exception: return ''
+def stamp(ts):
+    # systemd's "Sun 2026-10-18 09:20:44 MDT" as a datetime; None for '' and anything else
+    try: return datetime.strptime(' '.join(ts.split()[1:3]), '%Y-%m-%d %H:%M:%S')
+    except (AttributeError, ValueError): return None
+
+SPAN = {'us': 1e-6, 'ms': 1e-3, 's': 1, 'min': 60, 'h': 3600, 'd': 86400, 'w': 604800, 'month': 2629800, 'y': 31557600}     # as systemd writes a length of time
+
+def next_run(t):
+    """When a timer (its props) starts its task next, or None. One that counts from the last run (OnUnitActiveSec=) has no clock
+    time: systemd says how long after the computer's start, on the clock time.monotonic() reads on Linux."""
+    span = re.findall(r'([\d.]+)(us|ms|s|min|h|d|w|month|y)\b', t.get('NextElapseUSecMonotonic', ''))      # '' for "infinity" and "0": never
+    due = [stamp(t.get('NextElapseUSecRealtime', '')),
+           datetime.now() + timedelta(seconds=sum(float(n) * SPAN[u] for n, u in span) - time.monotonic()) if span else None]
+    return min(filter(None, due), default=None)
+
+def when(d):
+    # compact: "9:20 AM" today, "Sat 8:52 PM" within a week, "Oct 25" further out; '' for None
+    if not d: return ''
     now = datetime.now(); t = d.strftime('%I:%M %p').lstrip('0')
     if d.date() == now.date(): return t
     if abs((d - now).days) < 6: return d.strftime('%a ') + t
@@ -475,27 +594,46 @@ def started(ts):
 def has_timer(u):
     return props(u + '.timer', 'LoadState').get('LoadState') == 'loaded'
 
-def info(u, fz):
-    p = props(u + '.service', 'Result', 'ActiveState', 'ExecMainExitTimestamp', 'ExecMainStartTimestamp',
-              'MemoryPeak', 'IOWriteBytes', 'Description', 'Type', 'ExecMainStatus')
-    timer = has_timer(u)
-    t = props(u + '.timer', 'NextElapseUSecRealtime', 'ActiveState') if timer else {}
+TASK_PROPS = ('Id', 'LoadState', 'Result', 'ActiveState', 'SubState', 'ExecMainExitTimestamp', 'ExecMainStartTimestamp', 'ExecMainStatus', 'MemoryPeak',
+              'IOWriteBytes', 'Description', 'Type', 'UnitFileState', 'NextElapseUSecRealtime', 'NextElapseUSecMonotonic')
+
+def read_tasks():
+    """{task: (its service's properties, its timer's)} as systemd has them now: the list of tasks, then one call for all of them."""
+    us = units(); names = [f'{u}.{kind}' for u in us for kind in ('service', 'timer')]
+    shown = modes.parse_show(sc('show', *names, '-p', ','.join(TASK_PROPS), check=True), names) if us else {}
+    return {u: (shown.get(u + '.service', {}), shown.get(u + '.timer', {})) for u in us}
+
+TASKS_CACHE = float(os.environ.get('ARGUS_TASKS_CACHE') or 5)     # seconds: as long as a page takes to open and its sections to answer
+
+TASKS_SEEN = reading.Reading(TASKS_CACHE)
+
+def forget_tasks(): TASKS_SEEN.forget()       # whenever something here may have changed a task
+
+def tasks(until=None): return TASKS_SEEN.get(read_tasks, until)
+
+def info(u, fz, seen):
+    p, t = seen[u]; timer = t.get('LoadState') == 'loaded'
     if u in fz: state = 'frozen'
     elif p.get('ActiveState') in ('active', 'activating', 'reloading'): state = 'running'
     elif p.get('ActiveState') == 'failed' or p.get('Result') not in ('success', '', None): state = 'failed'
     elif not p.get('ExecMainExitTimestamp') and not p.get('ExecMainStartTimestamp'): state = 'never'
     else: state = 'ok'
     reg, base = registry(u)
+    base = base if reg.get('transient') is True and base != u else ''
+    # a job that runs once and ends (a oneshot, one started with systemd-run) is busy while it is at it, not "always on"; a
+    # oneshot that stays "active" after its work (RemainAfterExit) has ended
+    once = p.get('SubState') != 'exited' and (base or p.get('Type') == 'oneshot' or p.get('UnitFileState') == 'transient')
     persona, prefix = owner_of(u)
+    due = when(next_run(t)) if timer else ''
     if u in fz: nxt = 'paused by Medusa'
-    elif timer: nxt = when(t.get('NextElapseUSecRealtime', '')) or 'paused'
-    else: nxt = 'always on' if state == 'running' else 'manual'
+    elif timer: nxt = due or 'paused'
+    else: nxt = 'always on' if state == 'running' and not once else 'manual'
     return dict(job=u, persona=persona, name=u[len(prefix) + 1:], state=state,
-                last=when(p.get('ExecMainExitTimestamp') or p.get('ExecMainStartTimestamp', '')) or '—',
+                last=when(stamp(p.get('ExecMainExitTimestamp') or p.get('ExecMainStartTimestamp'))) or '—',
                 next=nxt, mem=hb(p.get('MemoryPeak')), wrote=hb(p.get('IOWriteBytes')),
                 notes=reg.get('notes', '') or p.get('Description', ''), canfreeze=u not in NEVER_FREEZE, canrun=True,
                 restarts=bolt_verb(timer, p.get('Type')) == 'restart',     # its button says Restart (always on) or Run: bolt()'s own choice
-                frozen_at=fz.get(u, {}).get('at', ''), base=base if reg.get('transient') is True and base != u else '',
+                frozen_at=fz.get(u, {}).get('at', ''), base=base, retry=due if state == 'failed' else '',     # when its timer tries it again
                 started=started(p.get('ExecMainStartTimestamp', '')),
                 result=p.get('Result', ''), status=p.get('ExecMainStatus', ''))     # how it failed: the known mark's fingerprint (quiet.py)
 
@@ -546,6 +684,15 @@ def read_json(path):
         with open(path, encoding='utf-8') as f: return json.load(f)
     except (OSError, ValueError): return None
 
+TASKS = os.path.expanduser(os.environ.get('ARGUS_TASKS') or '~/.config/argus-ui/tasks.json')
+
+def task_words():
+    """The owner's own words for his tasks (docs/home.md "Plain names for tasks"): {task: {"title", "about"}} from tasks.json.
+    A missing or broken file, and anything in it that is not text, is no words: the task keeps its own name."""
+    raw = read_json(TASKS)
+    return {job: {k: clip(v[k], n) for k, n in (('title', 40), ('about', 160)) if isinstance(v.get(k), str)}
+            for job, v in (raw.items() if isinstance(raw, dict) else ()) if isinstance(v, dict)}
+
 def media():
     """Today's Open rows for the players: media.json is {"jellyfin": "<address>", "audiobookshelf": "<address>", "mealie": ...}, each an
     http:// or https:// address (a player on the tailnet or the LAN is often plain http). Other keys, other kinds of address
@@ -566,37 +713,32 @@ def server_name():
     return v[:40] or 'The server'
 
 def game_guard():
-    """(a game runs, the tasks the guard paused). Medusa's game guard writes frozen-by-me.json (what it paused) and its alert
+    """(a game runs, the tasks the guard paused, its record could be read: with none there it has nothing to say, which counts). Medusa's game guard writes frozen-by-me.json (what it paused) and its alert
     file while a game runs and clears both after (docs/memory.md); either one counts. Nothing else is taken as a game."""
-    mine = read_json(GAMEGUARD)
+    mine = read_json(GAMEGUARD); read = isinstance(mine, list)
     mine = [u for u in mine if isinstance(u, str) and u] if isinstance(mine, list) else []
-    return bool(mine) or os.path.isfile(os.path.join(ALERTS, 'medusa-gameguard.json')), mine
+    return bool(mine) or os.path.isfile(os.path.join(ALERTS, 'medusa-gameguard.json')), mine, read or not os.path.lexists(GAMEGUARD)
 
 def plain_task(persona, name):
     # a task in the line's words: Ollama is the local AI; any other by its agent and its name as Watch shows it ("Hermes media")
-    if name.split('-')[-1] == 'ollama': return 'the local AI'
+    if name.split('-')[-1] == 'ollama': return 'Local AI'
     who = next((n for k, n, _ in PERSONAS if k == persona), persona.capitalize())
     return f'{who} {name}'.strip()
 
-def and_list(xs): return xs[0] if len(xs) == 1 else ', '.join(xs[:-1]) + ' and ' + xs[-1]
-def few(xs): return and_list(xs) if len(xs) <= 3 else ', '.join(xs[:3]) + f' and {len(xs) - 3} more'
-
-def now_line(jobs, ws, name=None):
-    """One line on what the server is doing now, only from what it already knows: the game guard's record, the runs in
-    progress (a timer's run or a transient job's; an always-on service is not "busy") and the watch's restarts.
-    "<name>: calm" / "<name>: busy with Hermes media" / "<name>: a game is running, the local AI is paused". One colon, after
-    the name: the parts are joined with "; ". state() passes the name it also sends as now_name, so the page can colour the
-    name and the words apart (4.45.0) without splitting the line itself."""
-    game, paused = game_guard()
-    parts = []
-    if game:
-        ps = list(dict.fromkeys(plain_task(owner_of(u)[0], u.partition('-')[2]) for u in paused))
-        parts.append('a game is running' + (f', {and_list(ps)} {"is" if len(ps) == 1 else "are"} paused' if ps else ''))
-    busy = [plain_task(j['persona'], j['name']) for j in jobs if j['state'] == 'running' and (j.get('base') or j['next'] != 'always on')]
-    fixing = [str(r.get('title') or r.get('id')) for r in ws if r.get('fixing') or r.get('queued')]
-    if busy: parts.append('busy with ' + few(busy))
-    if fixing: parts.append('restarting ' + few(fixing))
-    return f'{name or server_name()}: {"; ".join(parts) or "calm"}'
+def doing(jobs, ws, seen, unread=False):
+    """What the server is doing now, for its band on Today and the window behind it (home.js), only from what was looked at: the game
+    guard's record, the runs in progress (a timer's run or a transient job's; an always-on service is not one) and the watch's
+    restarts. `guard`: a game guard is here, its record can be read and its own task did not fail, so "no game" is known. `paused`: what
+    the guard stopped and systemd says is stopped, its timer too (one between two runs is not paused); `unsure`: what it has on its list and nobody could confirm. `unread`: the tasks could not be read."""
+    game, listed, read = game_guard()
+    titles, paused, unsure = {j.get('job'): j.get('title') for j in jobs}, [], []
+    for u in dict.fromkeys(listed):
+        p, t = seen.get(u, ({}, {}))
+        stopped = p.get('ActiveState') == 'inactive' and t.get('ActiveState') != 'active'
+        (paused if stopped else unsure).append(titles.get(u) or plain_task(owner_of(u)[0], u.partition('-')[2]))
+    return dict(unread=bool(unread), game=game, guard=read and os.path.isdir(os.path.dirname(GAMEGUARD)) and not any(j['state'] == 'failed' and 'gameguard' in j['name'] for j in jobs), paused=paused, unsure=unsure,
+                busy=[j.get('title') or plain_task(j['persona'], j['name']) for j in jobs if j['state'] == 'running' and j['next'] != 'always on'],
+                fixing=[str(r.get('title') or r.get('id')) for r in ws if r.get('fixing') or r.get('queued')])
 
 WATCH_INTERVAL = int(os.environ.get('ARGUS_WATCH_INTERVAL', 60))   # seconds between rounds; 0 turns the loop off (the tests do, unless they ask)
 WATCH_ON = os.environ.get('ARGUS_WATCH') != '0' and WATCH_INTERVAL > 0
@@ -605,7 +747,8 @@ def watch_restart(u):
     # the same restart the bolt uses (never for a frozen task), one at a time with the powers. LOCK is held only for this
     # one systemctl call (20 s limit); watch.py waits for the program to come back outside it, so the power buttons never wait on that.
     if u in frozen(): return False, 'frozen'
-    with LOCK: return sc_ok('restart', '--no-block', u + '.service')
+    with LOCK: done = sc_ok('restart', '--no-block', u + '.service')
+    forget_tasks(); return done
 
 def watch_env():
     # the watch's own reading of `systemctl is-active`: activating / reloading / deactivating are "cannot tell yet" (watch.unit_state);
@@ -626,9 +769,10 @@ def marks_now():
     are looked up again first, so one that works again or fails another way is not kept quiet. No marks: no systemctl call."""
     marks = quiet.load()
     if not marks: return {}
-    fz, ws = frozen(), watch.snapshot(WATCH_INTERVAL or 60)
-    us =[u for u in units() if u in marks or any(u.startswith(k + '-') for k in marks)]   # a transient task's runs too
-    return quiet.reconcile(watch.attach(collapse([info(u, fz) for u in us]), ws), ws)
+    forget_tasks()       # read now, never from memory: it decides whether he hears of a failure. The next state then shows this same reading
+    fz, ws, seen = frozen(), watch.snapshot(WATCH_INTERVAL or 60), tasks()
+    us = [u for u in seen if u in marks or any(u.startswith(k + '-') for k in marks)]   # a transient task's runs too
+    return quiet.reconcile(watch.attach(collapse([info(u, fz, seen) for u in us]), ws), ws)
 
 KNOWN_EVERY = max(5, int(os.environ.get('ARGUS_KNOWN_EVERY') or 60))   # seconds between looks at the marked tasks
 
@@ -645,20 +789,26 @@ def hushed_now():
     marks, ws = marks_now(), watch.snapshot(WATCH_INTERVAL or 60)
     return lambda e: quiet.hushed(e, ws, marks)
 
-def state(reach=None):
-    fz = frozen()
+def state(reach=None, until=None):
+    """All the owner's page shows. until: when a page stops waiting for systemctl (reading.page_limit()); None: wait for what it says."""
+    fz, unread = frozen(), []
+    try: seen = tasks(until)
+    except (OSError, subprocess.SubprocessError) as e: seen, unread = {}, [no_tasks(e)]       # the pages open without them, and the list says so
     ws = watch.snapshot(WATCH_INTERVAL or 60)
-    jobs = known_marks(watch.attach(collapse([info(u, fz) for u in units()]), ws), ws)
+    jobs, words = known_marks(watch.attach(collapse([info(u, fz, seen) for u in seen]), ws), ws), task_words()
+    for j in jobs: j.update({'title': '', 'about': '', **words.get(quiet.key(j), {})})
     ps = plugins()
-    name = server_name()                  # once: now starts with exactly this, and now_name lets the page colour it (4.45.0)
+    name = server_name()
     d = dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=jobs,
                 title=THEME.get('title', 'Argus'), subtitle=THEME.get('subtitle', 'tasks'),
-                personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS], renamed=RENAMED,   # old job prefixes: their agent now
-                soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name), now_name=name,
+                personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS], words=WORDS, renamed=RENAMED,   # old job prefixes: their agent now
+                soon=THEME.get('coming_soon', []), links=links(), media=media(), now_name=name, doing=doing(jobs, ws, seen, unread),
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
-                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
-    try: m = modes.probe(sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
+                unseen=[w['title'] for w in ws if w['works'] is None and w['code'] not in watch.ON_PURPOSE],     # what Argus has no answer about: Today and the summary count him as a part that did not answer
+                alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + left_out() + (watch.refused() if WATCH_ON else []) + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
+    d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
+    try: m = modes.probe(None if unread else sc, name, until=until)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
     except Exception as e: m = None; print(f'argus-ui: the Desktop / Game mode could not be read: {e}', file=sys.stderr, flush=True)
     if m: d['modes'] = m
     return d
@@ -673,12 +823,13 @@ def state_for(who, people_problem=None, reach=None):
         # his own Today (today.py): the layout he saved in Edit, and one plain line when its file cannot be used. Only here:
         # a learner's state is built from nothing below, so she never gets it (and her page has no Edit)
         lay, why = today.load()
-        return dict(state(reach), **me, people_problem=people_problem, today=lay, today_problem=why)
+        return dict(state(reach, reading.page_limit()), **me, people_problem=people_problem, today=lay, today_problem=why)
     ps = [p for p in plugins() if p['kind'] == 'server' and p['learner']]
     ids = {p['id'] for p in ps}
-    return dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=[], watch=[], alerts=[], links=[], soon=[],
+    return dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=[], watch=[], alerts=[], needs=[], links=[], soon=[],
                 title=THEME.get('title', 'Argus'), subtitle=THEME.get('subtitle', 'tasks'),
                 personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS if k in ids],
+                words={k: w for k, w in WORDS.items() if k == 'home' or k in ids},
                 plugins=[plugin_view(p) for p in ps], **me)
 
 def plugin_view(p, reach=None):
@@ -739,11 +890,18 @@ def bolt_verb(timer, type_):
     # Zeus: a timer/oneshot agent gets Run (start); an always-on service gets Restart. One rule for the bolt and for api/state.
     return 'start' if timer or type_ == 'oneshot' else 'restart'
 
+def resting(u):
+    """Why nothing may start this task now, or '': a job at work stops it on purpose (docs/checks.md "A check that rests")."""
+    unit, sure = watch.stopped_for(u, watch_env()) or ('', True)
+    return '' if not unit else f'rests until {unit} has finished' if sure else f'waits, because Argus could not see whether {unit} is at work'
+
 def bolt(u):
     # Frozen agents must be thawed first; with the record unreadable we can't tell, so nothing runs.
     try:
         if u in frozen(strict=True): return False, 'frozen - thaw it first'
     except FrozenUnreadable as e: return False, str(e)
+    rest = resting(u)
+    if rest: return False, rest
     verb = bolt_verb(has_timer(u), props(u + '.service', 'Type').get('Type'))
     ok, err = sc_ok(verb, '--no-block', u + '.service')
     if not ok: return False, f'{verb} failed: {err[:120]}'
@@ -754,6 +912,8 @@ def thaw(u):
     except FrozenUnreadable as e: return False, str(e)
     rec = fz.get(u)
     if not rec: return True, 'not frozen'
+    rest = resting(u)
+    if rest: return False, rest
     steps = ([('enable', u + '.service')] if rec.get('service_enabled') else [])
     if rec.get('timer'): steps.append(('enable', '--now', u + '.timer') if rec.get('timer_enabled') else ('start', u + '.timer'))
     elif rec.get('service_active') or rec.get('service_enabled'): steps.append(('start', '--no-block', u + '.service'))
@@ -763,13 +923,42 @@ def thaw(u):
     del fz[u]; save_frozen(fz)
     return True, 'thawed'
 
+def word_of(st, id_, own=''):
+    """The name a section is called by, as wordOf() in web/js/core.js: its god's name in this theme, else the name the owner gave
+    it (never to a god's section), else its plain word, else its own."""
+    w, gods = st['words'].get(id_, {}), {p['key']: p['name'] for p in st['personas']}
+    if w.get('god') in gods: return gods[w['god']]
+    given = '' if id_ == 'home' or w.get('god') or id_ in gods else (st.get('today') or {}).get('tiles', {}).get('names', {}).get(id_)
+    return given or w.get('name') or own or id_
+
+def head(st, place):
+    """What stands at the top of a section's page before any script runs: (the body's classes, the tab's title, the heading, the
+    line under it as HTML, the medallion's address or ''). A line only the page can write, by the reader's clock or device, is kept free."""
+    free = '&nbsp;'
+    plug = next((p for p in st['plugins'] if p['id'] == place), None)
+    if plug or place == 'mentor':                        # Mentor is a god of the theme too: his section stays when his plugin did not start
+        plug = plug or {'name': '', 'subtitle': '', 'icon': '', 'agent': True}
+        god = next((p for p in st['personas'] if p['key'] == st['words'].get(place, {}).get('god')), None)
+        mark = f"plugins/{place}/{plug['icon']}" if plug['icon'] else f"static/icons/{god['key'] if god else place}.png" if god or plug['agent'] else ''
+        word = word_of(st, place, plug['name'])
+        return 'side', word, word, escape(god['domain'] if god else plug['subtitle']), mark
+    if place == 'home': return 'side today', word_of(st, 'home'), st['title'], free, ''
+    if place == 'phone': return 'side', 'Phone alerts', 'Phone alerts', free, ''
+    if place == 'olympus': return 'side play', word_of(st, 'olympus'), word_of(st, 'olympus'), 'Powers, weather, seasons', ''
+    return '', word_of(st, 'argus'), word_of(st, 'argus'), f"<b>{len(st['jobs'])}</b> tasks watched · updated {escape(st['updated'])}", ''
+
 PAGE = None
-def page(st):
+def page(st, place, up=''):
+    # up: '../' for each folder level of the address asked for (web/index.html, the <!--UP--> marker)
     global PAGE
     if PAGE is None or os.environ.get('ARGUS_DEV'):
         PAGE = open(os.path.join(STATIC, 'index.html'), encoding='utf-8').read()
-    # "</" is escaped so text from a unit's Description can never close the <script> tag
-    return PAGE.replace('/*STATE*/null', json.dumps(st).replace('</', '<\\/'))
+    if st['role'] != 'owner' and place not in [p['id'] for p in st['plugins']]: place = 'home'     # not hers: the page sends her to Today
+    classes, title, h1, line, mark = head(st, place)
+    fill = {'<!--UP-->': f'<base href="{up}">' if up else '', '<!--PLACE-->': classes, '<!--TITLE-->': escape(f"{title} · {st['title']}"), '<!--H1-->': escape(h1),
+            '<!--LINE-->': line, '<!--MARK-->': f' src="{escape(mark)}"' if mark else ' hidden',
+            '/*STATE*/null': json.dumps(st).replace('</', '<\\/')}     # "</" is escaped so text from a unit's Description can never close the <script> tag
+    return re.sub('|'.join(map(re.escape, fill)), lambda m: fill[m[0]], PAGE)
 
 # Only answer to this machine's own names, IP addresses and Tailscale names (blocks DNS-rebinding attacks),
 # plus anything listed in ARGUS_ALLOWED_HOSTS (comma separated).
@@ -797,6 +986,7 @@ def loopback(h):
     except ValueError: return False
     return ip.is_loopback or bool(getattr(ip, 'ipv4_mapped', None) and ip.ipv4_mapped.is_loopback)
 
+WEB_FILE = re.compile(r'\.(css|js|png|svg|woff2|webp|json|map)$')          # an address that asks for a file, not for a section
 PROTECT = {'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'",   # on every answer that is
            'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin'}                # not a plugin file (those carry their own)
 # A server plugin's files run inside LeafyGrove's own page, so they need no CORS header; only a static plugin's sandboxed frame
@@ -860,6 +1050,7 @@ class H(BaseHTTPRequestHandler):
         super().end_headers()
 
     def out(self, body, ctype='text/html; charset=utf-8', code=200, cache='no-store', headers=None):
+        if self.command == 'POST': forget_tasks()     # before its answer goes out: whatever it did, the next question sees it
         b = body if isinstance(body, bytes) else body.encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(b)))
@@ -1013,37 +1204,17 @@ class H(BaseHTTPRequestHandler):
         self.out(bytes(raw), kind, 200, 'private, no-store', headers)
 
     def plugin_call(self, pid, verb, path, arg):
-        # api/<id>/<path> -> the plugin's get(path, query, ctx[, who]) or post(path, body, ctx[, who]), which answers (status, obj).
-        # The role was checked before this; who is passed on every call to a function that takes it, never None.
-        fn = getattr(SERVER_PLUGINS[pid], verb, None)
-        ctx = plugin_ctx(pid, PLUGIN_DIR[pid])
-        ctx.headers = {k: self.headers[k] for k in self.PASS_HEADERS if self.headers.get(k)} if self.via_serve and not self.from_self else {}
-        r = None
-        if callable(fn):
-            way = self.takes_who(fn)
-            args, kw = (path, arg, ctx) + ((dict(self.who),) if way == 'pos' else ()), ({'who': dict(self.who)} if way == 'kw' else {})
-            try:
-                if verb == 'post':
-                    with PLUGIN_LOCKS[pid]: res = fn(*args, **kw)
-                else: res = fn(*args, **kw)
-                if verb == 'get' and path != 'status' and isinstance(res, tuple) and len(res) == 3 and isinstance(res[1], (bytes, bytearray)):
-                    return self.plugin_file_answer(*res)          # (200, bytes, {'type', 'name'}): a file, 4.68.0
-                code, obj = res
-                if not isinstance(code, int) or not 100 <= code <= 599: raise ValueError(f'status {code!r} is not an HTTP status')
-                r = code, obj, json.dumps(obj)
-            except Exception:
-                print(f'argus-ui: server plugin {pid} failed on {verb.upper()} {path}\n{traceback.format_exc()}', file=sys.stderr, flush=True)
-                if path != 'status': return self.deny(500, 'plugin error')
-        if verb == 'get' and path == 'status':        # reserved: Home's line (+ needs, a verb-first action), or null; never an error
-            d = r[1] if r and 200 <= r[0] < 300 and isinstance(r[1], dict) else {}
-            line, act, n = d.get('line'), d.get('action'), d.get('count')
-            out = {'line': clip(line, 160) if line else None, 'needs': bool(line) and d.get('needs') is True, 'action': clip(act, 32) if line and act else ''}   # cut at a word (4.45.0)
-            if line and isinstance(n, int) and not isinstance(n, bool) and n >= 0: out['count'] = min(n, 9999)   # how many wait (the bar shows "2")
-            if self.who['role'] == 'owner' and quiet.is_quiet(pid):   # a quiet section keeps its line, never needs him (quiet.py)
-                out.update(needs=False, action=''); out.pop('count', None)
-            return self.out(json.dumps(out), 'application/json')
-        if not r: return self.deny(404, 'not found')
-        self.out(r[2], 'application/json', r[0])
+        # api/<id>/<path> -> the plugin (ask_plugin). The role was checked before this.
+        headers = {k: self.headers[k] for k in self.PASS_HEADERS if self.headers.get(k)} if self.via_serve and not self.from_self else {}
+        if verb == 'get' and path == 'status': return self.out(json.dumps(section_status(pid, self.who, arg, headers)), 'application/json')   # reserved
+        if not plugin_has(pid, verb): return self.deny(404, 'not found')
+        try:
+            res = ask_plugin(pid, verb, path, arg, self.who, headers)
+            if verb == 'get' and isinstance(res, tuple) and len(res) == 3 and isinstance(res[1], (bytes, bytearray)):
+                return self.plugin_file_answer(*res)          # (200, bytes, {'type', 'name'}): a file, 4.68.0
+            code, _, text = plugin_answer(res)
+        except Exception: plugin_failed(pid, verb, path); return self.deny(500, 'plugin error')
+        self.out(text, 'application/json', code)
 
     def do_GET(self):
         self._plugin_file = False; self._sent = set()
@@ -1077,7 +1248,7 @@ class H(BaseHTTPRequestHandler):
             return self.out(json.dumps(push.status(self.who, self.trusted, parse_qs(urlsplit(self.path).query).get('device', [''])[0])), 'application/json')
         if p == 'api/devices':                              # the owner's (the role gate: every api/ route not listed); docs/devices.md
             fresh = parse_qs(urlsplit(self.path).query).get('fresh', [''])[0] == '1'
-            try: v = devices.view(lambda: modes.probe(sc, server_name()), fresh=fresh)
+            try: v = devices.view(lambda: modes.probe(sc, server_name(), until=reading.page_limit()), fresh=fresh)
             except Exception as e: v = devices.failed_view(e)          # a plain problem for the page; the real error in the log, once
             return self.out(json.dumps(v), 'application/json', cache='no-store')
         if p == 'api/events': return self.events(parse_qs(urlsplit(self.path).query, keep_blank_values=True))   # the owner's (the role gate: every api/ route not listed)
@@ -1085,6 +1256,7 @@ class H(BaseHTTPRequestHandler):
             u = p[8:]
             return self.out(json.dumps({'log': log(u) if u in units() else ''}), 'application/json')
         if p.startswith('plugins/'): return self.plugin_file(p[8:])
+        if WEB_FILE.search(p): return self.out('not found', 'text/plain', 404)   # every file there is was answered above: never a section's page in its place
         first = p.split('/')[0]
         live = plugins(); ids = {x['id'] for x in live}
         moved = lambda old: (MOVED.get(old) in ids or MOVED.get(old) in PKEYS or MOVED.get(old) in PAGES) and old not in ids and old not in PKEYS   # the old id of a moved section, unless a plugin or agent of yours has taken it
@@ -1096,7 +1268,11 @@ class H(BaseHTTPRequestHandler):
             name = next(x['name'] for x in live if x['id'] == MOVED[pid])   # it shows "problem" in place of its list and "line" on Home, both true
             return self.out(json.dumps({'ok': False, 'moved': MOVED[pid], 'line': f'Now called {name}: reload this page',
                                         'problem': f'This section is now called {name}. Reload this page to open it.'}), 'application/json')
-        if p == '' or first in PKEYS or first in PAGES or first in ids: return self.out(page(state_for(self.who, self.people[2], self.own_reach())))
+        if p == '' or first in PKEYS or first in PAGES or first in ids:
+            # Argus's page is <base>/argus: behind `tailscale serve --set-path /argus`, which cuts the mount off, it arrives as /argus,
+            # and anywhere else that is the mount itself (Today). The page looks at its own address and has the last word (core.js)
+            place = first or ('argus' if self.via_serve and self.path.split('?', 1)[0] == '/argus' else 'home')
+            return self.out(page(state_for(self.who, self.people[2], self.own_reach()), place, '../' * p.count('/')))
         return self.out('not found', 'text/plain', 404)
 
     EVENT_KEYS = ('id', 'at', 'kind', 'subject', 'title', 'body', 'url', 'level')
@@ -1126,9 +1302,10 @@ class H(BaseHTTPRequestHandler):
         # (Undo, Unmark). The owner's (need()). Not a power: it changes what reminds him, never what runs (quiet.py).
         u, on = str(body.get('job', '')), body.get('on')
         if not isinstance(on, bool): return self.deny(400, 'Say on (true) or off (false).')
-        if u not in units(): return self.deny(400, 'unknown task')
+        seen = read_tasks()                              # read now, never from memory: the mark keeps how it failed
+        if u not in seen: return self.deny(400, 'unknown task')
         ws = watch.snapshot(WATCH_INTERVAL or 60)
-        j = watch.attach(collapse([info(u, frozen())]), ws)[0]
+        j = watch.attach(collapse([info(u, frozen(), seen)]), ws)[0]
         if not on:
             quiet.unmark(quiet.key(j))
             return self.out(json.dumps({'ok': True, 'msg': 'It counts again: it shows under what needs you while it fails.'}), 'application/json')
@@ -1186,14 +1363,14 @@ class H(BaseHTTPRequestHandler):
         if p == 'api/watch/fix': return self.watch_fix(body)
         if p == 'api/known':
             try: return self.known(body)
-            except OSError: return self.deny(500, 'The mark could not be saved. Try again in a moment.')
+            except (OSError, subprocess.SubprocessError): return self.deny(500, 'The mark could not be saved. Try again in a moment.')
         if p == 'api/mode': return self.mode(body)
         if p == 'api/today': return self.today_save(body)
         u = str(body.get('job', ''))
         actions = {'api/freeze': freeze, 'api/thaw': thaw, 'api/bolt': bolt, 'api/run': bolt}
         if p not in actions: return self.deny(404, 'not found')
-        if u not in units(): return self.deny(400, 'unknown task')
         try:
+            if u not in units(): return self.deny(400, 'unknown task')
             with LOCK: ok, msg = actions[p](u)
         except subprocess.TimeoutExpired: ok, msg = False, 'systemctl timed out'
         except Exception: ok, msg = False, 'server error'
@@ -1256,7 +1433,12 @@ MAX_CONNECTIONS = 128
 
 class Server(ThreadingHTTPServer):
     """ThreadingHTTPServer with at most MAX_CONNECTIONS connections at once (4.74.5): one more is closed at once, unanswered,
-    so a flood of connections costs threads only up to the limit (H.timeout ends the idle ones). A page makes a few at a time."""
+    so a flood of connections costs threads only up to the limit (H.timeout ends the idle ones). A page
+    makes about 50 while it opens, one for each file."""
+    # New connections that may wait while the ones before them get a thread. The library's 5 was too short for a page's own
+    # requests: the system dropped the rest, and the browser tried those again only a second later (4.78.0).
+    request_queue_size = 128
+
     def __init__(self, *a, limit=None, **kw):
         self.slots = threading.BoundedSemaphore(limit or MAX_CONNECTIONS)
         super().__init__(*a, **kw)
@@ -1331,6 +1513,6 @@ if __name__ == '__main__':
     push.start(lambda person: push.role_in(PEOPLE.current(), person),      # phone alerts: owners' devices only (docs/phone-alerts.md)
                lambda s: next((w.get('title', '') for w in watch.snapshot(WATCH_INTERVAL or 60) if w.get('id') == s), ''),
                lambda e: hushed_now()(e))                                   # never for a quiet section or a task marked known
-    summary.start(lambda: watch.snapshot(WATCH_INTERVAL or 60), backups=backups_line, quiet=hushed_now)   # the daily summary, its own small thread
+    summary.start(lambda: watch.snapshot(WATCH_INTERVAL or 60), ask=needs_now, quiet=hushed_now)   # the daily summary, its own small thread
     threading.Thread(target=known_loop, name='argus-known', daemon=True).start()   # a known task that works again loses its mark
     Server((BIND, PORT), H).serve_forever()

@@ -1,12 +1,12 @@
-// Mnemosyne reading settings (4.67.0, docs/mnemosyne-library.md "Reading settings, e-ink and synced places"): the e-ink
-// switch (Automatic / On / Off), e-ink paged reading with edge taps, places synced through the server and the side-index
+// Mnemosyne reading settings (4.67.0, docs/mnemosyne-library.md "Reading settings, e-ink and synced places"): what the
+// Library does in e-ink mode (the mode itself: tests/eink.test.js), e-ink paged reading with edge taps, places synced through the server and the side-index
 // vibration switch. Production assets, synthetic API answers, no services (like tests/library-ui.test.js).
 const {chromium} = require('playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const built = path.join(root, 'dist', `argus-ui-${fs.readFileSync(path.join(root,'VERSION'),'utf8').trim()}-leafy-realm`, 'static');
 const theme = JSON.parse(fs.readFileSync(path.join(root,'themes/leafy-realm/theme.json')));
-const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now:'Server: calm',now_name:'Server',
+const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],needs:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now_name:'Server',
   plugins:[{id:'memory',name:'Memory',kind:'server',agent:true,subtitle:'Library and backups',page:'plugins/memory/page.js',style:'plugins/memory/page.css'}]};
 const source = {id:'a'.repeat(64),revision:'b'.repeat(64),title:'Synthetic long book',kind:'book',collection:'Research',health:'ready',authorship:'Fixture author',source_version:'1',extraction_version:'1',indexed_at:'2026-11-23',original:'',diagnostic:''};
 const backup = {summary:'Backups are fresh.',attention:false,folder:'fixtures',found:true,last:null,job:null,count:0,total_h:'0 B',copies:[],snapshots:[],shelf:7,note:'',why_not:''};
@@ -55,45 +55,32 @@ async function page(browser, opts = {}) {
   return p;
 }
 const origin = 'http://fixture.test/argus/';
-const eink = p => p.evaluate(() => document.documentElement.classList.contains('eink'));
+const isEink = p => p.evaluate(() => document.documentElement.classList.contains('eink'));
+const setEink = (p, mode) => p.evaluate(mode => eink.save({eink: mode}), mode);      // the switch itself, under More > Settings: tests/eink.test.js
 const shot = (p, name, fullPage = true) => process.env.SHOTS && p.screenshot({path:path.join(process.env.SHOTS, name), fullPage});
 
 (async () => {
   const browser = await chromium.launch();
   try {
-    // ---- Task 1: the Reading settings fold and the e-ink look
+    // ---- Task 1: the Reading settings fold; e-ink mode is every page's, so the Library only leads to its switch
     let p = await page(browser);
     await p.goto(origin + 'memory'); await p.locator('#lib-results article').waitFor();
     await p.getByText('Reading settings', {exact:true}).click();
-    const mode = p.getByLabel('E-ink mode'), vibrate = p.getByLabel('Vibrate when the side index moves');
-    assert.equal(await mode.inputValue(), 'auto');
+    const vibrate = p.getByLabel('Vibrate when the side index moves');
     assert.equal(await vibrate.isChecked(), false, 'vibration is off by default');
-    assert.equal(await eink(p), false, 'a phone is not an e-ink screen');
-    await p.getByText('Automatic: not an e-ink screen.', {exact:true}).waitFor();
-    await mode.selectOption('on'); assert.equal(await eink(p), true);
-    assert.equal(await p.locator('.lib-reader-text, .memory').first().evaluate(e => getComputedStyle(e).animationName), 'none');
-    await p.reload(); await p.locator('#lib-results article').waitFor(); assert.equal(await eink(p), true, 'the choice survives a reload');
-    assert.equal(await p.locator('#scene').evaluate(e => getComputedStyle(e).display), 'none', 'the scene is hidden on e-ink');
+    assert.equal(await isEink(p), false, 'a phone is not an e-ink screen');
+    await p.getByText('Change e-ink mode', {exact:true}).click(); await p.getByLabel('E-ink mode').selectOption('on'); assert.equal(await isEink(p), true);
+    assert.match(await p.locator('#lib-preview').getAttribute('href'), /\?eink=1$/, 'the sandboxed preview is told, at once');
+    await p.reload(); await p.locator('#lib-results article').waitFor(); assert.equal(await isEink(p), true, 'the choice survives a reload');
     await shot(p, 'library-eink-phone.png');
-    await p.goto(origin + 'argus'); await p.waitForTimeout(200);
-    assert.equal(await eink(p), false, 'leaving the Library ends e-ink mode');
-    await p.goto(origin + 'memory'); await p.locator('#lib-results article').waitFor();
-    await p.getByText('Reading settings', {exact:true}).click(); await p.getByLabel('E-ink mode').selectOption('off');
-    assert.equal(await eink(p), false);
     // denied storage: the choice still applies for this visit
-    await p.evaluate(() => { Storage.prototype.setItem = function () { throw new Error('denied'); }; });
-    await p.getByLabel('E-ink mode').selectOption('on'); assert.equal(await eink(p), true);
-    await p.getByText('This browser could not keep the setting; it applies until you leave.', {exact:false}).waitFor();
-    assert.deepEqual(p.errors, []); await p.context().close();
-    // Automatic on an e-ink tablet
-    p = await page(browser, {userAgent:BOOX, viewport:{width:702,height:936}});
-    await p.goto(origin + 'memory'); await p.locator('#lib-results article').waitFor();
-    assert.equal(await eink(p), true, 'Automatic finds the e-ink tablet');
     await p.getByText('Reading settings', {exact:true}).click();
-    await p.getByText('Automatic: e-ink screen found.', {exact:true}).waitFor();
+    await p.evaluate(() => { Storage.prototype.setItem = function () { throw new Error('denied'); }; });
+    await vibrate.check(); await p.getByText('This browser could not keep the setting; it applies until you leave.', {exact:true}).waitFor();
+    assert.match(await p.locator('#lib-preview').getAttribute('href'), /\?vibrate=1&eink=1$/); assert.equal(await isEink(p), true);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(p.errors, []); await p.context().close();
-    console.log('PASS reading settings: e-ink Automatic/On/Off, reload, leaving, denied storage, e-ink tablet found');
+    console.log('PASS reading settings: the way to the e-ink switch, vibration, the preview link, denied storage');
 
     // ---- Task 2: paged reading with edge taps (e-ink only)
     p = await page(browser, {userAgent:BOOX, viewport:{width:702,height:936}});
@@ -143,7 +130,7 @@ const shot = (p, name, fullPage = true) => process.env.SHOTS && p.screenshot({pa
     [at, of] = await pageNo(); assert.equal(at, of, 'going back opens the previous section at its last page'); assert(await visible('End of section one'));
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     // with e-ink off the reader scrolls as before
-    await p.getByText('Reading settings', {exact:true}).click(); await p.getByLabel('E-ink mode').selectOption('off'); await p.waitForTimeout(100);
+    await setEink(p, 'off'); await p.waitForTimeout(100);
     assert(!(await p.locator('.lib-reader-text').evaluate(e => e.classList.contains('paged'))));
     assert(await p.locator('.lib-page-status').isHidden());
     assert.equal(await p.locator('.lib-reader-text').evaluate(e => e.scrollWidth <= e.clientWidth + 1), true);
@@ -257,7 +244,7 @@ const shot = (p, name, fullPage = true) => process.env.SHOTS && p.screenshot({pa
     await five.getByText('Reading settings', {exact:true}).click(); await five.getByLabel('Vibrate when the side index moves').uncheck();
     assert(!(await five.locator('#lib-preview').getAttribute('href')).includes('vibrate'));
     // e-ink mode on: the preview opens light (black on white, outlines, no shadows), and off again (4.68.0)
-    await five.getByLabel('E-ink mode').selectOption('on');
+    await setEink(five, 'on');
     assert.match(await five.locator('#lib-preview').getAttribute('href'), /\?eink=1$/);
     await five.locator('#lib-preview').click(); await five.locator('.volume').first().waitFor();
     const look = await five.evaluate(() => { const v = getComputedStyle(document.querySelector('.volume'));
@@ -265,7 +252,7 @@ const shot = (p, name, fullPage = true) => process.env.SHOTS && p.screenshot({pa
               material: document.querySelector('#material').checkVisibility() ? 'shown' : 'none'}; });
     assert.deepEqual(look, {eink:'1', bg:'rgb(255, 255, 255)', border:'rgb(0, 0, 0)', shadow:'none', text:'rgb(0, 0, 0)', material:'none'}, 'e-ink preview: ' + JSON.stringify(look));
     await five.goto(origin + 'memory'); await five.getByText('Reading settings', {exact:true}).click();
-    await five.getByLabel('E-ink mode').selectOption('off');
+    await setEink(five, 'off');
     assert(!(await five.locator('#lib-preview').getAttribute('href')).includes('eink'));
     await five.locator('#lib-preview').click(); await five.locator('.volume').first().waitFor();
     assert.equal(await five.evaluate(() => document.documentElement.dataset.eink), undefined, 'off: the usual wood and stone');

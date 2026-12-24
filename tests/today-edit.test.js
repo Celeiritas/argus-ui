@@ -27,7 +27,7 @@ async function today(b, w, h, where = '') {
   await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
   await p.route('**/api/state*', settle(async r => { const res = await r.fetch(), j = await res.json();
     (j.jobs || []).forEach(x => { if (x.state === 'failed') x.state = 'running'; delete x.works; }); (j.watch || []).forEach(w => { if (w.works === false) w.works = true; });
-    j.alerts = []; await r.fulfill({response: res, json: j}); }));
+    j.alerts = []; j.needs = []; await r.fulfill({response: res, json: j}); }));
   await p.goto(BASE + where); await p.waitForLoadState('load');
   if (p.errors.length) throw new Error('the page failed to load: ' + p.errors.join(' | '));
   await p.evaluate(() => refresh()); if (!where) await settled(p);
@@ -35,7 +35,7 @@ async function today(b, w, h, where = '') {
   return p;
 }
 // Today's lines (one per section with news), and More: the More button that is showing (the strip's or the bottom bar's)
-const tiles = p => p.locator('#main .newslist .qline').evaluateAll(as => as.map(a => a.dataset.id));
+const tiles = p => p.locator('#main .newslist .qline[data-id]').evaluateAll(as => as.map(a => a.dataset.id));
 const moreBtn = p => p.locator('[data-more]:visible').first();
 async function openMore(p) { await moreBtn(p).click(); await p.locator('#moreSheet[open]').waitFor({timeout: 3000}); }
 async function closeMore(p) { if (await p.locator('#moreSheet[open]').count()) { await p.keyboard.press('Escape'); await p.waitForTimeout(150); } }

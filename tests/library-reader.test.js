@@ -15,7 +15,7 @@ const server = {places: {recent: [], saved: []}, down: false, missing: false, po
 const MIME = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.bcmap': 'application/octet-stream'};
 
 async function page(browser, opts = {}) {
-  const ctx = await browser.newContext({viewport: opts.viewport || {width: 375, height: 812}, reducedMotion: opts.motion ? 'no-preference' : 'reduce', hasTouch: !!opts.touch});
+  const ctx = await browser.newContext({viewport: opts.viewport || {width: 375, height: 812}, userAgent: opts.userAgent, reducedMotion: opts.motion ? 'no-preference' : 'reduce', hasTouch: !!opts.touch});
   const p = await ctx.newPage(); p.errors = []; p.csp = [];
   p.on('pageerror', e => p.errors.push(e.message));
   p.on('console', m => { if (/Content Security Policy/i.test(m.text())) p.csp.push(m.text()); });
@@ -36,8 +36,8 @@ async function page(browser, opts = {}) {
       return route.fulfill({body: fs.readFileSync(path.join(books, `tiny.${original[1]}`)), contentType: original[1] === 'epub' ? 'application/epub+zip' : 'application/pdf'});
     }
     if (at === 'memory') return route.fulfill({contentType: 'text/html', body: '<p>library</p>'});
-    if (!at.startsWith('plugins/memory/reader/')) return route.fulfill({status: 404, body: ''});
-    let file = path.join(root, at); if (at.endsWith('/')) file = path.join(file, 'index.html');
+    if (!at.startsWith('plugins/memory/reader/') && at !== 'static/js/eink.js') return route.fulfill({status: 404, body: ''});
+    let file = path.join(root, at.replace(/^static/, 'web')); if (at.endsWith('/')) file = path.join(file, 'index.html');
     if (!fs.existsSync(file)) return route.fulfill({status: 404, body: ''});
     return route.fulfill({body: fs.readFileSync(file), contentType: MIME[path.extname(file)] || 'application/octet-stream',
       headers: {'content-security-policy': STRICT, 'x-content-type-options': 'nosniff'}});
@@ -181,6 +181,12 @@ const shot = (p, name) => process.env.SHOTS && p.screenshot({path: path.join(pro
     assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#next')).textDecorationLine), 'none', 'page buttons: a border, no underline');
     assert.equal(await p.evaluate(() => document.querySelector('foliate-view').renderer.getAttribute('max-block-size')), '4000px', 'the page fills the tall screen');
     await shot(p, 'library-reader-eink.png');
+    await p.context().close();
+    // the same switch as every page (web/js/eink.js): a Boox by its name, unless the choice kept under More > Settings says Off
+    p = await page(browser, {userAgent: 'Mozilla/5.0 (Linux; Android 12; NoteAir3C) AppleWebKit/537.36 Chrome/120.0 Safari/537.36'});
+    const inked = () => p.evaluate(() => [document.documentElement.classList.contains('eink'), getComputedStyle(document.body).backgroundColor].join());
+    for (const at of [reader(), `${origin}plugins/memory/reader/model.html`]) { await p.goto(at); assert.equal(await inked(), 'true,rgb(255, 255, 255)', at); }
+    await p.evaluate(() => localStorage.setItem('mnemosyne-reading-settings-v1', '{"eink":"off"}')); await p.goto(reader()); assert.match(await inked(), /^false/);
     await p.context().close();
     p = await page(browser, {viewport: {width: 1280, height: 800}, motion: true});
     await p.goto(reader()); await ready(p);

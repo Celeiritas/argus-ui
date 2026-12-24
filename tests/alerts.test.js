@@ -44,14 +44,14 @@ run(async b => {
     await p.evaluate(() => refresh()); await p.waitForTimeout(500);
     const hs = p.locator('.card[data-job="hermes-sort"]');
     check(await p.locator('#argus').evaluate(e => e.classList.contains('glare')), 'alert: Argus glares');
-    check(!(await p.locator('#alarm').isHidden()) && await p.locator('#realmDot').textContent() === '1', 'alert: it counts in the alarm badge like a failed task');
+    check(!(await p.locator('#alarm').isHidden()) && await p.evaluate(() => needCount('argus')) === 1, 'alert: it counts in the alarm badge like a failed task');
     check(await hs.evaluate(e => e.classList.contains('alerted')) && /1 delivery quarantined/.test(await hs.locator('.alert-msg').textContent()), 'alert: the task\'s card shows the message');
     const hp = await hs.locator('.pill').evaluate(e => ({text: e.textContent, cls: e.className}));
     check(hp.text === 'alert' && /failed/.test(hp.cls) && /, alert$/.test(await hs.getAttribute('aria-label')), 'alert: a task that ran fine says "alert" in its pill and its label, never a green "ok" ' + JSON.stringify(hp));
     const link = hs.locator('.alert-msg a');
     check(await link.textContent() === 'Open Olympus' && /\/olympus$/.test(await link.getAttribute('href')), 'alert: the card links to the section');
     check((await link.boundingBox()).height >= 44, 'alert: the link keeps a 44 px hit area');
-    check(/1 alert: hermes-sort, 1 delivery quarantined/.test(await p.locator('#argus').getAttribute('aria-label')), 'alert: Argus\'s label says what is wrong');
+    check(/need(s)? a look: .*1 delivery quarantined/.test(await p.locator('#argus').getAttribute('aria-label')), 'alert: Argus\'s label says what is wrong');
     await shot(p, 'alerts');
 
     fs.unlinkSync(path.join(AL, 'hermes.json'));

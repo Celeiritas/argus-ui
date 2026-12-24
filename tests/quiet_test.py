@@ -53,7 +53,7 @@ def wrapper():
 os.environ.update(HOME=HOME, USERPROFILE=HOME, ARGUS_STATIC=STATIC, ARGUS_ALERTS=os.path.join(TMP, 'alerts'), ARGUS_REGISTRY=REG,
                   ARGUS_WATCH='0', ARGUS_DEV='1', ARGUS_PLUGINS=os.path.join(TMP, 'plugins'), ARGUS_BUNDLED=os.path.join(TMP, 'bundled'),
                   ARGUS_LINKS=os.path.join(TMP, 'links.json'), ARGUS_MEDIA=os.path.join(TMP, 'media.json'), LEAFY_REALM=os.path.join(TMP, 'realm.json'),
-                  ARGUS_GAMEGUARD=os.path.join(TMP, 'guard.json'), ARGUS_SYSTEMCTL=wrapper(), ARGUS_KNOWN=KNOWN,
+                  ARGUS_GAMEGUARD=os.path.join(TMP, 'guard.json'), ARGUS_SYSTEMCTL=wrapper(), ARGUS_TASKS_CACHE='0', ARGUS_KNOWN=KNOWN,
                   ARGUS_EVENTS=os.path.join(STATE, 'events.jsonl'), ARGUS_SUMMARY_STATE=os.path.join(STATE, 'summary.json'),
                   ARGUS_PUSH_DEVICES=os.path.join(STATE, 'push-devices.json'), ARGUS_PUSH_KEY=os.path.join(STATE, 'push-key.pem'))
 for k in ('ARGUS_PEOPLE', 'ARGUS_WEATHER', 'ARGUS_SUMMARY', 'ARGUS_SUMMARY_AT'): os.environ.pop(k, None)
@@ -242,11 +242,11 @@ class Summary(Base):
         loud = summary.compose(ev, ROWS, self.NOW)
         self.assertIn('MAM login', loud['title'] + loud['body'])
         hushed = lambda e: quiet.hushed(e, ROWS, {'hermes-mam': {'fp': 'exit-code/1/no-answer', 'at': '2026-11-13T07:00:00-07:00'}})
-        self.assertEqual(summary.compose(ev, ROWS, self.NOW, '', hushed), summary.compose([], ROWS[1:], self.NOW))
-        self.assertEqual(summary.compose(ev, ROWS, self.NOW, '', hushed)['title'], 'Yesterday: everything worked')
+        self.assertEqual(summary.compose(ev, ROWS, self.NOW, hushed=hushed), summary.compose([], ROWS[1:], self.NOW))
+        self.assertEqual(summary.compose(ev, ROWS, self.NOW, hushed=hushed)['title'], 'Yesterday: everything worked')
 
     def test_mentor_alone_is_a_calm_day(self):
-        s = summary.compose([self.e('needs-yes', 'mentor', 3)], ROWS[1:], self.NOW, '', lambda e: quiet.hushed(e, ROWS[1:], {}))
+        s = summary.compose([self.e('needs-yes', 'mentor', 3)], ROWS[1:], self.NOW, hushed=lambda e: quiet.hushed(e, ROWS[1:], {}))
         self.assertEqual(s['title'], 'Yesterday: everything worked')
 
     def test_tick_asks_once_and_a_failed_look_leaves_everything_in(self):

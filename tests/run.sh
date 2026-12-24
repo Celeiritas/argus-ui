@@ -48,7 +48,7 @@ mkdir -p "$T/fx/mnemosyne"
 ST="$T/state"; mkdir -p "$ST"; export ARGUS_EVENTS="$ST/events.jsonl"
 # ARGUS_SERVE_UID: this runner counts as Tailscale Serve, so the real identity check runs and a test that sends
 # Tailscale-User-Login itself is believed (no people file: everyone is the owner anyway; docs/people.md)
-HOME="$T/home" USERPROFILE="$T/home" ARGUS_SERVE_UID=$(id -u) ARGUS_WATCH_STATE="$ST/watch.json" ARGUS_DEV=1 ARGUS_WEATHER=40,-111 ARGUS_STATIC="$T/pkg/static" ARGUS_BUNDLED="$T/pkg/bundled" ARGUS_SYSTEMCTL="$T/fx/fake_systemctl.py" ARGUS_JOURNALCTL="$T/fx/fake_journal.sh" ARGUS_PORT=$PORT \
+HOME="$T/home" USERPROFILE="$T/home" ARGUS_SERVE_UID=$(id -u) ARGUS_WATCH_STATE="$ST/watch.json" ARGUS_TASKS_CACHE=0 ARGUS_DEV=1 ARGUS_WEATHER=40,-111 ARGUS_STATIC="$T/pkg/static" ARGUS_BUNDLED="$T/pkg/bundled" ARGUS_SYSTEMCTL="$T/fx/fake_systemctl.py" ARGUS_JOURNALCTL="$T/fx/fake_journal.sh" ARGUS_PORT=$PORT \
   ARGUS_SUMMARY=0 ARGUS_PUSH_TEST_ORIGIN="http://127.0.0.1:$PUSH_PORT" ARGUS_WATCH_INTERVAL=1 ARGUS_MOUNTINFO="$T/fx/watch/host-good.mountinfo" FAKE_PODMAN_DIR="$T/pod" ARGUS_CONTROLLERS_SYSROOT="$T/fx/controllers-sysfs/four" ARGUS_CONTROLLERS="$T/fx/controllers.json" ARGUS_MODES="$T/fx/modes.json" \
   ARGUS_DEVICES="$T/fx/devices/active.json" ARGUS_TAILSCALE="$T/fx/fake_tailscale.py" ARGUS_DEVICES_CACHE=1   ARGUS_MEALIE="$T/fx/mealie/mealie.json" ARGUS_MEALIE_TOKEN="$T/fx/mealie/token.txt" \
   ARGUS_MAIL="$T/fx/mail/mail.json" ARGUS_MAIL_PASSWORD_FILE="$T/fx/mail/password.txt" \
@@ -107,6 +107,20 @@ fi
 if [ -z "$1" ] || [ "$1" = today ] || [ "$1" = home ]; then
   echo "== today model"
   $PYTHON "$R/tests/today_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+fi
+# the one list of what needs him (4.80.0, server/needs.py): what counts, the 08:00 summary, and the built package installed and
+# started; no browser (tests/needs_test.py). The page beside the summary: tests/needs.test.js
+if [ -z "$1" ] || [ "$1" = needs ]; then
+  echo "== needs"
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/needs_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK" <<<"$out" || true; else echo "$out"; fail=1; fi
+fi
+# one reading of all the tasks (4.82.0, argus_ui.py tasks()): one systemctl call however many there are, kept a few seconds, never past
+# an action; no browser (tests/state_cache_test.py)
+if [ -z "$1" ] || [ "$1" = today ] || [ "$1" = state-cache ]; then
+  echo "== one reading"
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/state_cache_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK" <<<"$out" || true; else echo "$out"; fail=1; fi
 fi
 # what keeps quiet (4.45.0, server/quiet.py): Mentor never needs him, and a failed task marked "Known, low priority" leaves
 # Today, the phone and the daily summary until it works again or fails another way; no browser (tests/quiet_test.py)
@@ -227,6 +241,9 @@ if [ -z "$1" ] || [ "$1" = plugins ]; then
   $PYTHON -W ignore::ResourceWarning "$R/tests/plugin_cache_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
   echo "== plugin skips"   # 4.72.1: a plugin folder left out says why in the log, once per reason: no browser (tests/plugin_skip_test.py)
   $PYTHON -W ignore::ResourceWarning "$R/tests/plugin_skip_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+  echo "== connections"    # 4.78.0: a burst of connections, the base of a nested address, who a page says it is, no page in place of a file: no browser (tests/connect_test.py)
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/connect_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK" <<<"$out" || true; else echo "$out"; fail=1; fi
 fi
 # a plugin on its own address (own-origin.json, docs/leafy-plugin.md): the second listener, its paths, methods and roles, and
 # LeafyGrove refusing the game's origin; no browser (tests/own_origin_test.py). The browser side is tests/own-origin.test.js.

@@ -12,6 +12,7 @@ trusts works. Cache: one look a minute, a new password counts at once, Check aga
 no log line. OnTheServer: the bundled plugin on a real server. Roles: a learner (docs/people.md) gets 403 and nothing is asked."""
 import contextlib, http.client, importlib.util, io, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
+import stand_in
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def load(name, path):
@@ -352,7 +353,7 @@ class OnTheServer(unittest.TestCase):
         cls.port = free_port()
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=home, USERPROFILE=home, ARGUS_BIND='127.0.0.1', ARGUS_PORT=str(cls.port), ARGUS_STATIC=static, ARGUS_BUNDLED=bundled,
-                   ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.logpath = os.path.join(cls.tmp, 'server.log'); cls.log = open(cls.logpath, 'w')
         cls.proc = subprocess.Popen([sys.executable, os.path.join(R, 'server', 'argus_ui.py')], env=env, stdout=cls.log, stderr=cls.log)
         for _ in range(150):
@@ -411,7 +412,7 @@ class Roles(unittest.TestCase):
                    ARGUS_PEOPLE=people, ARGUS_SERVE_UID=str(me), ARGUS_DEV='1',
                    ARGUS_MAIL_PASSWORD_FILE=os.path.join(conf, 'mail-password.txt'), ARGUS_MAIL=os.path.join(conf, 'mail.json'),
                    ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'), ARGUS_REGISTRY=os.path.join(cls.tmp, 'agents'),
-                   ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.env = mock.patch.dict(os.environ, env, clear=True); cls.env.start()     # kept until tearDownClass: the plugin reads it per request
         try:
             a = load('argus_ui_mail_roles', os.path.join(R, 'server', 'argus_ui.py'))

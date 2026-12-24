@@ -42,7 +42,7 @@ const leafy = (() => {
       try { const r = await fetch(url(`api/${p.id}/${path}`), init); return {ok: r.ok, status: r.status, data: await r.json().catch(() => null)}; }
       catch (e) { return {ok: false, status: 0, data: null}; }                     // no answer: the server is down or the network is
     };
-    return {plugin: p, url, esc, toast, fx, holdConfirm, haptic, argus: {react: look.react, watch: look.watch},
+    return {plugin: p, url, esc, toast, fx, holdConfirm, haptic, argus: {react: look.react, watch: look.watch}, live,
       get: path => call(path, {cache: 'no-store'}),
       post: (path, body) => call(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})};
   }
@@ -58,7 +58,7 @@ const leafy = (() => {
   }
   function showServer(p) {
     const main = $('#main'), open = main.querySelector(`.plugin-server[data-id="${p.id}"]`);
-    if (open) { if (open.dataset.ready) mods[p.id].refresh?.(open.querySelector('.plugin-body'), api(p)); return; }   // the 15 s refresh: new data, same page
+    if (open) { if (open.dataset.ready && !live.old) mods[p.id].refresh?.(open.querySelector('.plugin-body'), api(p)); return; }   // the 15 s refresh: new data, same page; while the news is old the page keeps what it has
     main.innerHTML = `<section class="plugin plugin-server" data-id="${esc(p.id)}" aria-labelledby="plugin-h">
       <h2 class="sr" id="plugin-h">${esc(p.name)}</h2><div class="plugin-body" aria-busy="true"><p class="plugin-wait">Loading ${esc(p.name)}…</p></div></section>`;
     const sec = main.querySelector('.plugin-server'), body = $('.plugin-body', sec);

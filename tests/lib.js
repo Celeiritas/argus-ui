@@ -16,6 +16,8 @@ async function drag(p, from, x, y, fast) {
   if (fast) for (const [fx, fy] of fast) await p.mouse.move(fx, fy); else { await p.mouse.move(x, y, {steps: 16}); await p.waitForTimeout(150); }
   await p.mouse.up();
 }
+// one row of S.needs (server/needs.py), for a test that breaks something in the page's own state
+const needRow = (id, title) => ({id, level: 'alert', title, detail: '', place: 'argus', n: 1, also: []});
 const noOverflow = p => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 // ---- measure the page at rest. A box read while a sheet still slides in, or a colour read in the middle of a fade, is one
 // frame of the motion, and on CI's slow software rendering a fixed pause sometimes ends too early (da1840f: a 44 px button
@@ -196,4 +198,4 @@ async function skyWords(p) {
   }).filter(u => u.ratio);
   return {runs: res, worst: res.reduce((w, u) => !w || u.ratio / u.need < w.ratio / w.need ? u : w, null)};
 }
-module.exports = {BASE, check, page, center, drag, noOverflow, atRest, shot, units, run, frame, lit, moving, stir, shade, behind, words, png, skyWords};
+module.exports = {needRow, BASE, check, page, center, drag, noOverflow, atRest, shot, units, run, frame, lit, moving, stir, shade, behind, words, png, skyWords};

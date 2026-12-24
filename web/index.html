@@ -1,23 +1,28 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <!-- Relative URLs resolve from LeafyGrove's mount, so a nested section path (/argus/ariad-node/bestiary) loads the same files
-     as /argus/ariad-node. Set from the address bar (Tailscale may strip /argus before the server sees it), before any
-     stylesheet or script below is fetched; the same rule core.js uses for MOUNT. -->
-<script>(function () { var b = document.createElement('base'); b.href = /^\/argus(\/|$)/.test(location.pathname) ? '/argus/' : '/'; document.head.appendChild(b); })();</script>
+     as /argus/ariad-node. The browser fetches the files it finds below before any script runs, so the server writes the way up
+     from a nested address at the marker (relative: Tailscale may strip /argus before the server sees it). The script then sets
+     the mount itself from the address bar, by the same rule core.js uses for MOUNT. Two addresses still ask twice, because
+     the server cannot tell them from others: /argus without its last slash, and /argus/argus/argus where Tailscale strips /argus. -->
+<!--UP-->
+<script>(function () { var b = document.querySelector('base') || document.head.appendChild(document.createElement('base')); b.href = /^\/argus(\/|$)/.test(location.pathname) ? '/argus/' : '/'; })();</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081118">
-<title>LeafyGrove</title>
+<title><!--TITLE--></title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="static/argus-192.png">
 <link rel="apple-touch-icon" href="static/argus-192.png">
 <link rel="preload" href="static/fonts/nunito.79fbd6fa.woff2" as="font" type="font/woff2" crossorigin>
+<script src="static/js/eink.js?v=__V__"></script>   <!-- before any style: is this an e-ink screen? -->
 <link rel="stylesheet" href="static/css/argus.css?v=__V__">
 <link rel="stylesheet" href="static/css/scene.css?v=__V__">
 <link rel="stylesheet" href="static/css/olympus.css?v=__V__">
 <link rel="stylesheet" href="static/css/alerts.css?v=__V__">
+<link rel="stylesheet" href="static/css/eink.css?v=__V__">
 <!--THEME-COLORS-->
 </head>
-<body>
+<body class="<!--PLACE-->">
 <div id="scene" aria-hidden="true">
  <canvas id="lumina"></canvas>
  <svg class="stars" preserveAspectRatio="none" viewBox="0 0 1000 600" id="stars"></svg>
@@ -27,7 +32,7 @@
    <radialGradient id="sg"><stop offset="0" stop-color="#cfe0ff" stop-opacity=".5"/><stop offset="1" stop-color="#cfe0ff" stop-opacity="0"/></radialGradient></defs>
   <path d="M-3000 440 L-3000 322 Q-2700 300 -2400 318 T-1800 304 T-1200 322 T-600 302 T0 330 Q120 290 240 318 T480 300 T720 330 L880 336 T1120 300 T1360 318 T1600 300 T2200 318 T2800 302 T3400 322 T4000 300 T4600 318 L4600 440 Z" fill="#09151e"/>
   <path d="M190 440 L380 318 L470 340 L600 236 L668 268 L742 182 L800 112 L862 176 L930 214 L1010 238 L1120 330 L1220 306 L1420 440 Z" fill="#0f212e"/>
-  <path d="M800 112 L774 150 L786 147 L797 160 L808 146 L822 154 Z M600 236 L586 254 L597 252 L606 260 L616 250 Z M742 182 L730 198 L740 196 L748 204 Z M930 214 L920 228 L930 226 L938 232 L944 224 Z" fill="#7fa5ba" opacity=".48"/>
+  <path class="peaks" d="M800 112 L774 150 L786 147 L797 160 L808 146 L822 154 Z M600 236 L586 254 L597 252 L606 260 L616 250 Z M742 182 L730 198 L740 196 L748 204 Z M930 214 L920 228 L930 226 L938 232 L944 224 Z" fill="#7fa5ba" opacity=".48"/>
   <path d="M190 440 L380 318 L470 340 L600 236 L560 320 L470 360 L330 440 Z M1420 440 L1220 306 L1120 330 L1010 238 L1080 336 L1180 360 L1290 440 Z" fill="#0b1924"/>
   <circle class="templeglow" cx="800" cy="98" r="46" fill="url(#tg)"/>
   <g class="temple" fill="#D8BC88" opacity=".82"><path d="M786 92 L800 84 L814 92 Z"/><rect x="786" y="92" width="28" height="2"/><rect x="788" y="94" width="2.4" height="11"/><rect x="794" y="94" width="2.4" height="11"/><rect x="800.4" y="94" width="2.4" height="11"/><rect x="806.6" y="94" width="2.4" height="11"/><rect x="784" y="105" width="32" height="3"/></g>
@@ -45,13 +50,15 @@
  <canvas id="wx"></canvas>
  <div class="fog"></div>
 </div>
-<!-- The strip on wider screens: the sections that fit (Tactylos Studio too: a links.json "section"), then More (the sections
-     that did not fit, the media, the other pages and Settings: the same sheet as the phone's More), the weather and Mute sounds.
+<!-- The strip on wider screens: the sections of the bar that fit (BAR in core.js, and a links.json "section"), then More (the other sections, the media, the other pages and Settings: the same sheet as the phone's More), the weather, Search and Mute sounds.
      core.js fitRealms() / drawMore(), docs/home.md "One way to each place". -->
-<div class="realms" role="navigation" aria-label="Sections"><span id="realms" style="display:contents"></span><button class="realm more" id="realmMore" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false" hidden></button><span class="wx" id="wxText"></span><button class="mute" id="mute" type="button">Mute sounds</button></div>
+<div class="realms" role="navigation" aria-label="Sections"><span id="realms" style="display:contents"></span><button class="realm more" id="realmMore" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false" hidden></button><span class="ends"><span class="wx" id="wxText"></span><button class="findbtn" id="findOpen" type="button" aria-haspopup="dialog" aria-controls="find" aria-keyshortcuts="Control+K" title="Ctrl K"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5.5 5.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button><button class="mute" id="mute" type="button">Mute sounds</button></span></div>
+<!-- what shows is old: from when and why, on every page (core.js mark()) -->
+<p class="silence" id="silence" role="status" hidden></p>
 <header>
- <img class="hero" id="hero" alt="">
- <div class="title"><h1>LeafyGrove</h1><div class="sub" id="sub"></div></div>
+ <!-- the server writes who this is, so the page is right before any script runs (argus_ui.py head()) -->
+ <img class="hero" id="hero" alt=""<!--MARK-->>
+ <div class="title"><h1><!--H1--></h1><div class="sub" id="sub"><!--LINE--></div></div>
  <div class="argus calm" id="argus" role="img" aria-label="Argus, the watchman">
   <img src="static/icons/argus.png" alt="">
   <span class="alarm" id="alarm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zm-2 15a2 2 0 0 0 4 0" fill="#fff"/></svg><span id="alarmN"></span></span>
@@ -63,7 +70,7 @@
   </svg>
  </div>
  <div class="tools">
-  <button class="tool" id="boltHome" data-tool="bolt" type="button" aria-pressed="false" aria-describedby="tip-bolt" aria-label="Run a task with Zeus's bolt">
+  <button class="tool" id="boltHome" data-tool="bolt" data-sends type="button" aria-pressed="false" aria-describedby="tip-bolt" aria-label="Run a task with Zeus's bolt">
    <!--BOLT--><svg id="bolt" viewBox="0 0 100 100" aria-hidden="true">
     <defs><radialGradient id="bg-bolt" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#3a3a1c"/><stop offset="1" stop-color="#1C2127"/></radialGradient></defs>
     <circle cx="50" cy="50" r="46" fill="url(#bg-bolt)" stroke="#A7B6C4" stroke-width="3.5"/><circle cx="50" cy="50" r="42" fill="none" stroke="#E7C35A" stroke-width="1.2"/>
@@ -72,7 +79,7 @@
    <span class="hint" aria-hidden="true">Run<small>Zeus</small></span>
    <span class="tip" id="tip-bolt" role="tooltip"><b>Run or restart a task</b> – drag a bolt from here onto a task (on Olympus, drop or fling it at a tree), or press <kbd>Enter</kbd> here and then <kbd>Enter</kbd> on a task. A task that runs and ends starts; an always-on one restarts. <kbd>Esc</kbd> cancels.</span>
   </button>
-  <button class="tool" id="medusaHome" data-tool="medusa" type="button" aria-pressed="false" aria-describedby="tip-medusa" aria-label="Pause or resume a task with Medusa">
+  <button class="tool" id="medusaHome" data-tool="medusa" data-sends type="button" aria-pressed="false" aria-describedby="tip-medusa" aria-label="Pause or resume a task with Medusa">
    <!--MEDUSA-->
    <span class="hint" aria-hidden="true">Pause / resume<small>Medusa</small></span>
    <span class="tip" id="tip-medusa" role="tooltip"><b>Pause or resume a task</b> – drag Medusa onto a task to freeze it (stops it and holds its timer), or onto a frozen task to resume it. Keyboard: <kbd>Enter</kbd> here, then <kbd>Enter</kbd> on a task. <kbd>Esc</kbd> cancels.</span>
@@ -87,26 +94,37 @@
 <!-- The owner only, on Today: phone alerts could be on here and are off on this device (alerts.js, docs/phone-alerts.md). -->
 <p class="phone-hint" id="phoneHint" hidden></p>
 <main id="main"></main>
-<!-- On a phone (under 600 px) the sections sit in a bar at the bottom, in thumb reach: Today, Argus, Mentor, Zeus, More.
+<!-- On a phone (under 600 px) the sections sit in a bar at the bottom, in thumb reach: Today, Ariad-Node, Mnemosyne, Mentor, More.
      More opens a sheet with the other sections, the media, other pages and Settings; on a wider screen the strip's More opens
      the same sheet. core.js drawNav() and
      drawMore() fill them from one list (docs/home.md "Finding your way"). -->
-<nav class="tabbar" id="tabbar" aria-label="Sections"><span class="tabmark" aria-hidden="true" hidden></span><span id="tabs" style="display:contents"></span></nav>
+<nav class="tabbar" id="tabbar" aria-label="Sections"><span id="tabs" style="display:contents"></span></nav>
 <dialog id="moreSheet" class="sheet" aria-labelledby="moreH"><div class="sheet-in">
  <div class="sheet-head"><h2 id="moreH">More</h2><button type="button" id="moreClose">Close</button></div>
+ <ul class="sheetlist" id="moreFind"><li><button type="button" class="srow" id="findMore" aria-haspopup="dialog" aria-controls="find"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#A7B6C4" stroke-width="1.5"/><path d="M21 21l5.5 5.5M22.5 16.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0z" fill="none" stroke="#C9A36A" stroke-width="2" stroke-linecap="round"/></svg><span><b>Search</b><small>Places, projects, books and papers</small></span></button></li></ul>
  <ul class="sheetlist" id="moreList" aria-label="Sections"></ul>
  <h3 id="moreMediaH">Media</h3><ul class="sheetlist" id="moreMedia" aria-labelledby="moreMediaH"></ul>
  <h3 id="moreAwayH">Other pages</h3><ul class="sheetlist" id="moreAway" aria-labelledby="moreAwayH"></ul>
  <h3 id="moreSetH">Settings</h3><ul class="sheetlist setlist" id="moreSet" aria-labelledby="moreSetH">
   <li id="morePhone"></li>
   <li class="setmute"><button type="button" class="srow mute" id="muteMore">Mute sounds</button></li>
+  <li><div class="srow"><span><label for="einkMode"><b>E-ink mode</b></label><small id="einkSay" role="status"></small></span><select id="einkMode" aria-describedby="einkSay"><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option></select></div></li>
   <li id="moreWall"><button type="button" class="srow" id="wallOpen">Wallpaper</button></li>
   <li id="moreEdit"><button type="button" class="srow" id="editToday">Edit Today</button></li>
  </ul>
 </div></dialog>
+<!-- Search (web/js/find.js, docs/home.md "Search"): Ctrl K, its button on the strip, the first row of More -->
+<dialog id="find" class="sheet findsheet" aria-labelledby="findH"><div class="sheet-in">
+ <div class="sheet-head"><h2 id="findH">Search</h2><button type="button" id="findClose">Close</button></div>
+ <input id="findField" type="text" role="combobox" aria-labelledby="findH" aria-expanded="false" aria-controls="findList" aria-autocomplete="list" maxlength="100" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A place, a project, a title">
+ <p id="findSay" role="status"></p>
+ <div id="findList" role="listbox" aria-label="Results"></div>
+</div></dialog>
+<!-- Today's window (home.js): what the server is doing, in full -->
+<dialog id="todaySheet" class="sheet" aria-labelledby="todayH"><div class="sheet-in"><div class="sheet-head"><h2 id="todayH"></h2><button type="button" id="todayClose">Close</button></div><div id="todayBody"></div></div></dialog>
 <dialog id="wallSheet" class="sheet wallsheet" aria-labelledby="wallH"><div class="sheet-in"></div></dialog>
 <div id="flash"></div><div id="fx"></div>
-<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastAct" hidden></button></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastAct" data-sends hidden></button></div>
 <dialog id="confirm" aria-labelledby="cTitle" aria-describedby="cBody"><h3 id="cTitle"></h3><p id="cBody"></p>
  <div class="row"><button type="button" id="cCancel">Cancel</button><button type="button" class="confirm" id="cOk"></button></div></dialog>
 <script>const INIT = /*STATE*/null;</script>
@@ -124,5 +142,6 @@
 <script src="static/js/devices.js?v=__V__"></script>
 <script src="static/js/home.js?v=__V__"></script>
 <script src="static/js/today-edit.js?v=__V__"></script>
+<script src="static/js/find.js?v=__V__"></script>
 <script src="static/js/main.js?v=__V__"></script>
 </body></html>

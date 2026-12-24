@@ -7,7 +7,7 @@
   * the host rule: only known push services, never a look-alike, user-info, another port, http, an IP address or a redirect;
   * a fake push service on 127.0.0.1 inside this test: 201, 410 removes the device, 500 then 201 retried once, a timeout;
   * the sink's rules: kinds, owners only, 30 minutes, 6 an hour with the one folded message;
-  * the daily summary: its words for a calm day, a repaired thing (by Argus or by the owner from the page), a waiting yes; once
+  * the daily summary: its words for a calm day, a repaired thing (by Argus or by the owner from the page), what needs him; once
     a day across a restart; the 4-hour rule; off with ARGUS_SUMMARY=0;
   * no buzz for what the owner's own press on the page caused in the last 2 minutes (4.40, `by` and `pressed`);
   * the routes on a real server: a learner gets 403, an untrusted request cannot turn alerts on or test, no answer holds an
@@ -463,17 +463,19 @@ class Summary(unittest.TestCase):
         old = summary.compose([self.e('fixed', 'media', 3), self.e('needs-yes', 'media', 4)], self.ROWS, self.NOW)
         self.assertIn('Argus restarted Media player as you allowed', old['body'], 'an event without `by` (before 4.40): Argus did it')
 
-    def test_a_waiting_yes(self):
+    def test_what_needs_him_comes_first_in_todays_words(self):
+        # the list is server/needs.py's (tests/needs_test.py has it from a real state); yesterday's repairs come after it
+        need = [summary.needs.row('check-media', 'alert', 'Media player runs, but cannot read its drive'), summary.needs.row('needs-throne', 'needs', '2 updates wait', n=2)]
         rows = [dict(r, works=False) if r['id'] == 'media' else r for r in self.ROWS]
-        s = summary.compose([self.e('needs-yes', 'media', 2)], rows, self.NOW)
-        self.assertEqual(s['title'], '1 thing is waiting for your yes')
-        self.assertEqual(s['body'], 'Media player needs a restart, and Argus waits for your yes.')
-        self.assertEqual(s['url'], 'argus')
-        two = summary.compose([self.e('needs-yes', 'media', 2), self.e('needs-yes', 'photos', 3), self.e('broke', 'backup', 5)],
-                              [dict(r, works=False) for r in self.ROWS], self.NOW)
-        self.assertEqual(two['title'], '2 things are waiting for your yes')
-        self.assertEqual(two['body'], 'Photos and Media player need a restart, and Argus waits for your yes. Backups does not work right now.')
-        self.assertLessEqual(len([x for x in two['body'].split('. ') if x]), 3)
+        s = summary.compose([self.e('needs-yes', 'media', 2), self.e('recovered', 'backup', 3), self.e('broke', 'backup', 4)], rows, self.NOW, need)
+        self.assertEqual(s['title'], '3 things need you')
+        self.assertEqual(s['body'], 'Media player runs, but cannot read its drive. 2 updates wait. Backups came back by itself.')
+        self.assertEqual(s['url'], '')
+
+    def test_a_read_that_hangs_is_said_but_is_not_his_to_act_on(self):
+        rows = [dict(r, works=False) if r['id'] == 'media' else r for r in self.ROWS]
+        s = summary.compose([self.e('broke', 'media', 2)], rows, self.NOW)
+        self.assertEqual((s['title'], s['body']), ('1 thing is not working right now', 'Media player does not work right now. Nothing waits for you.'))
 
     def test_once_a_day_across_a_restart(self):
         sent = []; notify.register(sent.append)
@@ -508,79 +510,9 @@ class Summary(unittest.TestCase):
     def test_off_with_the_setting(self):
         os.environ['ARGUS_SUMMARY'] = '0'
         try:
-            self.assertIsNone(summary.tick(now=self.NOW)); self.assertIsNone(summary.start(lambda: []))
+            self.assertIsNone(summary.tick(now=self.NOW)); self.assertIsNone(summary.start(lambda: [], lambda: ([], 0)))
             self.assertFalse(os.path.exists(os.environ['ARGUS_SUMMARY_STATE']))
         finally: os.environ.pop('ARGUS_SUMMARY')
-
-
-class SummaryBackups(unittest.TestCase):
-    """4.43: ONE backups line at the end of the daily summary when backups need a look (the Memory plugin's summary_line),
-    no extra buzz and no new kind of alert; without the plugin the summary goes out without it, logged once.
-    Each test failed on ea1170a (compose/tick took no backups, argus_ui had no backups_line)."""
-    NOW = Summary.NOW; ROWS = Summary.ROWS
-    LINE = 'Backups: the server has no snapshot yet.'
-
-    def setUp(self):
-        clean(); os.environ.pop('ARGUS_SUMMARY', None); os.environ.pop('ARGUS_SUMMARY_AT', None)
-        self.sent, self.logged = [], []
-        notify.register(self.sent.append)
-        self.log, summary.log = summary.log, self.logged.append
-        summary._backups_told = False
-    def tearDown(self):
-        notify.SINKS.remove(self.sent.append); summary.log = self.log; summary._backups_told = False
-
-    def tick(self, backups, days=0): return summary.tick(lambda: self.ROWS, now=self.NOW + timedelta(days=days), backups=backups)
-
-    def test_the_line_is_the_bodys_last_line(self):
-        calm = 'Argus checked 3 things all day, and nothing stopped working. Nothing waits for you.'
-        self.assertEqual(summary.compose([], self.ROWS, self.NOW, self.LINE)['body'], calm + '\n' + self.LINE)
-        self.assertEqual(summary.compose([], self.ROWS, self.NOW, '')['body'], calm, 'fine: no line')
-        self.assertEqual(summary.compose([], self.ROWS, self.NOW)['title'], 'Yesterday: everything worked', 'the title never changes')
-
-    def test_sent_once_with_the_line_and_no_extra_buzz(self):
-        e = self.tick(lambda: self.LINE)
-        self.assertEqual(e['body'].split('\n')[-1], self.LINE)
-        self.assertEqual([(x['kind'], x['subject'], x['level']) for x in self.sent], [('summary', 'daily-summary', 'info')], 'one event, the same kind')
-        self.assertEqual(self.logged, [])
-
-    def test_fine_or_no_reader_no_line(self):
-        self.assertNotIn('\n', self.tick(lambda: '')['body'])
-        self.assertNotIn('\n', self.tick(None, days=1)['body'])
-        self.assertEqual((len(self.sent), self.logged), (2, []))
-
-    def test_a_reader_that_fails_is_logged_once_and_the_summary_still_goes(self):
-        def broken(): raise OSError('disk')
-        for day in range(3): self.assertNotIn('\n', self.tick(broken, days=day)['body'])
-        self.assertEqual(len(self.sent), 3, 'every day the summary goes out')
-        self.assertEqual(self.logged, ['sent without the backups line: OSError'], 'said once, not every day')
-
-    def test_plugin_missing(self):
-        saved = dict(a.SERVER_PLUGINS); a.SERVER_PLUGINS.pop('memory', None)
-        try:
-            with self.assertRaises(LookupError): a.backups_line()
-            self.assertNotIn('\n', self.tick(a.backups_line)['body'])
-            self.assertEqual(self.logged, ['sent without the backups line: the Memory plugin is not loaded'])
-            a.SERVER_PLUGINS['memory'] = types.SimpleNamespace(view=lambda ctx: {})          # an older Memory without the line
-            with self.assertRaises(LookupError): a.backups_line()
-        finally: a.SERVER_PLUGINS.clear(); a.SERVER_PLUGINS.update(saved)
-
-    def test_the_real_memory_plugin_through_the_server(self):
-        spec = importlib.util.spec_from_file_location('leafy_memory_summary', os.path.join(R, 'plugins', 'memory', 'plugin.py'))
-        mem = importlib.util.module_from_spec(spec); spec.loader.exec_module(mem)
-        home = tempfile.mkdtemp(prefix='summary-memory-'); os.makedirs(os.path.join(home, 'Server-brain'))   # a brain folder, no snapshot
-        mem.MNEMOSYNE, mem.CONFIG = home, os.path.join(home, 'none.json')
-        jobs = [dict(job='mnemosyne-server-brain', state='ok', next='Sun 4:00 AM', last='')]
-        saved = (dict(a.SERVER_PLUGINS), dict(a.PLUGIN_DIR), a.plugin_jobs)
-        a.SERVER_PLUGINS['memory'], a.PLUGIN_DIR['memory'] = mem, os.path.join(R, 'plugins', 'memory')
-        a.plugin_jobs = lambda prefix='': [j for j in jobs if j['job'].startswith(prefix)]
-        try:
-            self.assertEqual(a.backups_line(), self.LINE)
-            self.assertEqual(self.tick(a.backups_line)['body'].split('\n')[-1], self.LINE)
-            jobs.clear()                                                   # no brain job: nothing to say (R14)
-            self.assertEqual(a.backups_line(), '')
-        finally:
-            a.SERVER_PLUGINS.clear(); a.SERVER_PLUGINS.update(saved[0]); a.PLUGIN_DIR.clear(); a.PLUGIN_DIR.update(saved[1])
-            a.plugin_jobs = saved[2]; shutil.rmtree(home, ignore_errors=True)
 
 
 # ---------- the routes on a real server ----------

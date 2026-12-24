@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -444,13 +445,30 @@ def collections(path):
     finally: c.close()
 
 
-def catalog(path, kind='', collection='', health='', offset=0):
+def plain(s):
+    """The words of s without capitals and accents, as Search takes them (web/js/find.js plain())."""
+    return re.findall(r'[^\W_]+', ''.join(x for x in unicodedata.normalize('NFD', s) if unicodedata.category(x)[0] != 'M').casefold())
+
+
+def fit(title, typed):
+    """How well a title fits the words typed, the best first: 0 it is them, 1 it begins with them, 2 each begins a word of it, 3 each is
+    somewhere in it. None: one is not."""
+    words = plain(title); title, asked = ' '.join(words), ' '.join(typed)
+    if not all(w in title for w in typed): return None
+    return 0 if title == asked else 1 if title.startswith(asked) else 2 if all(any(x.startswith(w) for x in words) for w in typed) else 3
+
+
+def catalog(path, kind='', collection='', health='', offset=0, title=''):
     c = connect(path)
     if c is None: return dict(configured=False, sources=[], total=0, totals={}, collections=[])
     try:
         where, args = filters(kind, collection, health)
+        typed, order = plain(title)[:30], 'title COLLATE NOCASE,id'
+        if typed:
+            c.create_function('fit', 1, lambda t: fit(t, typed))
+            where += ' AND fit(s.title) IS NOT NULL'; order = 'fit(s.title),' + order
         total = c.execute('SELECT count(*) FROM sources s WHERE ' + where, args).fetchone()[0]
-        rows = c.execute('SELECT s.* FROM sources s WHERE ' + where + ' ORDER BY title COLLATE NOCASE,id LIMIT 30 OFFSET ?', args + [offset]).fetchall()
+        rows = c.execute('SELECT s.* FROM sources s WHERE ' + where + ' ORDER BY ' + order + ' LIMIT 30 OFFSET ?', args + [offset]).fetchall()
         totals = dict(c.execute('SELECT health,count(*) FROM sources WHERE active=1 GROUP BY health').fetchall())
         return dict(configured=True, sources=[dict(r) for r in rows], total=total, offset=offset,
                     totals=totals, collections=[r[0] for r in c.execute('SELECT DISTINCT collection FROM sources WHERE active=1 ORDER BY collection')])
@@ -581,7 +599,7 @@ def api(path, query, ctx):
         if path == 'library/catalog':
             offset = int(q('offset', '0'))
             if not 0 <= offset <= 100000: raise ValueError('Invalid page')
-            return 200, catalog(db, q('kind'), q('collection'), q('health'), offset)
+            return 200, catalog(db, q('kind'), q('collection'), q('health'), offset, q('title')[:300])
         if path == 'library/search': return 200, search(db, q('q'), q('kind'), q('collection'))
         if path == 'library/source':
             d = source(db, q('id'), q('revision'))

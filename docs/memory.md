@@ -20,6 +20,7 @@ Times read as the rest of the page writes them: an age, then the clock time in b
 |---|---|---|
 | fresh | ✓ | The server took its newest snapshot of itself 2 days ago (Sunday, 4:00 AM) and keeps 3 of them, 2.6 KB in all. *(one snapshot: "and keeps only that one, 900 bytes.")* |
 | older than 8 days | ! | The server's newest snapshot of itself is from 12 days ago (Nov 8, 4:00 AM), older than a week, so look at its weekly job under Mnemosyne on the Watch page. |
+| empty, or under half the usual size (the middle one of the three before it) | ✕ | The server's newest snapshot of itself, from 2 days ago (Sunday, 4:00 AM), looks wrong: it is empty, so look at its weekly job under Mnemosyne on the Argus page. *(or: "…looks wrong: it is 12 KB, and they are usually 118 MB, so …")* |
 | none, a brain job exists | ✕ | The server has no snapshot of itself yet: hold Back up now to take the first one. *(the job is paused: "…yet: its weekly job is paused; press Resume on its card on the Watch page first.")* |
 | none, no brain job | ✕ | The server has no snapshot of itself yet, and no weekly job to take one was found. |
 | last run failed | ✕ | The server's newest snapshot of itself is from 2 days ago (Sunday, 4:00 AM), and its last try failed, so look at its weekly job under Mnemosyne on the Watch page. *(older than 8 days: "…(Nov 8, 4:00 AM), older than a week, and its last try failed, so …"; no snapshot: "The server's first try to take a snapshot of itself failed, so look at its weekly job under Mnemosyne on the Watch page.")* |
@@ -71,22 +72,23 @@ Its line on Today is one plain sentence about the server and the PC, then one ab
 | a backup is running | Backing up the server now; *(the PC's part)*. |
 | last run failed | The server's last backup failed; *(the PC's part)*. |
 | no snapshot | The server has no backup yet; *(the PC's part)*. |
+| looks wrong | The server's newest backup looks wrong; *(the PC's part)*. |
 | older than 8 days | The server's backup is older than a week (12 days ago); *(the PC's part)*. |
 | fresh, the PC not | The server backed up 2 days ago; *(the PC's part)*. |
 
-The PC's part: *your PC backed up 21 hours ago* (fresh), *your PC's backup is older than a week (40 days ago)*, *your PC's backup sent word this page cannot read* (a marker that cannot be read), *your PC's clock looks wrong* (a marker more than a day ahead), or *no word from your PC's backup yet* (no marker). While a backup runs over a snapshot older than a week, the first part says so: *Backing up the server now (last one: 12 days ago)*.
+The PC's part: *your PC backed up 21 hours ago* (fresh), *no word from your PC's backup for 40 days*, *your PC's backup sent word this page cannot read* (a marker that cannot be read), *your PC's clock looks wrong* (a marker more than a day ahead), or *no word from your PC's backup yet* (no marker). While a backup runs over a snapshot older than a week, the first part says so: *Backing up the server now (last one: 12 days ago)*.
 
-**The PC is the problem** (the server is fresh, the PC's backup is older than a week): the line starts with the verdict, because the card on Today shows only the start of it: *Check your PC's backup: it last finished 12 days ago; the server backed up 2 days ago.*
+**The PC is the problem** (the server is fresh, the PC's backup is older than a week): the line starts with a sentence of its own: *No word from your PC's backup for 12 days. The server backed up 2 days ago.*
 
 The second sentence is about the server's copy outside the home only (the PC's weekly archives go to a cloud folder, which this page cannot see): *The server has no copy outside your home yet.* (no job, or never run), *The copy of the server's backups outside your home failed.*, *Copying the server's backups outside your home now.*, or *The server's backups were copied outside your home 2 days ago.*
 
 For example: *Backups are fresh: the server 2 days ago, your PC 3 days ago. The server has no copy outside your home yet.*
 
-It goes to **Needs you** when the newest snapshot is older than 8 days (**Check backups**), the last run failed (**Look at the failed backup**), the server has no snapshot at all (**Check backups**) or, since 4.41.0, the PC's backup is older than a week (**Check the PC's backup**). The server's missing snapshot wins the label when both are true.
+It goes to **Needs you** when the newest snapshot is older than 8 days or looks wrong (**Check backups**), the last run failed (**Look at the failed backup**), the server has no snapshot at all (**Check backups**) or, since 4.41.0, the PC's backup is older than a week (**Check the PC's backup**). The server's missing snapshot wins the label when both are true.
 
 **No snapshot counts only when there is a weekly job to take one** (plugin 1.2.0, LeafyGrove 4.43.0). The missing snapshot sends Home to **Needs you** only when a `mnemosyne-*-brain` job exists. A paused one counts too, because it will not fix itself: the row then says to press Resume on its card on the Watch page. With no brain job at all there is nothing for you to press, so Home no longer stays on **Check backups** for good. The row still says *The server has no snapshot of itself yet, and no weekly job to take one was found.*
 
-**The daily summary's backups line.** Two of the rules above (no snapshot while a brain job exists, also when its first try failed; the PC's backup older than a week, that is more than 8 days) give the 08:00 phone summary one extra line at the end of its body (`summary_line()`, `docs/phone-alerts.md`): *Backups: the server has no snapshot yet.*, *Backups: your PC's last backup was 9 days ago.*, or both in one sentence (*Backups: the server has no snapshot yet, and your PC's last backup was 9 days ago.*). When backups are fine there is no line. Not every **Needs you** gets one: an old snapshot, or a failed run that still left older snapshots, shows on Home but adds no line, and a first snapshot that is being taken right now says nothing either (it fixes itself). It is not a new message: it rides in the summary, which buzzes as before.
+When Home needs you, the 08:00 summary says it too, in the first sentence of the same line (4.80.0; `docs/phone-alerts.md`).
 
 ## Settings
 Nothing is needed when the snapshots are in the only `~/.mnemosyne/<Server>-brain/` folder and there is one brain job. Otherwise, `~/.config/argus-ui/memory.json` (read on every refresh, all fields optional):

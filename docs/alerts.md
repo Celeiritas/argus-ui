@@ -19,13 +19,15 @@ Any agent can make Argus glare without a failed systemd unit. For example, Herme
 ## What Argus shows
 - **The task's card** shows the message: "Alert:" in red or "Warning:" in gold, with a red or gold edge. A per-run unit's alert can name the base card (`zeus-deploy`).
 - **An alert for a job with no card** (such as `zeus-approve`, which is not a unit) gets a card of its own at the top of its agent's section. That card can't be frozen or run.
-- `alert` level: Argus glares, the badge and the Watch pill's dot count it, his label reads it out ("1 alert: hermes-door, 1 delivery quarantined …"), and the agent's section header counts "1 alert". The short chime plays when the count goes up.
+- `alert` level: Argus glares, the badge and the Watch pill's dot count it, his label reads it out ("1 thing needs a look: 1 delivery quarantined …"), and the agent's section header counts "1 alert". The short chime plays when the count goes up, also on a page in the background, which looks about once a minute (4.81.0). A phone that is locked runs no page: phone alerts (docs/phone-alerts.md) are what reaches you there.
 - **Removing the file** calms him on the next refresh.
 
 ## Malformed files
 A file that isn't a JSON object, or has no message, an unknown `level` or a `job` that isn't an agent's task name, is ignored. The server log (`journalctl --user -u argus-ui`) gets one line per file version, `argus-ui: ignored alert file <name>: <why>`, and not one on every refresh. Argus never glares at a broken file.
 
 ## Who writes them
+Argus also raises one without a file (4.80.0): a section whose server plugin failed to load at start (`section-<id>`, docs/leafy-plugin.md), until a start that loads it. Never for a quiet section.
+
 | Agent | File | When |
 |---|---|---|
 | Hermes | `hermes.json` (`hermes-door`) | a delivery is quarantined; Seen on the Delivery page clears it |

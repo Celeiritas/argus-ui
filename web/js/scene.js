@@ -311,32 +311,30 @@ const scene = (() => {
     if (!snow) cx.stroke(); cx.globalAlpha = 1;
   }
   // Rain and snow need every frame; the background alone sleeps until its next frame is due (about 30 a second, 4.72.0)
-  // instead of waking the page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again. In the Library's
-  // e-ink mode (html.eink, plugins/memory) the scene is hidden: nothing is drawn, and the loop only looks once a second
-  // whether it is back.
+  // instead of waking the page 60 times a second. A hidden tab draws nothing: its animation frames wait until it is shown again.
   function loop(t) {
     raf = 0;
     if (still()) return motion();         // reduced motion or a slow screen came on, and no change event said so
     const dt = Math.min(.05, (t - last) / 1000 || 0); last = t;
-    const off = document.documentElement.classList.contains('eink');
-    if (!document.hidden && !off) draw(dt, t / 1000);
-    if (W.sky === 'storm' && t > flashT && !off) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
-    if (parts.length && !off) raf = requestAnimationFrame(loop);
+    if (!document.hidden) draw(dt, t / 1000);
+    if (W.sky === 'storm' && t > flashT) { flashT = t + 5000 + Math.random() * 9000; stormFlash(); }
+    if (parts.length) raf = requestAnimationFrame(loop);
     // the sleep counts the frame just drawn and the ~4 ms a browser takes to hand over the next animation frame
-    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, off ? 1000 : Math.max(0, 1000 / 30 - 4 - (performance.now() - t)));
+    else tick = setTimeout(() => { tick = 0; raf = requestAnimationFrame(loop); }, Math.max(0, 1000 / 30 - 4 - (performance.now() - t)));
   }
   // Reduced motion, or a screen that says it updates slowly (e-ink): one still frame of Lumina + weather. Either can change
   // while the page is open (a system setting, a tablet's display mode). The scene follows at once when the browser sends a
   // change event, and within a second when it doesn't (CI's Chromium sent none for Playwright's emulateMedia, run
   // 46663346014): the loop looks before each frame, and the still frame looks again once a second, drawing nothing.
+  // In e-ink mode (eink.js) the scene is hidden, so not even that one frame is drawn until the mode is off again.
   const SLOW = matchMedia('(update: slow)'), still = () => RM.matches || SLOW.matches;
   function motion() {
-    stop(); lastLum = -99;
+    stop(); lastLum = -99; if (eink.on()) return;
     if (still()) { draw(0); tick = setTimeout(stillCheck, 1000); }
     else raf = requestAnimationFrame(loop);
   }
   function stillCheck() { tick = 0; if (still()) tick = setTimeout(stillCheck, 1000); else motion(); }
-  RM.addEventListener('change', motion); SLOW.addEventListener('change', motion);
+  document.addEventListener('leafy-eink', () => { fit(); motion(); }); REDUCED.addEventListener('change', motion); SLOW.addEventListener('change', motion);
   // a new wallpaper or slider value (Settings > Wallpaper): a moving scene shows it on its next frame, a still one now
   document.addEventListener('wallpaper', () => { lumSky = null; if (still()) draw(0); });
   function stop() { cancelAnimationFrame(raf); clearTimeout(tick); raf = tick = 0; }
@@ -365,7 +363,9 @@ const scene = (() => {
     // read as static), except with reduced motion or on a slow screen (motion())
     motion();
   }
+  let skyAt = 0;
   async function load() {
+    skyAt = Date.now();
     try { const r = await (await fetch(url('api/sky'), {cache: 'no-store'})).json();
       liveSky = r;
       if (r.sky) { live = {sky: r.sky, night: !r.is_day, south: r.south, wind: r.wind || 5, precip: r.precip || 0};
@@ -376,7 +376,9 @@ const scene = (() => {
     apply(); if ($('#liveNote')) labNote();
   }
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (still()) draw(0); }, 200); });   // a moving scene draws its next frame anyway
-  load(); setInterval(load, 20 * 60 * 1000);
+  // the weather every 20 minutes; a page nobody sees asks when it is seen again
+  const due = () => { if (!document.hidden && Date.now() - skyAt >= 20 * 60 * 1000) load(); };
+  load(); setInterval(due, 60 * 1000); document.addEventListener('visibilitychange', due);
   // ---- trees under the pointer (they sit behind the page, so hit-test them where nothing else covers them)
   const covered = (x, y) => { const el = document.elementFromPoint(x, y); return !!(el && el.closest('.card,.panel,.lab,.dock,button,a,input,textarea,label,.argus,.tools,.realms,.tabbar')); };
   const inside = (el, x, y, pad = 0) => { const r = el.getBoundingClientRect(); return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad; };

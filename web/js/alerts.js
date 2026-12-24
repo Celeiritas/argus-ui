@@ -89,7 +89,7 @@ const phoneAlerts = (() => {
     'Choose <b>Allow</b> (or turn on <b>Show notifications</b>), then come back here and tap <b>Turn on alerts on this phone</b>.']);
   function thisDevice(s, n) {
     const install = installEv ? `<button type="button" class="pbtn" data-do="install"${dis()}>Install LeafyGrove on this ${THING}</button>` : '';
-    const on = `<button type="button" class="pbtn primary" data-do="on"${dis()}>Turn on alerts on this ${THING}</button>`;
+    const on = `<button type="button" class="pbtn primary" data-sends data-do="on"${dis()}>Turn on alerts on this ${THING}</button>`;
     const say = {
       asking: ['Checking this ' + THING + '…', ''],
       unavailable: ['Phone alerts are not available', `<p>${esc(st?.why)}</p>`],
@@ -104,12 +104,12 @@ const phoneAlerts = (() => {
   function kinds(n) {
     const d = me.dev, mine = new Set(d.kinds || []);
     return `<section class="ppanel" aria-labelledby="pkinds-h"><h2 id="pkinds-h">${PHONE ? 'What buzzes on this phone' : 'What shows an alert on this computer'}</h2><ul class="pswitches">${KINDS.map(([k, label, what]) =>
-      `<li><button type="button" class="pswitch" role="switch" aria-checked="${mine.has(k)}" data-kind="${k}"><span class="pk"><b>${label}</b><small>${what}</small></span><span class="ptrack" aria-hidden="true"><span class="pknob"></span></span></button></li>`).join('')}</ul>${n}</section>`;
+      `<li><button type="button" class="pswitch" role="switch" aria-checked="${mine.has(k)}" data-sends data-kind="${k}"><span class="pk"><b>${label}</b><small>${what}</small></span><span class="ptrack" aria-hidden="true"><span class="pknob"></span></span></button></li>`).join('')}</ul>${n}</section>`;
   }
   function test(n) {
     const d = me.dev, res = d.last_error ? `<p class="pres bad">Last try failed: ${esc(d.last_error)}</p>` : d.last_ok ? `<p class="pres">Last message delivered to your ${THING}'s message service: ${esc(ago(d.last_ok))}.</p>` : '';
     return `<section class="ppanel" aria-labelledby="ptest-h"><h2 id="ptest-h">Try it</h2><p>It should arrive within a few seconds, also when LeafyGrove is closed.</p>
-      <div class="prow"><button type="button" class="pbtn" data-do="test"${dis()}>${PHONE ? 'Send a test buzz' : 'Send a test alert'}</button><button type="button" class="pbtn" data-do="off"${dis()}>Turn off on this ${THING}</button></div>${n}${res}</section>`;
+      <div class="prow"><button type="button" class="pbtn" data-sends data-do="test"${dis()}>${PHONE ? 'Send a test buzz' : 'Send a test alert'}</button><button type="button" class="pbtn" data-sends data-do="off"${dis()}>Turn off on this ${THING}</button></div>${n}${res}</section>`;
   }
   // One device row: when it was set up and when its message service last took a message (a failed last try has its own
   // line above, in the warning colour). The server only knows the service took it, never that the device showed it.
@@ -132,7 +132,7 @@ const phoneAlerts = (() => {
     return `<section class="ppanel" aria-labelledby="pothers-h"><h2 id="pothers-h" tabindex="-1">Your other devices</h2>${n}${list.length
       ? `<ul class="pdevices">${list.map(d => `<li><span><b>${esc(d.label || 'A device')}</b>${d.last_error
         ? `<small class="perr"><strong>Last try failed:</strong> ${esc(d.last_error)}</small>` : ''}<small>${lastSeen(d, twin(d, all))}</small>${oldCopy(d)
-        ? `<small class="pold">If this is an old copy of this ${THING}, Remove it.</small>` : ''}</span><button type="button" class="pbtn" data-do="forget" data-id="${esc(d.id)}"${dis()} aria-label="Remove ${esc(d.label || 'this device')}">Remove</button></li>`).join('')}</ul>`
+        ? `<small class="pold">If this is an old copy of this ${THING}, Remove it.</small>` : ''}</span><button type="button" class="pbtn" data-sends data-do="forget" data-id="${esc(d.id)}"${dis()} aria-label="Remove ${esc(d.label || 'this device')}">Remove</button></li>`).join('')}</ul>`
       : '<p>No other device gets alerts.</p>'}</section>`;
   }
   // The answer to a tap appears inside the panel whose control was used, and is scrolled into view above the bottom bar
@@ -147,7 +147,7 @@ const phoneAlerts = (() => {
   const FALLBACK = {on: '[data-do="test"]', off: '[data-do="on"], #pstate-h', forget: '[data-do="forget"], #pothers-h', test: '[data-do="on"], #pstate-h', install: '#pstate-h'};
   function draw() {
     if (here !== 'phone') return;
-    // the line under the title follows the device too (render() writes the phone's words just before it calls show())
+    // the line under the title follows the device too
     const sub = $('#sub'); if (sub) sub.textContent = `What makes your ${THING} ${BUZZ}`;
     const s = state(), others = st && st.available;
     // where the sentence shows: its own panel, or the state panel when that panel is gone (turned off)

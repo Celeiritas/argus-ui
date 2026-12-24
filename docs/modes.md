@@ -1,6 +1,6 @@
 # Desktop / Game mode
 
-A server that is also a games console has two faces: a desktop and a game session on the TV. The mode pill appears only on Today, immediately beneath `{{SERVER}}`'s status. It shows the current mode in green and switches to the other with one press and hold. It shows only for the owner, only outside Edit Today, and only when the host has a `modes.json`.
+A server that is also a games console has two faces: a desktop and a game session on the TV. The mode pill appears only on Today, at the right of `{{SERVER}}`'s status (4.86.0), at every width: a long status wraps beside it, and the pill stays where it is while it switches (its note stands at its left, on a phone under it). It shows the current mode in green and switches to the other with one press and hold. It shows only for the owner, only outside Edit Today, and only when the host has a `modes.json`.
 
 ## The file
 `~/.config/argus-ui/modes.json` on the host (or the path in `ARGUS_MODES`). It names the host's own units, so it lives on the host and never in git.
@@ -42,9 +42,9 @@ Each `switch_unit` is a oneshot that does the whole switch (ends one session, st
 ## The server
 `server/modes.py` (stdlib, like `quiet.py`).
 - **`api/state`** for the owner carries, when the file sets the feature up:
-  `"modes": {"current": "desktop" | "game" | "unknown", "switching": "<id>" | null, "failed": "<id>" | null, "modes": [{"id", "label"}], "name": "<server name>"}`.
+  `"modes": {"current": "desktop" | "game" | "unknown", "since": "<ISO time>" | null, "switching": "<id>" | null, "failed": "<id>" | null, "modes": [{"id", "label"}], "name": "<server name>"}`.
   Ids and labels only: the unit names never leave the server. A learner's state never has `modes`.
-- **One `systemctl` call** reads all four units: `systemctl --user show A B C D -p Id -p ActiveState -p SubState -p InactiveEnterTimestampMonotonic`, with the server's usual 20 s timeout. The answer is kept about 2 seconds, however many pages ask, and a switch clears it. It never holds the lock the powers use.
+- **One `systemctl` call** reads all four units: `systemctl --user show A B C D -p Id -p ActiveState -p SubState -p InactiveEnterTimestampMonotonic -p ActiveEnterTimestamp` (the last says since when it is in that mode), with the server's usual 20 s timeout. The answer is kept about 2 seconds, however many pages ask, and a switch clears it. A page waits 7 seconds at most for the tasks and the mode together (`server/reading.py`, [home.md](home.md)); then it shows the mode as it was up to a minute ago, else unknown. A press on the switch waits for the real answer. It never holds the lock the powers use.
 - `switching` is set while a switch unit is under way (`activating`, `reloading`, or `active` but not `exited`), or for up to 120 s after a switch this server started, until the target mode is current. That note is written before the start, and is cleared when the target mode is current, when 120 s pass, when `systemctl` refuses the start, or when the target's switch unit fails after the switch began. The clock for it is read under the same lock as the note, so a probe running beside a press can't wipe it.
 - **After a restart** (a deploy in the middle of a switch) the note, which lives in memory, is rebuilt once from systemd: a switch unit that ended well less than 120 s ago (its `InactiveEnterTimestampMonotonic`, on the same clock as Python's `time.monotonic()`) into a mode the host is not in yet counts as a switch still under way. The same happens once after the file changes.
 - `failed` is set, only while nothing is switching, to the mode whose switch unit failed less than 120 s ago, when the host is not in that mode.

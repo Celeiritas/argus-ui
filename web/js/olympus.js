@@ -479,6 +479,7 @@ const playground = (() => {
   let shown = false;
   function show(force) {
     if (shown && !force) return; shown = true;            // refresh() re-renders other pages every 15 s; the playground keeps its state
+    if (eink.on()) { $('#main').innerHTML = '<div class="empty"><b>No playground in e-ink mode</b>It is a moving picture, and this screen shows still ones. The mode is in More, under Settings.</div>'; return; }
     const phone = innerWidth < 768, R = phone ? 118 : 172, S = phone ? 40 : 54, Z = Math.round(S * (phone ? 1.15 : 1.2)), F = phone ? 14 : 24;
     const ow = 2 * R + S + 8, cx = ow / 2, cy = R + Z / 2 + 4, s35 = Math.sin(35 * Math.PI / 180);
     const oh = Math.round(cy + R * s35 + F * .5 + S / 2 + 6);
@@ -505,5 +506,6 @@ const playground = (() => {
   }
   let wasPhone = innerWidth < 768;
   addEventListener('resize', () => { if (onOlympus && (innerWidth < 768) !== wasPhone) { wasPhone = innerWidth < 768; show(true); } });
+  document.addEventListener('leafy-eink', () => { if (onOlympus) show(true); });
   return {show};
 })();

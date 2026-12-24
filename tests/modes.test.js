@@ -53,7 +53,7 @@ run(async b => {
   await p.goto(BASE); await p.waitForSelector('#modes:not([hidden])', {timeout: 8000}).catch(() => {});
   let s = await pill(p);
   check(s.shown && !s.inHeader && await p.locator('.home-server #modes').count() === 1, 'the pill belongs to the server on Today, outside the header');
-  check(await p.evaluate(() => document.querySelector('#modes').getBoundingClientRect().top >= document.querySelector('.home-server .now').getBoundingClientRect().bottom), 'the pill sits below the server status');
+  check(await p.evaluate(() => { const [m, n] = ['#modes', '.home-server .now'].map(s => document.querySelector(s).getBoundingClientRect()); return m.left >= n.right && m.top < n.bottom && n.top < m.bottom; }), 'the pill stands at the right of the server status (4.86.0)');
   check(s.role === 'group' && s.label === `${name} mode`, `a group named "${s.label}"`);
   check(s.segs.length === 2 && s.segs[0].mode === 'desktop' && s.segs[1].mode === 'game', 'two halves, in the order of the file');
   check(s.segs[0].on && s.segs[0].tag === 'SPAN' && s.segs[0].text === 'Desktop (current)' && s.segs[0].bg === 'rgb(40, 112, 67)' && s.segs[0].ink === 'rgb(255, 255, 255)',

@@ -1,0 +1,31 @@
+{
+ "state": {
+  "personas": [{"key": "hermes", "name": "Hermes", "domain": "Messenger"}, {"key": "mnemosyne", "name": "Mnemosyne", "domain": "Memory"}, {"key": "medusa", "name": "Medusa", "domain": "Guard"}],
+  "jobs": [
+   {"job": "hermes-posters", "persona": "hermes", "name": "posters", "title": "Film posters", "about": "Films play without them.", "state": "failed", "last": "4:00 AM", "next": "Sun 4:00 AM", "retry": "Sun 4:00 AM", "works": null, "base": "", "canfreeze": true, "restarts": false, "mem": "12M", "wrote": "1M", "notes": "Posters job"},
+   {"job": "hermes-sort", "persona": "hermes", "name": "sort", "title": "", "about": "", "state": "failed", "last": "9:20 AM", "next": "manual", "retry": "", "works": null, "base": "", "canfreeze": true, "restarts": false, "mem": "-", "wrote": "-", "notes": "Sorts files"},
+   {"job": "hermes-login", "persona": "hermes", "name": "login", "title": "", "about": "", "state": "failed", "known": "2026-12-01T09:00:00-07:00", "last": "9:20 AM", "next": "manual", "retry": "", "works": null, "base": "", "canfreeze": true, "restarts": false, "mem": "-", "wrote": "-", "notes": ""},
+   {"job": "mnemosyne-player", "persona": "mnemosyne", "name": "player", "title": "", "about": "", "state": "running", "last": "9:20 AM", "next": "always on", "retry": "", "works": false, "works_reason": "does not answer at its web address", "base": "", "canfreeze": true, "restarts": true, "mem": "-", "wrote": "-", "notes": ""},
+   {"job": "hermes-mail", "persona": "hermes", "name": "mail", "title": "", "about": "", "state": "running", "last": "9:20 AM", "next": "always on", "retry": "", "works": null, "base": "", "canfreeze": true, "restarts": true, "mem": "-", "wrote": "-", "notes": ""}
+  ],
+  "unseen": [],
+  "watch": [
+   {"id": "drive", "title": "The media drive", "job": "", "unit": "", "mount": "/mnt/media", "works": false, "code": "drive-missing", "drive": true, "fix": false, "reason": "The media drive is not connected", "title_line": "The media drive is not connected", "note": "", "since": "2026-12-24T03:00:00-07:00", "unsure": "", "fixing": false, "queued": false},
+   {"id": "books", "title": "Book server", "job": "", "unit": "books", "mount": "/mnt/media", "works": false, "code": "drive-missing", "drive": false, "fix": false, "reason": "its drive is not connected", "title_line": "Book server runs, but its drive is not connected", "note": "", "since": "2026-12-24T03:00:00-07:00", "unsure": "", "fixing": false, "queued": false},
+   {"id": "player", "title": "Media player", "job": "mnemosyne-player", "unit": "player", "mount": "", "works": false, "code": "no-answer", "drive": false, "fix": false, "reason": "does not answer at its web address", "title_line": "Media player runs, but does not answer at its web address", "note": "", "since": "2026-12-24T03:00:00-07:00", "unsure": "", "fixing": false, "queued": false},
+   {"id": "photos", "title": "Photos", "job": "", "unit": "photos", "mount": "", "works": false, "code": "read-hung", "drive": false, "fix": false, "reason": "does not answer when it reads its drive", "title_line": "Photos does not answer when it reads its drive", "note": "", "since": "2026-12-24T03:00:00-07:00", "unsure": "", "fixing": false, "queued": false}
+  ],
+  "alerts": [
+   {"file": "hermes.json", "job": "hermes-door", "level": "alert", "message": "1 delivery is held back", "since": "2026-12-24T03:00:00-07:00", "link": ""},
+   {"file": "sort.json", "job": "hermes-sort", "level": "alert", "message": "Sorting stopped", "since": "2026-12-24T03:00:00-07:00", "link": ""},
+   {"file": "watch-player", "job": "mnemosyne-player", "level": "alert", "message": "Running, but not working", "since": "2026-12-24T03:00:00-07:00", "link": ""},
+   {"file": "medusa.json", "job": "medusa-guard", "level": "warn", "message": "A game is running", "since": "2026-12-24T03:00:00-07:00", "link": ""}
+  ]
+ },
+ "statuses": {
+  "mail": {"line": "2 letters wait. The oldest is from Monday.", "needs": true, "action": "Read them"},
+  "throne": {"line": "2 updates are ready to install", "needs": true, "action": "Look at them", "count": 2},
+  "memory": {"line": "No word from your PC's backup for 16 days. The server backed up 3 days ago.", "needs": true, "action": "Check the PC's backup"},
+  "mealie": {"line": "Soup tonight", "needs": false, "action": ""}
+ }
+}

@@ -27,11 +27,11 @@ run(async b => {
 
     // 1. no password file: Today's line says so, and the section says how
     const line = async () => (await (await p.request.get(BASE + 'api/mail/status')).json());
-    check(JSON.stringify(await line()) === JSON.stringify({line: 'Not set up yet: add a Purelymail app password', needs: false, action: ''}), 'no password: "Not set up yet", never "needs you"');
+    check(JSON.stringify(await line()) === JSON.stringify({line: 'Not set up yet: add a Purelymail app password', needs: false, action: '', news: false}), 'no password: "Not set up yet", never "needs you"');
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mail"]');
-    await tile.filter({hasText: 'Not set up'}).waitFor({timeout: 5000}).catch(() => {});
-    check(await tile.count() === 1 && /Not set up yet/.test(await tile.locator('.qt').textContent()) && await tile.locator('.qw b').textContent() === 'Mail', 'Today: a Mail line under Sections');
+    const still = p.locator('.news .qstill a[data-id="mail"]');
+    check(await tile.count() === 0 && /Not set up yet/.test(await still.getAttribute('aria-label')) && await still.textContent() === "Mail", "Today: nothing new, so Mail is named in the last line (4.86.0)");
     check(await p.locator('.need', {hasText: 'Mail'}).count() === 0, 'and no row in "Needs you"');
     await p.goto(BASE + 'mail'); await p.locator('.mail .empty').waitFor({timeout: 5000});
     check(/Not set up yet/.test(await p.locator('.mail .empty b').textContent()) && /App Passwords/.test(await p.locator('.mail .empty').textContent()), 'the section: Not set up yet, and where to make the app password');

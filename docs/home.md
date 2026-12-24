@@ -4,39 +4,55 @@ Today answers **"does anything need me, and where do I go?"** in a few seconds, 
 opens on: the bare address `<base>/`, and `<base>/home`, its old address, which keeps working. It is about *you*. Watch
 (Argus's section, `<base>/argus`) is about *the machines*: "is every task running?".
 
+## The look (4.86.0)
+The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, detail on click.
+- **Today is one column in the middle** of the page, 880 px at most (`--col`), with its header, its name and Argus on the same edges.
+- **One number**: on Today, on the bar and in the heading, and it is the server's list ("One list of needs", below). No other
+  place on a bar or in More has one, and Argus's bell on Today rings without a number.
+- **Where you are** is a teal line: under the place on a computer's bar, over it on a phone's, at the left edge on an ultrawide's rail.
+- **Nothing changes size or place** when it is hovered or pressed, on Today and the bars: only colours change, and the mode switch
+  keeps its width while it is held (`short`, [fx.md](fx.md)). Two exceptions there: e-ink mode, and a screen reader's click, use words.
+- **No word under 14 px** on Today and the bars, no name on a bar cut, every word 4.5:1 or better on every wallpaper.
+- `tests/today-look.test.js` measures all of it from 195 to 2560 px wide, on one made-up evening (`tests/look.js`).
+
 ## What it shows, top to bottom
 1. **The header**: the page's name, LeafyGrove, and under it a greeting by the viewer's clock, the date and the weather
    ("Good evening · Friday, October 23 · Light rain · 48°F"). On a narrow phone it wraps onto a second line rather than being
    cut off (4.44.0). This is Today's only weather: the strip's weather (on every other page) is hidden here (4.44.0).
-   Above the list, for the owner, **the server's own line on what it is doing now** (4.44.0, below), a band across Today in
-   the server's own colours (4.45.0).
-   Under it, for the owner and only when the host lists devices, **one line with the devices' counts** (*Devices · 3 online
-   · 1 offline · 2 can't tell*, 4.51.0), each count with a dot in its status's colour; the line opens Argus's Devices panel on
-   Watch ([devices.md](devices.md)).
+   Under what needs the owner stands **the server's band** (below).
 2. **One line that says the state in words**: *Nothing needs you*, *1 thing needs you*, *3 things need you*, or *Asking every
-   section…* while the sections are still answering. It counts what the bar counts: every task in trouble, every alert, and
-   each section that needs you (its `count`, else one), never a quiet section or a task marked known ("Quiet", below). A
-   learner sees "The realm is quiet." under it when nothing needs her.
+   section…* while the sections are still answering. It is the number of the bar and of the 08:00 summary ("One list of
+   needs", below), never a quiet section or a task marked known ("Quiet", below). A
+   learner sees "The realm is quiet." under it when nothing needs her. *2 parts did not answer* is added when sections are
+   silent or Argus could not look at something, and *Nothing needs you* never shows then ("When the server does not answer", below).
    It is the heading of the list:
-3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from (the god's name and only
-   that, e.g. *Zeus*; for a task or an alert, whose it is and where: *Hermes · Argus*, 4.45.0), one sentence, and one
-   verb-first button that goes there:
+3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from and since when (the god's name
+   and only that: *Zeus*, *Mnemosyne · since December 15*), what is wrong as its title (16 px, 600, no full stop), what else
+   there is to know in lines of 14 px, and one verb-first button that goes there (`go` in `WORDS` where "Open <name>" says too little:
+   *See backups*). What Argus did and what you can do are on his page, not here (4.86.0); a restart on its way, one that did not help
+   and what Argus could not look at are still said:
    - **one row per broken thing on Argus** (4.40.0, see "Trouble first" below): a program that runs but cannot do its job,
-     a check with no task card of its own (a media program, a drive), a failed task, each with the same three plain lines as on
-     Argus's page and, when checks.json declares a fix, the same press-and-hold button (**Restart Jellyfin**) beside **Open
+     a check with no task card of its own (a media program, a drive), a failed task and, when checks.json declares a fix, the same press-and-hold button (**Restart Jellyfin**) beside **Open
      Argus**. A failed task's row also has **Mark as known** (the owner's; "Quiet", below)
-   - every `alert`-level alert (docs/alerts.md) that is not about one of those: whose it is ("Hermes · Argus"), its message,
+   - every `alert`-level alert (docs/alerts.md) that is not about one of those: whose it is ("Hermes"), its message,
      and "Open <section>" when it links to one, else "Open Argus" (Argus's page showing that agent's tasks)
    - every server plugin whose status says it needs you: its line → its `action` ("Review argus-ui 4.15.0"); never a quiet one
 
    A row whose need is met **fades out** where it stood (200 ms, hidden from screen readers while it goes); a row that is new
    since the last draw slides in. Under reduced motion both just happen. Warnings stay on their cards on Argus's page.
-4. **One line per section with news** (4.54.0; the phone's quiet lines of 4.52.0, now at every width), under the heading
-   *Sections*: a shown section (Edit Today's Sections list) whose server status has a line and that has no row above, e.g.
-   *Mentor · 6 cards due*. Its mark, its name (16 px, 600), its line (14 px) and a chevron at the end, which says the line
-   goes somewhere (visual review item 12); the whole line is one link, at least 44 px, and a screen reader hears its name and
-   its whole line. **One place for each fact** (4.44.0): a section with a row above has no line until that row is gone.
-   Argus (its news is the rows), Olympus and static plugins have no line. No line left, no heading.
+4. **One box: the devices, then the sections** (4.86.0, `box()` in `web/js/home.js`; the owner had two other agents and the builder
+   agree on it). Each line is one link of 52 px or more: its mark, its name (16 px, 600), what it says (14 px) and a chevron.
+   - **Devices** first, when the host lists any: how many are on, and by name which are off and since when (*Laptop off since
+     Sunday*) or not known (*Laptop · Status unknown*); three or more of a kind are counted. It opens Argus's list ([devices.md](devices.md)).
+   - **A section with news**, in the owner's own order (Edit Today), never sorted by urgency: what needs him is above. **One place for
+     each fact** (4.44.0): a section with a row above has no line. Argus (his news is the rows) has one only while there is something
+     he has no answer about.
+   - **A section that does not answer** has its own line, *Ariad-Node didn't respond*, with what it said last. It is never taken for quiet.
+   - **Last, the names of those with nothing new** (*Nothing new: Daedalus Mail*), each a link that goes there with one press, so none
+     seems to be missing (the owner, 2026-12-24: "Names on the page", in place of a count that opened a list). Only sections that
+     answered with no line or with `"news": false` (below), not those hidden in Edit Today; a screen reader also hears what each says. With
+     none the line is gone. Olympus and static plugins answer nothing, so they are not there.
+   The box has a heading for screen readers alone.
 
 **No Open list, no Sections tiles, no Edit Today on Today** (4.54.0, the owner's decisions of 2026-11-16, "One way to each
 place" below): the bars reach every section, More holds the media players, the other pages and Edit Today. Today has one
@@ -44,8 +60,37 @@ reading column at every width (at most 880 px), so a computer reads the same as 
 
 **What needs you, in order of what it costs to leave it** (4.54.0, `needRank()` in `web/js/home.js`, a stable sort): what
 broke and every alert first, then Mnemosyne (data: a backup with no copy outside the home), then Zeus (a deploy waiting for a
-yes), then everything else (a skipped workout, a meal). Within a rank the bar's order. A row's text is its first sentence at
-16 px and the rest under it at 14 px (`.ndetail`, visual review item 5), so a long backup line is quick to scan.
+yes), then everything else (a skipped workout, a meal). Within a rank the bar's order. A row's title is its text's first sentence,
+the rest stands under it (`.ndetail`, visual review item 5), so a long backup line is quick to scan.
+
+## One list of needs (4.80.0)
+What needs the owner is decided and counted in one place, `server/needs.py`. Today's number and rows, the number on the bar,
+Argus's badge and page and the 08:00 summary ([phone-alerts.md](phone-alerts.md)) all read it, so they never disagree.
+- **A row** is `{id, level, title, detail, place, n, also}`: what is wrong in one plain sentence, one more or none, the section
+  to open, and how many things it stands for (a drive that is gone also counts the programs that went with it).
+- **The broken things** come with `api/state` as `needs`: a failed task, a program that runs but does not do its job, an alert,
+  once each. The page adds the sections that say they need him as each one answers; a section without a `count` is one thing.
+  The summary asks every section itself. Not on the list: a task marked known, a quiet section, a warning, a test read that hangs.
+- **When `systemctl` fails**, the pages open all the same and the list says *Argus could not read the tasks on this server.*;
+  the server's band says it too, never *All quiet*. The reason is in LeafyGrove's log.
+- **What is not there is on it too**: a check Argus refuses, a `checks.json` he cannot read, a section whose folder is left out or
+  that did not start. Each says why (4.84.0).
+- **Red or yellow.** A failed task whose timer runs it again is `warn`: a yellow bar on Today, a yellow card on Argus's page,
+  with *Next try by itself: Sun 4:00 AM.* It still counts, since a weekly job that failed is a week away from
+  its next try. Everything else that broke is `alert`, red: it does not mend by itself.
+- **The order** is the one above (`cost()` there, `needRank()` in the page).
+
+## Plain names for tasks (4.80.0)
+A task's name on the host ("hermes-posters") says little. `~/.config/argus-ui/tasks.json` (or `ARGUS_TASKS`), read on every
+refresh, gives a task the owner's own words:
+```json
+{"hermes-posters": {"title": "Film posters", "about": "Films play without them."}}
+```
+`title` (40 characters) is its name on its card, on Today (*Film posters failed*), in the summary and in the server's band
+(*Running Film posters.*); `about` (160) is one sentence under it, best the one that says what a failure means. The service's
+own name is then under **Details** on its card, with the log. Both are optional. No file, a broken one or a task that is not in it:
+its own name, as before. For a transient job the key is its base name (`zeus-deploy`). Keep the file on the host: the repository holds no
+real names.
 
 ## On a phone (4.52.0)
 Below 600 px wide (the width where the bottom bar shows, `PHONE` in `core.js`) Today and Watch are drawn in the owner's order
@@ -53,14 +98,13 @@ of what matters, so Today fits one screen and Watch stays short when all is well
 a visual hierarchy by his priorities). Wider screens keep the layout above.
 
 **Today**, top to bottom:
-1. **The header** on two short lines: the name with the Desktop/Game switch beside it; the short date and the weather under it.
+1. **The header** on two short lines: the name; the short date and the weather under it.
    Argus sits at 56 px beside both.
 2. **What needs you**, first, framed red when something broke, on a solid card (the scene does not show through it). A
    broken task's red bar sits in the card's own padding, so every row's picture and words start on the same line. When nothing
    needs you, one band carries both *Nothing needs you* and, on the line under it, the server's line (`.needs.calm`, no leading
    dot), so the calm state costs one band.
-3. **The devices line.**
-4. **One line per section with news**, as on every width (above).
+3. **The devices and the sections** in one box, as on every width (above).
 
 Edit Today, the media players and the links are in More (the bottom bar's last slot), not on Today (4.54.0).
 
@@ -80,51 +124,53 @@ Crossing the width (turning a tablet, narrowing a window) draws the page again.
 
 ## One way to each place (4.54.0)
 The owner's decisions (2026-11-16) replace *Sections or Open* (4.45.0): **the bars go places, Today says what needs you.**
-- **Sections** are on the bars: the phone's bottom bar has Today, Argus, Mentor, Zeus and More; the computer's top bar has
-  every section that fits. A section's news is one line on Today (above); there are no tiles.
+- **Sections** are on the bars, in the owner's order (4.86.0, `BAR` in `web/js/core.js`): a phone's bottom bar has Today, Ariad-Node,
+  Mnemosyne, Mentor and More; a computer's top bar has Today, Ariad-Node, Mnemosyne, Mentor, Argus, Zeus, a section that opens
+  elsewhere, Olympus and More, as far as they fit. Every other section is in More at every width. A section's news is one line on Today (above); there are no tiles.
 - **A section that opens elsewhere** (a studio on the same machine, served by its own program) is a section like the others,
   set in `links.json` with `"section": true` ("Links to other pages", below). On the computer it is a pill on the top bar,
   right after Zeus, with the opens-elsewhere mark (`LINK_MARK`) and read out as "…, opens another page"; on a narrow strip it
-  stays on the bar while the later sections fold into More. On a phone it is the last row of More's sections. It never takes the bar's "you are here" (it leaves
+  folds into More after Olympus. On a phone it is the last row of More's sections. It never takes the bar's "you are here" (it leaves
   LeafyGrove). Its name is `links.json`'s `name` (or the owner's name for it in Edit Today); the repository never holds it.
-- **More**, top to bottom (`#moreSheet`, `drawMore()` in `web/js/core.js`):
-  1. the sections the bar leaves out (a phone: every one but Today, Argus, Mentor and Zeus; a computer: the pills folded off
-     the strip), each with its mark, its name, its live line (12 px; `placeLine()`: "All 6 tasks well · 1 known", a status
-     line, a version) and its count when it needs you (gold; red on Argus);
+- **More**, top to bottom (`#moreSheet`, `drawMore()` in `web/js/core.js`), after **Search** (below), its first row:
+  1. the sections the bar leaves out (a phone: every one but Today, Ariad-Node, Mnemosyne and Mentor; a computer: the pills
+     folded off the strip, then those that are never on it), each with its mark, its name and its live line (12 px; `placeLine()`:
+     "All 6 tasks well · 1 known", a status line, a version);
   2. **Media**: Jellyfin and Audiobookshelf (`media.json`; never on the top bar; a section of their own, like Mealie, is not
      repeated here);
   3. **Other pages**: the `links.json` entries that are not sections;
-  4. **Settings**: Phone alerts, Mute sounds (a phone; the strip has its own on a computer), Wallpaper (the owner's, 4.72.0:
+  4. **Settings**: Phone alerts, Mute sounds (a phone; the strip has its own on a computer), E-ink mode ([eink.md](eink.md)), Wallpaper (the owner's, 4.72.0:
      a panel to pick and tune the background, docs/scene.md "Wallpaper") and Edit Today (the owner's).
   An empty part has no heading. Esc, Close or a tap outside gives focus back to More.
 - **An integration** (a recipe app, a workout log) is a section when LeafyGrove reads from it, through status v2 (below);
   Mealie is the first (4.53.0, docs/mealie.md); Mail reads the Purelymail inbox (4.75.0, docs/mail.md). Its own site is in Media when `media.json` names it, never twice.
 
-## What the server is doing now (4.44.0)
-One line above the list, in a band of its own across Today (not a row of the list), for the owner only, written by the server
-(`now_line()` in `server/argus_ui.py`) from what it already knows, never a guess. One colon, after the name:
-- **`<name>: calm`**: nothing below is true.
-- **`<name>: busy with Hermes media and Zeus deploy`**: a task's run is in progress, a timer's run or one run of a transient
-  job (a deploy). A service that is always on is not "busy". With the watch restarting a program: *restarting Jellyfin*. More
-  than three: the first three *and 2 more*. A run is named as Watch names its task (agent and task name).
-- **`<name>: a game is running, the local AI is paused`**: Medusa's game guard says a game runs (its record
-  `~/.local/state/medusa-gameguard/frozen-by-me.json` lists what it paused, or its alert file is there; docs/memory.md). The
-  tasks it paused are named in plain words: a task ending in `ollama` is *the local AI*, any other its agent and name.
-- Together, in this order and parted by semicolons: *a game is running, the local AI is paused; busy with Hermes media;
-  restarting Jellyfin*.
+## What the server is doing now (4.44.0, 4.86.0)
+A band under what needs you, for the owner only: the server's name, one status under it, and the Desktop / Game switch at the right
+([modes.md](modes.md)). The status is one thing, the first of these that is true, only from what was looked at (`doing()` in
+`server/argus_ui.py`, `status()` in `web/js/home.js`):
+- **Its tasks could not be read.** `systemctl` gave no answer. Never *All quiet* then.
+- **Game running · Local AI paused.** Medusa's game guard says a game runs (its record
+  `~/.local/state/medusa-gameguard/frozen-by-me.json` lists what it paused, or its alert file is there; docs/memory.md). *Paused* is
+  said only of a task that systemd says is stopped, its timer too. A task ending in `ollama` is *Local AI*, any other its agent and name.
+- **Restarting Jellyfin.** The watch restarts a program.
+- **Running Hermes media and Zeus deploy.** A task's run is in progress, a timer's or one run of a transient job (a deploy, a
+  oneshot, a job started with `systemd-run`). A service that is always on is not one. More than three: the first three *and 2 more*.
+- **Game mode on · No game running.** Without a game guard on the host, or when its record cannot be read or it failed, nobody
+  knows whether a game runs: *Game mode on.*
+- **All quiet.** None of these (*No task running.* while the mode is unknown). While the server is silent it adds from when that is (*All quiet · at 9:41 PM*).
 
-`<name>` is the server's own name, `SERVER` in `~/.config/leafy/realm.json` (`LEAFY_REALM`; the same file Mentor fills
-`{{SERVER}}` from, docs/mentor.md), at most 40 characters; without the file or the key it says *The server*. The repository never
-holds the name. The game guard's record path can be moved with `ARGUS_GAMEGUARD`.
+**A press on it opens the rest** in a window over the page: the mode and since when, whether a game runs, what is paused for it,
+what is on the guard's list and not confirmed, everything that runs now, and a way to Argus. Nothing on the page moves.
 
-**The band (4.45.0)** spans Today's column, lined up with the panels under it, 16 px under it to the first. The name is
-drawn in the name colour at 600, the words after it in the words colour at 400, 16 px, on the band's background with a
-1 px border. It is not a button and does not move. The server sends the name it used as `now_name` beside `now`; the page
-colours the name only when `now` starts with exactly `<now_name>: `, otherwise (a learner, an older server) it draws the
-line plain in the words colour. The colours are the theme's (`"colors"` in `theme.json`, docs/themes.md): the Leafy Realm
-theme uses the server's own purple and green, background `#3a2a5e`, border `#5b4a85`, name `#7bd88f` (7.21:1 on the
-background), words `#cbb8ff` (7.08:1). A theme without colours gets the page's neutral panel colours (name 12.19:1, words
-7.00:1 on `--card`).
+The name is `SERVER` in `~/.config/leafy/realm.json` (`LEAFY_REALM`; the same file Mentor fills `{{SERVER}}` from, docs/mentor.md), at
+most 40 characters; without the file or the key it says *The server*. The repository never holds the name. The game guard's record
+path can be moved with `ARGUS_GAMEGUARD`.
+
+**The band** spans Today's column. The name is its heading, 16 px at 600 in the name colour, the status 14 px in the words colour. The
+colours are the theme's (`"colors"` in `theme.json`, docs/themes.md): the Leafy Realm theme uses the server's own purple and green,
+background `#3a2a5e`, border `#5b4a85`, name `#7bd88f` (7.21:1 on the background), words `#cbb8ff` (7.08:1). A theme without colours
+gets the page's neutral panel colours (name 12.19:1, words 7.00:1 on `--card`).
 
 ## Films, shows, audiobooks and recipes (4.44.0; Mealie 4.48.0)
 The media players' own pages, and Mealie's recipes, (they are other sites, not LeafyGrove sections) are listed when the host
@@ -143,10 +189,11 @@ The `mealie` address also links each recipe in the Mealie section to its page in
 
 ## A section's card: status v2
 `GET api/<id>/status` → `{"line": "…", "needs": true, "action": "Study 5 due cards"}`. `line` is required for anything to show;
-`needs` (only `true` counts) puts the plugin in the rows and gives it a mark in the bar; `action` is the button's label,
+`needs` (only `true` counts) puts the plugin in the rows and in the number on Today; `action` is the button's label,
 verb-first, at most 32 characters, and defaults to "Open <name>"; the server cuts a longer `action` (32) or `line` (160)
-after the last whole word, with "…" (`clip()`, 4.45.0; before, it cut inside a word). LeafyGrove passes on only these three fields and never errors
-(`{"line": null}` when a plugin has nothing or fails). A plugin that answers only `{"line"}` keeps working and simply never
+after the last whole word, with "…" (`clip()`, 4.45.0; before, it cut inside a word). LeafyGrove passes on only these fields, `count`,
+`failed` and `news` (docs/leafy-plugin.md) and never errors: `{"line": null}` when a plugin has nothing, with `"failed": true`
+when it broke (4.79.0, "When the server does not answer", below). A plugin that answers only `{"line"}` keeps working and simply never
 needs you. **A new section (workouts, meals, music) gets its line on Today by answering this, nothing else.** Mentor answers
 `needs` when cards are due; Memory (docs/memory.md) when the newest snapshot is older than 8 days or the job failed. To the
 owner, the server answers for a quiet section (Mentor, "Quiet" below) with its line, `needs: false`, no `action` and no
@@ -154,42 +201,66 @@ owner, the server answers for a quiet section (Mentor, "Quiet" below) with its l
 
 ## Finding your way (4.36.0)
 One list of places, in this order, drawn three ways (`sections()` and `drawNav()` in `web/js/core.js`):
-**Today, Argus, Mentor, Zeus (the Throne plugin), Mnemosyne (the Memory plugin), Olympus, Controllers, Spartamelee,
-Ariad-Node**, any other plugin, then the links to other pages and anything "coming later".
+**Today, Ariad-Node, Mnemosyne (the Memory plugin), Mentor, Argus, Zeus (the Throne plugin), a section that opens elsewhere,
+Olympus** (those are the bar's), then Controllers, Spartamelee, any other plugin, then the links to other pages and anything "coming later".
 **A section that belongs to a god is called by the god's name, and only that, everywhere** (4.45.0; the owner: "I need it as
 the ONLY title"): the bar, the strip, the More sheet, its line on Today, its page heading and the "who" line of a row. The
-name comes from the theme's agent (`WORDS` and `wordOf()` in `core.js`), so another theme's god names it there. Sections with
+name comes from the theme's agent (`WORDS` in `server/argus_ui.py`; `word_of()` there for the heading, `wordOf()` in `core.js` for
+the bar and the rows), so another theme's god names it there. Sections with
 no god keep their own name (Spartamelee, Ariad-Node, the links). Buttons stay verb-first ("Open
 Argus"). Addresses and ids do not change (`/watch`, `throne`, `memory`); the plain words of before (Watch, Study, Approvals,
-Backups, Playground) are kept in `WORDS` as `was`, for the search the next build adds.
-- **On a phone (under 600 px)**: a bar at the bottom edge, in thumb reach, with five slots: Today, Argus, Mentor, Zeus and
-  **More**. More opens a sheet from the bottom with every other place, the media, the links ("Other pages") and Settings
+Backups, Playground) are kept in `WORDS` under `found_by`, with other words for the place, and Search finds it by them.
+- **On a phone (under 600 px)**: a bar at the bottom edge, in thumb reach, with five slots: Today, Ariad-Node, Mnemosyne, Mentor
+  and **More**. Each slot is as wide as its name, so no name is cut; words set much larger take a second row, and the page ends above it. More opens a sheet from the bottom with every other place, the media, the links ("Other pages") and Settings
   (4.54.0, "One way to each place" above);
   Escape, Close or a tap outside shuts it and gives focus back to More. While you are on a place inside More, the More slot
-  is the current one and names it. The bar keeps clear of the phone's own gesture bar (`env(safe-area-inset-bottom)`), and
+  is the current one and a screen reader hears its name (not drawn: the bar keeps one shape on every page). The bar keeps clear of the phone's own gesture bar (`env(safe-area-inset-bottom)`), and
   the page and the scene end above it, so nothing hides behind it.
 - **Wider screens**: the same places as a strip across the top (a rail down the left on an ultrawide, docs/ui-plan.md §14),
-  ending in **More** and Mute sounds. The strip is always one row inside the screen (4.44.0): when the places do not fit (a
-  laptop, a phone on its side), the pills first drop their second line (a link's or a coming one's; still read out), then the weather goes, then the last
+  ending in **More**, then **Search** and Mute sounds. The strip is always one row inside the screen (4.44.0): when the places do not
+  fit (a laptop, a phone on its side), the weather goes first (Today has none, so Search keeps its place from page to page), then Search drops its *Ctrl K*, then the pills their second line (still read out), then the last
   pills fold into More, never Today or the place you are on; widen the window and they come back. Nothing scrolls sideways and
   nothing passes under Mute. More here holds the folded places, the media, the links to other pages and Settings (**Phone
   alerts**, Wallpaper, Edit Today), so Phone
   alerts has a way in at every width; on a place inside it, More is the current one and a screen reader hears its name (no
   second line on screen: it made More, and so the strip, change shape from page to page). The strip has one shape on every
   page at a given width.
-- **Each place**: its one name, its medallion, and a count only when something needs you: a red number on Argus (failed
-  tasks and alerts, not those marked known), a gold mark on a section whose status says it needs you (a number once the
-  server passes a `count`; never on a quiet section), summed on More. A screen reader hears "Argus, 1 needs you". Only a
+- **Each place**: its one name and its medallion. **Today** has the one count, gold, when something needs you (4.86.0, `needTotal()`):
+  failed tasks and alerts, not those marked known, and each section whose status says it needs you (its `count`, else 1; never
+  a quiet one). A screen reader hears "Today, 2 need you". Only a
   link or a coming-later place has a second, smaller line (what it is).
-  A number sits where it always did on the medallion; while one shows, the label is moved 4 px right so the number keeps 6 px
+  The number sits on the medallion's corner; while one shows, the label is moved 4 px right so the number keeps 6 px
   clear of it, two digits too (4.45.0). It is moved, not given a margin: the pill keeps its width, so a count that comes or
   goes never reshapes the strip.
 - **Medallions**: Zeus and Mnemosyne wear their own (the Throne and Memory plugins have none of their own). Today (four squares), More (three dots), Controllers,
   Spartamelee, Ariad-Node and the links keep plain placeholder marks until the owner chooses.
 - **Keyboard**: every slot and row is a link or button, in reading order after the page; the current one has
   `aria-current="page"`; focus rings show.
-- **Motion with meaning**: a section arrives with a 200 ms fade; arriving from another section, the bar's gold marker slides
-  over from the slot you left (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
+- **A press answers at once** (4.82.0): the place you press is marked on the bar while its page is still on the way. When that page has
+  not come after 5 seconds (you stopped it), the place you are on is marked again.
+- **Motion with meaning**: a section arrives with a 200 ms fade; the More sheet slides up (200 ms). On the bars nothing moves
+  (4.86.0): the teal line is at the place you press at once, and only colours change under the pointer. Under reduced motion none of it moves.
+
+## Search (4.85.0)
+One window finds everything (`web/js/find.js`), for the owner: **Ctrl K**, the button at the end of the strip, the first row of More.
+- **What it finds**, at most five of a kind, with how many there are: *Places* (every section, More's players and links, each
+  agent's own page of tasks, Ariad-Node's pages), *Projects* (Ariad-Node's tracker, the archive too) and *Books and papers*
+  (titles in Mnemosyne's catalog, `api/memory/library/catalog?title=`).
+- **Each result says in one line what it is.** A section's line is `does` in `WORDS` (`server/argus_ui.py`), else its plugin's
+  `subtitle`; a project's is its next step. With nothing typed the window lists every place, to read what each is for.
+- **Plain words.** A place is found by its name, by the words in `found_by` (*approvals* finds Zeus, *backups* Mnemosyne) and by its
+  line. Each word typed has to begin a word there; a match in the name comes first. A new section gets its words in `WORDS`.
+- **Titles** are found whatever their capitals and accents, from the first letter typed. The title that is just what you typed comes
+  first, then those that begin with it, those with a word that begins so, and last those with it inside a word (*design* in *redesign*).
+- **What did not answer is said** (*Ariad-Node did not answer, so its pages and projects are not here.*), and *Nothing found*
+  only when everything was looked at. The places need no server.
+- **/** goes to the room's own search field where there is one (`input[type=search]` in the page), else to Search. In a text
+  field it types a slash, and a section that uses the key itself keeps it.
+- **Inside a frame the keys belong to the page in it** (a game, the library, a page of Ariad-Node): Ctrl K and / do not reach
+  LeafyGrove there. The Search button does, or a click outside the frame first. From outside, / puts the keyboard into the frame.
+- **Keys**: up and down choose, Enter opens, Escape closes and gives the keyboard back to where it was. The window opens
+  without motion, and its field stands still while the results change.
+- A title opens in Mnemosyne's section (`memory?source=<id>`): that one work, with its details.
 
 ## Who sees what
 `role()` in `core.js` reads `role` from the server's state: `owner` sees every place; `learner` sees Today and Mentor only
@@ -251,7 +322,7 @@ same as Cancel.
   A locked switch is disabled but keeps its name and state in words, so a screen reader still says what it is; Zeus's has a
   line under it, tied with `aria-describedby`: *Zeus asks for your yes before deploys and merges, so he always reminds you.*
   **Mnemosyne's** switch has one line under it, tied to it with `aria-describedby`: *Off also leaves the backup line out of
-  the daily summary.* (`backups_line()` in `server/argus_ui.py` is empty while `memory` is quiet.)
+  the daily summary.* (The summary does not ask a quiet section: `statuses()` in `server/argus_ui.py`.)
   Argus has no switch: a failed task always counts (*Mark as known* is the way to set one aside).
 - **Reset to default** fills the lists with the default; Done keeps it (the file then holds only `{"v": 1}`).
 - **Keyboard**: every move is a button; after a move the keyboard stays on the same button of the same row (or on the other one
@@ -289,6 +360,58 @@ the link a section that opens elsewhere: a pill at the end of the computer's top
 the file on the host; never commit it (a real path or name there is the host's, not the repository's). `group` (4.45.0) is
 no longer used.
 
+## The first moment (4.82.0)
+A page is right before any script runs, so nothing jumps while it opens.
+- **The server writes who the section is** (`head()` in `server/argus_ui.py`): the heading, the line under it, the medallion, the
+  tab's title, and the classes the layout follows (`side`, `today`, `play`). The names come from one table, `WORDS`, which the page gets
+  in its state for the bar and the rows. The page itself writes only what moves: Today's greeting (the reader's clock), Argus's
+  count, and the device's name on Phone alerts; for the first and the last the line is kept free.
+- Behind `tailscale serve --set-path /argus` Argus's page arrives at the server as `/argus`; through Serve that is taken as his page.
+  Anywhere else it is Today. The page looks at its own address and has the last word on these two.
+- **One question for all the tasks** (`tasks()`): the state asks `systemctl` for the names, then once for all of them, and once for the
+  mode (docs/modes.md, its own memory of 2 seconds). It was three calls for each task. The answer is kept for 5 seconds
+  (`ARGUS_TASKS_CACHE`), so a page and its sections share it, and forgotten with every POST and with a restart by Argus himself,
+  so an action always shows in the next state. The known marks, which decide what stays quiet, are always read anew, and
+  the next state shows that same reading.
+- **A `systemctl` that hangs holds no page** (4.84.0). The tasks and the mode are each a `Reading` (`server/reading.py`): who asks
+  while it is being read waits for that answer, its error too, so nobody queues for an attempt of his own. A page waits 7 seconds at
+  most (`PAGE`), for the tasks and the mode together, so no connection is held for long; then it gets the answer before, when that is
+  less than a minute old (`OLD`) and nothing was done since. The daily summary, the known marks and the phone wait for the real
+  answer: slow is not broken. When the tasks gave no answer the mode is not asked for: it is unknown. A new question to
+  `systemctl` that a page waits for goes through a `Reading` too.
+
+## When the server does not answer (4.79.0)
+Old news never looks new. `live` in `web/js/core.js` holds from when the state is (`since`: when it was asked for), whether what
+shows is from then (`old`) and whether the server answers (`ok`). One rule says when news is old, the state's and each section's:
+after 20 seconds, or when it is from a time that has not come yet, because the device's clock was put back (`isOld()`). An older
+question that is answered after a newer one is dropped: questions are counted, not timed.
+- **A miss** is no answer to `api/state` within 8 seconds, an error status, or something that is not a state. After one miss the page
+  asks again a second later and says nothing: one lost or slow request is not an outage.
+- **The second miss in a row**, 32 seconds after the last good answer at the latest: one line under the bar says *<name> does not
+  answer. What you see is from 9:41 PM.*, on every page, also while a press still waits for its answer; it stays at the top of a
+  scrolled page. The page keeps what it has. The green marks go grey (`html.old`), the heading here speaks of then (*Nothing needed
+  you at 9:41 PM*), and so do More's lines. The buttons that send are off: they keep their place and keyboard focus
+  (`aria-disabled`), and a press says why nothing was sent; Undo in a message stays for when the server is back. The next good
+  answer takes all of it back. Each such button is marked `data-sends` where it is made (`holdConfirm` marks its own): Pause and
+  Run, Mark as known, Undo, Mentor's and the library bin's too. A new button that sends needs the mark, nothing else.
+- **A refusal** (403 and the like) is told as one, in the server's own words: *<name> refused this page: ...*
+- **One section is silent** while the server answers (its status broke, or never came): its row or line stays and says *Zeus did
+  not answer. Last said at 9:41 PM: 1 deploy waiting*, without the last part when this page never heard from it. It has a line
+  even when Edit Today hides it, since the heading counts it (*2 parts did not answer*). A quiet section is not counted: it never needs him.
+  A section that refuses (403, 404) has nothing to say and is not silent.
+  Each answer is drawn as it comes, so a slow section never hides what the others just said. A section whose answer is old says
+  *Last said at 9:41 PM: ...* until the next one comes, and the heading then says *Asking every section…*, not *Nothing needs you*.
+- **Argus is a part too** (4.83.0). While he does not know whether a checked thing works (`unseen` in `api/state`: its names, never
+  one that rests on purpose), he counts as one more part that did not answer, here and in the 08:00 summary, and his line says
+  *Argus has no answer about Media player.*
+- **A page nobody sees** (another tab, a minimized window) asks for the state alone, about once a minute, and draws nothing: Argus
+  still counts, and chimes when something newly fails. The weather waits too. Seen again, the page draws what it heard and asks at
+  once. When nothing was heard for over 20 seconds (a locked phone runs no page at all), the line says so at once: *What you see is
+  from 9:41 PM. Asking again…*, and the marks and the heading are those of old news; the buttons stay on until two misses. An
+  answer to a question from before the sleep is old news too.
+- **On the server** a section's status is asked one call at a time: the next one waits 6 seconds at most (`STATUS_WAIT`), then
+  answers `failed`. A section that hangs so keeps one thread, not one more every 15 seconds.
+
 ## Behaviour
 - The page refreshes every 15 seconds like the others: it draws at once from what it knows, then asks the server plugins
   again. A card still waiting for its answer says "Checking…". An unchanged page is not redrawn, so focus and a running
@@ -297,18 +420,18 @@ no longer used.
 - **One strong button**: only the top row's main button (its fix when it has one, else its way there) is filled in the
   bolt's gold; every other row's buttons, and **Mark as known** on any row, are outlined, the same size: snow words and a 1 px frost border on the card, the
   plain focus ring. The eye goes to one thing first.
-- Every row button and line is a plain link at least 44 px tall. On a phone the buttons go full width under their
-  sentence, with no sideways scrolling at 360 px.
+- Every row button and line is a plain link at least 44 px tall. On a phone the buttons stand under the words, on their
+  left edge (4.86.0), with no sideways scrolling at 360 px.
 - The last thing on every page scrolls clear of the phone's bottom bar (checked at 360 x 800 on every section and Phone
   alerts, `tests/today-layout.test.js`).
 - Each part sits on one quiet panel so it reads over the scene.
 
 ## Trouble first (4.40.0)
 The owner reads this page mostly on a phone and is not a programmer. When something is wrong, the page says **what is wrong, what
-Argus did, and what you can do**, before anything else, on Watch and on Today. `troubleItems()` in `web/js/core.js` makes one entry
-per broken thing, in this order: programs that run but cannot do their job (they have a fix), checks with no task card, failed
-tasks, then agents' alerts. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
-the groups) and as a **row** on Today, with three plain lines:
+Argus did, and what you can do**, before anything else, on Watch and on Today. `troubleItems()` in `web/js/core.js` gives each
+broken thing on the server's list ("One list of needs", above) its words and buttons, in the list's order: programs that run but
+cannot do their job (they have a fix), checks with no task card, failed tasks, then agents' alerts. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
+the groups), with three plain lines, and as a shorter **row** on Today: the first of them, and its button (4.86.0):
 
 1. **What is wrong and since when**, with whose it is: *Jellyfin runs, but cannot read its drive* · *Mnemosyne · Argus · since 4:50 AM*
 2. **Argus:** what he did, or would have done (the check's `note`, docs/checks.md), without repeating his name: *Did not restart it

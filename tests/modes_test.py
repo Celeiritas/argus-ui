@@ -96,7 +96,7 @@ def reset(seed=False):
     with M._probe_lock: M._pending.clear(); M._seed[0] = seed
     M.clear_cache()
 
-PROPS = ('-p', 'Id', '-p', 'ActiveState', '-p', 'SubState', '-p', 'InactiveEnterTimestampMonotonic')
+PROPS = ('-p', 'Id', '-p', 'ActiveState', '-p', 'SubState', '-p', 'InactiveEnterTimestampMonotonic', '-p', 'ActiveEnterTimestamp')
 
 class FakeSC:
     """systemctl --user for the probe: states by unit, each an ActiveState or a dict of properties; answers
@@ -199,7 +199,7 @@ class Probe(unittest.TestCase):
     def test_desktop_and_game(self):
         sc = FakeSC()
         p = self.look(sc, 100)
-        self.assertEqual(p, {'current': 'desktop', 'switching': None, 'failed': None, 'name': 'Box',
+        self.assertEqual(p, {'current': 'desktop', 'since': None, 'switching': None, 'failed': None, 'name': 'Box',
                              'modes': [{'id': 'desktop', 'label': 'Desktop'}, {'id': 'game', 'label': 'Game'}]}, 'only ids and labels: no unit names')
         sc.set(game='active'); self.assertEqual(self.look(sc, 110)['current'], 'game')
         sc.set(game='reloading'); self.assertEqual(self.look(sc, 120)['current'], 'game')
@@ -443,8 +443,12 @@ class Route(unittest.TestCase):
     def mode(self, to, login=OWNER): return self.req('POST', 'api/mode', login, {'to': to})
     def state(self, login=OWNER): return self.req('GET', 'api/state', login)[1]
 
+    def test_since_when_it_is_in_that_mode(self):
+        self.assertTrue(M.entered({'ActiveEnterTimestamp': 'Thu 2026-12-24 09:05:12 MST'}).startswith('2026-12-24T09:05'))
+        for v in ('', 'n/a', None): self.assertIsNone(M.entered({'ActiveEnterTimestamp': v}), repr(v))
+
     def test_owner_switches(self):
-        self.assertEqual(self.state()['modes'], {'current': 'desktop', 'switching': None, 'failed': None, 'name': 'Box',
+        self.assertEqual(self.state()['modes'], {'current': 'desktop', 'since': None, 'switching': None, 'failed': None, 'name': 'Box',
                                                  'modes': [{'id': 'desktop', 'label': 'Desktop'}, {'id': 'game', 'label': 'Game'}]})
         code, d = self.mode('game')
         self.assertEqual((code, d), (200, {'ok': True, 'msg': 'Switching to Game mode. The TV goes dark for a few seconds.'}))

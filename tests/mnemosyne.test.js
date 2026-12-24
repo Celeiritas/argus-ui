@@ -31,15 +31,13 @@ run(async b => {
 
     // 1. Unconfigured: Today's line says Not set up yet, never Needs you; section shows plain-English setup instructions
     check(JSON.stringify(await status()) === JSON.stringify({
-      line: 'Not set up yet: add a library address', needs: false, action: '',
+      line: 'Not set up yet: add a library address', needs: false, action: '', news: false,
     }), 'unconfigured: status says "Not set up yet" and needs is false');
 
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mnemosyne-wall"]');
-    await tile.filter({hasText: 'Not set up'}).waitFor({timeout: 5000}).catch(() => {});
-    check(await tile.count() === 1 && /Not set up yet/.test(await tile.locator('.qt').textContent())
-      && await tile.locator('.qw b').textContent() === "Mnemosyne's Library",
-      "Today: Mnemosyne's Library line under Sections");
+    const still = p.locator('.news .qstill a[data-id="mnemosyne-wall"]');
+    check(await tile.count() === 0 && /Not set up yet/.test(await still.getAttribute('aria-label')) && await still.textContent() === "Mnemosyne's Library", "Today: nothing new, so Mnemosyne's Library is named in the last line (4.86.0)");
     check(await p.locator('.need', {hasText: "Mnemosyne's Library"}).count() === 0, 'and no row in "Needs you"');
 
     await p.goto(BASE + 'mnemosyne-wall');
@@ -53,8 +51,7 @@ run(async b => {
     check((await status()).line === 'Library ready', 'configured: status says "Library ready"');
 
     await p.goto(BASE + 'home');
-    await tile.filter({hasText: 'Library ready'}).waitFor({timeout: 5000}).catch(() => {});
-    check(/Library ready/.test(await tile.locator('.qt').textContent()), 'Today: line updates to "Library ready"');
+    check(/Library ready/.test(await still.getAttribute('aria-label')), 'Today: its name there now says "Library ready"');
 
     await p.goto(BASE + 'mnemosyne-wall');
     const frame = p.locator('.mw iframe.mw-frame');
@@ -74,6 +71,12 @@ run(async b => {
     check(preserved === 'stay' && await p.locator('.mw iframe.mw-frame').count() === 1,
       'mounted iframe is preserved across refresh() without reloading');
 
+    // e-ink mode (docs/eink.md): the library is told in its address, and asked again when the mode changes
+    await p.evaluate(() => eink.save({eink: 'on'}));
+    const told = [await frame.getAttribute('src'), await p.locator('.mw a.mw-open').getAttribute('href')];
+    await p.evaluate(() => eink.save({eink: 'auto'}));
+    check(/\?embed=argus&surface=eink$/.test(told[0]) && /\/\?surface=eink$/.test(told[1]) && await frame.getAttribute('src') === src, `e-ink mode: the library shows its own e-ink look, here and in its tab (${told.join(' ')})`);
+
     // 4. Tab mode with own origin
     writeCfg({mode: 'tab', own: {secure: false, port: 18443}});
     await p.goto(BASE + 'mnemosyne-wall');
@@ -82,6 +85,13 @@ run(async b => {
     check(tabHref === 'http://127.0.0.1:18443/' && await p.locator('.mw iframe.mw-frame').count() === 0
       && await p.locator('.mw .mw-inline').count() === 1,
       `tab mode with own origin opens http://127.0.0.1:18443/ with Embed here option (${tabHref})`);
+    // what shows now is what e-ink mode draws again: the library opened here stays open, and a setting that broke stays told
+    const turn = on => p.evaluate(on => eink.save({eink: on}), on);
+    await p.locator('.mw .mw-inline').click(); await turn('on');
+    check(await frame.count() === 1 && /surface=eink$/.test(await frame.getAttribute('src')), 'e-ink mode leaves the library open that was opened with Embed here'); await turn('auto');
+    await p.reload(); await p.locator('.mw .mw-card').waitFor(); writeCfg({mode: 'tab'});
+    await p.evaluate(() => refresh()); await p.locator('.mw .empty').waitFor({timeout: 5000}); await turn('on');
+    check(await p.locator('.mw .empty').count() === 1, 'and the setup text stays when the address is gone'); await turn('auto');
 
     // 5. XSS text escaping on error message
     const xss = await page(b);

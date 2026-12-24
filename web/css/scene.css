@@ -22,7 +22,7 @@ html:not([data-wallpaper=weather]) #scene .stars{display:none}
    Watch (body:not(.side)) keeps the land, dimmed: the mountain stands on the ground and Zeus's flung bolts still hit trees.
    Today, Learn, Phone and plugin pages are a bare horizon: the mountain sinks to the bottom, ground and trees are hidden. */
 body:not(.play) #scene .olympus{opacity:.3}
-body:not(.play) #scene :is(.temple,.templeglow){display:none}
+body:not(.play) #scene :is(.temple,.templeglow,.peaks){display:none}   /* .peaks: the snow on the summits, pale patches behind the words (4.86.0) */
 body:not(.side) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opacity:.6}
 body.side:not(.play) #scene .olympus{bottom:0}
 body.side:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opacity:0;pointer-events:none}
@@ -51,7 +51,7 @@ body.side:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opa
 #wx{position:absolute;inset:0;width:100%;height:100%}
 #scene .fog{position:absolute;left:-10%;right:-10%;bottom:var(--gh);height:45%;opacity:0;background:linear-gradient(transparent,#8e9aa633 40%,#8e9aa64d);transition:opacity var(--t4)}#scene[data-sky=fog] .fog{opacity:1;animation:drift 40s ease-in-out infinite alternate}
 main{padding-bottom:220px!important}   /* the end of every page opens onto the grass and trees */
-.wx{color:var(--powder);font-size:var(--fs-meta);margin-left:auto;white-space:nowrap}.realms .wx + .mute{margin-left:var(--s2)}
+.wx{color:var(--powder);font-size:var(--fs-sec);white-space:nowrap}
 @media (max-width:767.98px){.wx{display:none}#scene .olympus{height:34vh}#scene{--gh:84px}}
 /* argus eyes: each eye covers the one painted on the medallion, so a blink never shows a second eye behind */
 .argus .ball{transform-box:fill-box;transform-origin:center;transition:transform var(--t2) ease-out,opacity var(--t1)}
@@ -77,24 +77,30 @@ main{padding-bottom:220px!important}   /* the end of every page opens onto the g
 .realms{display:flex;align-items:center;gap:var(--s1);flex-wrap:wrap;padding:var(--s2) var(--gutter);border-bottom:1px solid var(--line);background:rgb(8 17 24 / .82);backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);box-shadow:inset 0 -1px 0 rgba(196,241,232,.07)}
 .realm{position:relative;display:flex;align-items:center;gap:var(--s2);min-height:var(--hit);padding:var(--s1) var(--s3) var(--s1) var(--s1);border:1px solid transparent;border-radius:99px;text-decoration:none;color:var(--powder);transition:border-color var(--t2),background-color var(--t2)}
 .realm img,.realm>svg{width:36px;height:36px;flex:none}
-.realm b{display:block;font-size:var(--fs-sec);font-weight:600;line-height:1.2;color:var(--snow)}.realm small{display:block;font-size:var(--fs-meta);line-height:1.3}
+.realm b{display:block;font-size:var(--fs-sec);font-weight:600;line-height:1.2;color:var(--snow)}.realm small{display:block;font-size:var(--fs-sec);line-height:1.3}
 a.realm:hover,button.realm:hover,.realm.on{border-color:var(--line);background:var(--card)}
 button.realm{font:inherit;font-weight:400;background:none;text-align:left}   /* More on the strip: a pill like the others */
 .realms .realm[hidden],.realm.over{display:none}   /* More with nothing in it; a pill folded into More (fitRealms) */
-.realm img,.realm>svg{transition:transform var(--t2)}a.realm:hover img,a.realm:hover>svg{transform:translateY(-2px)}
+/* where you are: a teal line on the bar's edge (4.86.0); hover and press change colours only, nothing moves or changes size */
+.realm.on::after{content:"";position:absolute;left:18px;right:18px;bottom:calc(-1 * var(--s2) - 2px);height:3px;border-radius:3px 3px 0 0;background:var(--teal)}
 .realm.soon{opacity:.6;cursor:default}
 /* the count on a pill (4.45.0: the "1" touched the A of Approvals): a "1" sits where it always did (26-46px, over the icon's
    corner, no more of the face hidden), a wider count grows to the left, and the label steps 4px right only while a count shows,
    so it starts 6px clear of the count */
-.realm .dot{position:absolute;left:46px;transform:translateX(-100%);top:0;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--bolt);color:#1C2127;font-size:var(--fs-meta);font-weight:600;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--night)}
-.realm .dot:empty{min-width:12px;width:12px;height:12px;padding:0;left:30px;transform:none;top:2px}   /* the plain dot: 30-42px, where it always was */
-.realm:has(>.dot:not(:empty))>span:not(.dot){transform:translateX(var(--s1))}   /* room for a count: moved, not widened, so the strip keeps one shape whether a count shows or not (into the pill's 12 px right padding) */
-.realm[data-id=argus] .dot{background:#C93030;color:#fff}   /* red: something failed; gold: something waits for you */
-.realms .mute{margin-left:auto}
+.realm .dot{position:absolute;left:46px;transform:translateX(-100%);top:-1px;min-width:21px;height:21px;padding:0 5px;border-radius:99px;background:var(--bolt);color:#1C2127;font-size:var(--fs-sec);font-weight:600;line-height:21px;text-align:center;box-shadow:0 0 0 2px var(--night)}
+.realm:has(>.dot)>span:not(.dot){transform:translateX(var(--s1))}   /* room for a count: moved, not widened, so the strip keeps one shape whether a count shows or not (into the pill's 12 px right padding) */
+/* the end of the strip: the weather, Search and Mute sounds. Search loses its keys first when room is short (.tight), and its word on a narrow screen */
+.ends{display:flex;align-items:center;gap:var(--s2);margin-left:auto}
+.findbtn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2)}
+.ends button{border-color:var(--edge);color:var(--snow)}.ends button:hover{border-color:var(--powder)}   /* their edge reads on the bar: 5:1 */
+.findbtn svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.findbtn kbd{border:0;padding:0;font-size:var(--fs-sec);font-weight:400;color:var(--powder)}
+.realms.tight .findbtn kbd{display:none}@media (hover:none){.findbtn kbd{display:none}}
+@media (max-width:999.98px){.findbtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 /* too many sections for one row (fitRealms in core.js): second lines hidden but still read out, then the weather, then
    the last pills fold into More (.over); the strip never scrolls sideways (4.44.0) */
 .realms.compact .realm small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.realms.bare .wx{display:none}.realms.bare .wx + .mute,.realms .wx[hidden] + .mute{margin-left:auto}   /* [hidden]: on Today (core.js) */
+.realms.bare .wx{display:none}
 header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{grid-area:argus}.tools{grid-area:tools}
 .hero{grid-area:hero;display:none;width:clamp(96px,min(10vw,20vh),240px);aspect-ratio:1;justify-self:center}
 .side header{grid-template-areas:"title hero argus"}.side .hero{display:block}.side .tools,.side nav.chips{display:none}
@@ -122,12 +128,12 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
  body:not(.side){--wide:1700px;--gutter:max(var(--s6),calc((100vw - var(--rail) - var(--wide)) / 2))}
  body{padding-left:var(--rail)}
  .realms{position:fixed;z-index:40;left:0;top:0;bottom:0;width:var(--rail);flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:var(--s1);padding:var(--s4) var(--s2);overflow-y:auto;border-bottom:0;border-right:1px solid var(--line);background:rgb(8 17 24 / .88);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
- .realm{border-radius:12px}
- .realms .wx{margin:auto 0 0;padding:0 var(--s2);white-space:normal}
- .realms .mute,.realms .wx + .mute{margin:var(--s2) 0 0}.realms .wx[hidden] + .mute{margin:auto 0 0}}
+ .realm{border-radius:12px}.realm.on::after{left:calc(-1 * var(--s2) - 1px);right:auto;top:var(--s2);bottom:var(--s2);width:3px;height:auto;border-radius:0 3px 3px 0}
+ .ends{margin:auto 0 0;flex-direction:column;align-items:stretch}.ends .mute{align-self:stretch}
+ .realms .wx{padding:0 var(--s2);white-space:normal}}
 /* short screens (a phone on its side): Argus shrinks so a task shows on the first screen */
 @media (max-height:500px) and (orientation:landscape){.argus{width:96px}.side .argus{width:56px}.hero{width:96px}}
-/* a phone (under 600 px): the sections move to a bar at the bottom, in thumb reach (Today, Watch, Study, Approvals, More), and the
+/* a phone (under 600 px): the sections move to a bar at the bottom, in thumb reach (Today, Ariad-Node, Mnemosyne, Mentor, More), and the
    Watch page's Argus shrinks to 96 px so the first card shows sooner. Nothing sits behind the bar: the page and the scene end above it. */
 .tabbar{display:none}
 @media (max-width:599.98px){
@@ -138,22 +144,18 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
  #scene{bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px))}
  .toast{bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + var(--s3))}
  .argus{width:96px}
- .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:45;display:grid;grid-template-columns:repeat(var(--slots,5),minmax(0,1fr));
+ .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:45;min-height:calc(72px + env(safe-area-inset-bottom,0px) + 1px);display:flex;flex-wrap:wrap;
   padding:0 max(env(safe-area-inset-right,0px),var(--s1)) env(safe-area-inset-bottom,0px) max(env(safe-area-inset-left,0px),var(--s1));
   background:rgb(8 17 24 / .95);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border-top:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(196,241,232,.1)}
 }
-.tab{all:unset;box-sizing:border-box;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;min-width:var(--hit);min-height:var(--tabh,72px);padding:6px 0 var(--s1);color:var(--powder);text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent}   /* no side padding: at 360 px "Phone alerts" (68 px) needs the slot's whole width (4.44.0) */
-.tab .tabicon{position:relative;display:block;width:26px;height:26px;margin-bottom:2px}
-.tab .tabicon img,.tab .tabicon svg{width:26px;height:26px;display:block;transition:transform var(--t2)}
-.tab b{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-sec);font-weight:600;line-height:1.2;color:var(--powder)}
-.tab small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);line-height:1.2;color:var(--frost)}
-.tab.on b{color:var(--snow)}.tab.on .tabicon img,.tab.on .tabicon svg{transform:translateY(-2px)}
+.tab{all:unset;box-sizing:border-box;position:relative;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;min-width:var(--hit);min-height:72px;padding:var(--s2) 1px var(--s1);color:var(--powder);text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent}   /* each slot as wide as its name, so no name is cut; when they do not fit side by side (words set larger) the last go to a second row */
+.tab .tabicon{position:relative;display:block;width:30px;height:30px;margin-bottom:2px}
+.tab .tabicon img,.tab .tabicon svg{width:30px;height:30px;display:block}
+.tab b{display:block;white-space:nowrap;font-size:var(--fs-sec);font-weight:600;line-height:1.2;color:var(--powder)}
+.tab.on b{color:var(--snow)}
+.tab.on::before{content:"";position:absolute;top:-1px;left:50%;width:44px;height:3px;margin-left:-22px;border-radius:0 0 3px 3px;background:var(--teal)}   /* where you are, as on the strip */
 .tab:focus-visible{outline:2px solid var(--powder);outline-offset:-3px;border-radius:12px}
-.tabmark{position:absolute;top:-1px;left:0;width:36px;height:3px;margin-left:-18px;border-radius:0 0 3px 3px;background:var(--bolt);pointer-events:none}
-.tabmark[hidden]{display:none}
-.tabcount{position:absolute;top:-6px;left:18px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--bolt);color:#1C2127;font-size:var(--fs-meta);font-weight:600;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--night)}
-.tabcount:empty{min-width:12px;width:12px;height:12px;padding:0;top:-2px;left:20px}
-[data-id=argus] .tabcount{background:#C93030;color:#fff}
+.tabcount{position:absolute;top:-6px;left:18px;min-width:21px;height:21px;padding:0 5px;border-radius:99px;background:var(--bolt);color:#1C2127;font-size:var(--fs-sec);font-weight:600;line-height:21px;text-align:center;box-shadow:0 0 0 2px var(--night)}
 /* More (4.54.0): a sheet from the bottom edge: the other sections with their lines, Media, Other pages, Settings */
 dialog.sheet{margin:auto 0 0;width:100%;max-width:none;max-height:85dvh;padding:0;border-radius:16px 16px 0 0;border-bottom:0;overflow:auto;overscroll-behavior:contain}
 dialog.sheet[open]{animation:sheetin var(--t3) ease-out}
@@ -167,25 +169,42 @@ dialog.sheet[open]{animation:sheetin var(--t3) ease-out}
 .srow{display:flex;align-items:center;gap:var(--s3);min-height:56px;padding:var(--s1) var(--s2);border-radius:12px;text-decoration:none;color:var(--powder)}
 .srow>img,.srow>svg{width:40px;height:40px;flex:none}
 .srow b{display:block;font-size:var(--fs-body);font-weight:600;line-height:1.25;color:var(--snow)}.srow small{display:block;font-size:var(--fs-meta);line-height:1.3}
-.srow.on{background:var(--slate);box-shadow:inset 3px 0 0 var(--bolt)}   /* you are here: the bar's gold, as a left edge */.srow.soon{opacity:.6}
-.srow .tabcount{position:static;margin-left:auto;flex:none}
+.srow.on{background:var(--slate);box-shadow:inset 3px 0 0 var(--teal)}   /* you are here: the bar's teal, as a left edge */.srow.soon{opacity:.6}
 a.srow:focus-visible,button.srow:focus-visible{outline:2px solid var(--powder);outline-offset:-2px}
 /* Settings: plain rows of words, no mark; Mute sounds and Edit Today are buttons drawn as rows */
 .setlist .srow{min-height:48px}
+.srow select{flex:none;margin-left:auto;min-height:var(--hit);padding:0 var(--s2);font:inherit;font-size:var(--fs-sec);color:var(--snow);background:var(--slate);border:1px solid var(--frost);border-radius:8px}
+.srow select:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 button.srow{width:100%;margin:0;border:0;background:transparent;font:inherit;font-size:var(--fs-body);font-weight:600;color:var(--snow);text-align:left;cursor:pointer}
 button.srow:hover,a.srow:hover{background:var(--slate)}
 @media (prefers-reduced-motion:reduce){dialog.sheet[open]{animation:none}}
+dialog#todaySheet[open]{animation:none}   /* it opens on a press: nothing moves */
+.sheet .nowlist{display:block;margin:0 0 var(--s2);font-size:var(--fs-body)}.nowlist>div{display:flex;flex-wrap:wrap;gap:0 var(--s3);padding:var(--s2);border-top:1px solid var(--line)}.nowlist>div:first-child{border-top:0}
+.nowlist dt{flex:0 0 11em;font-size:var(--fs-sec);line-height:1.7}.nowlist dd{flex:1 1 10em;white-space:normal;overflow-wrap:anywhere}
 /* a wider screen: the strip's More opens the same sheet as a small window in the middle; the strip keeps its own Mute */
 @media (min-width:600px){dialog.sheet{margin:auto;width:min(440px,calc(100vw - 2 * var(--s4)));max-height:80dvh;border-radius:12px;border-bottom:1px solid var(--line)}
  .setlist .setmute{display:none}}
+/* Search (find.js): a window from the top, so its field stands still while the results under it come and go, and a phone's keyboard
+   covers none of it; it opens without motion. The list scrolls, not the window */
+dialog.findsheet{margin:0 auto auto;border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;overflow:hidden}
+dialog.findsheet[open]{animation:none}
+.findsheet .sheet-in{display:flex;flex-direction:column;box-sizing:border-box;max-height:inherit;padding-top:max(var(--s3),env(safe-area-inset-top,0px))}
+#findField{flex:none;box-sizing:border-box;width:100%;min-height:48px;padding:0 var(--s3);font:inherit;font-size:var(--fs-body);color:var(--snow);background:var(--night);border:1px solid var(--frost);border-radius:8px}
+#findField::placeholder{color:var(--frost);opacity:1}
+#findField:focus-visible,.findbtn:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
+#findSay{flex:none;min-height:1.4em;margin:var(--s2) 0 0;font-size:var(--fs-sec);line-height:1.4}
+#findList{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#findList .srow{min-height:52px}#findList b{overflow-wrap:anywhere}
+#findList small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+@media (min-width:600px){dialog.findsheet{margin-top:min(12dvh,120px);width:min(600px,calc(100vw - 2 * var(--s4)));max-height:76dvh;border-top:1px solid var(--line);border-radius:12px}}
 /* Settings > Wallpaper (4.72.0, wallpaper-panel.js): the backdrop stays clear, so the wallpaper changes live behind the
    panel; a phone gets a low sheet (its top at 48 % of the screen or lower), a wider screen a panel down the right edge.
    The panel itself is solid (its words never sit on the picture), and while it is open the page fades back
    (html.wallopen) so the wallpaper being tuned is what shows */
 dialog.wallsheet{max-height:52dvh;background:rgb(12 24 34);color-scheme:dark}   /* dark radios and slider tracks, not white discs */
 dialog.wallsheet::backdrop{background:none;backdrop-filter:none;-webkit-backdrop-filter:none}
-body > :is(.realms,header,nav.chips,.people-problem,.phone-hint,main,nav.tabbar){transition:opacity var(--t3)}
-html.wallopen body > :is(.realms,header,nav.chips,.people-problem,.phone-hint,main,nav.tabbar){opacity:.12}
+body > :is(.realms,.silence,header,nav.chips,.people-problem,.phone-hint,main,nav.tabbar){transition:opacity var(--t3)}
+html.wallopen body > :is(.realms,.silence,header,nav.chips,.people-problem,.phone-hint,main,nav.tabbar){opacity:.12}
 .wallsheet .sheet-in{min-height:100%}   /* a click below the last row stays inside the panel (the backdrop's click closes it) */
 .wpick{margin:var(--s4) 0 0;padding-top:var(--s1);border-top:1px solid var(--line)}   /* the list, under the sliders */
 #wallNow{font-size:var(--fs-meta);font-weight:400;letter-spacing:0;text-transform:none;color:var(--powder)}
@@ -217,10 +236,16 @@ html.plated .title{justify-self:start;align-self:center;max-width:100%;padding:v
    card), measured 3.5:1 over dense-canopy-shade and 1:1 over nordic-willow-aurora without it (CI runs 46722796158, 46728662252) */
 html.plated nav.chips a:not(.on){background:rgb(12 24 34 / .9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 html.plated nav.chips a:not(.on):hover{background:var(--card)}
+/* Today's column stands in the middle (4.86.0): the header, the two lines that can come under it, and .home (argus.css) share its edges */
+body.today header{width:min(100%,var(--col) + 2 * var(--s4));margin:0 auto;padding:var(--s2) var(--s4);grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title argus"}
+body.today .title .sub{font-size:var(--fs-sec);color:#CFE0EB}   /* lighter than elsewhere: in the middle the light of a day sky is behind it (4.5:1, tests/lumina.test.js) */
+@media (min-width:768px) and (max-aspect-ratio:2/1){body.today header{padding-top:var(--s4)}}   /* his red glow stays clear of the bar */
+body.today :is(.people-problem,.phone-hint){max-width:var(--col)}
+@media (max-width:767.98px){body.today header{padding-left:var(--s3);padding-right:var(--s3)}body.today :is(.people-problem,.phone-hint){width:calc(100% - 2 * var(--s3))}}   /* as main's there */
 /* Today on a phone (4.52.0): two short lines, the name with the Desktop/Game switch beside it and the greeting and date under
    them; Argus at 56 px beside both. Watch keeps its own header (the tools need their room). */
 @media (max-width:599.98px){
- body.today header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title argus";gap:var(--s2) var(--s3)}
+ body.today header{gap:var(--s2) var(--s3)}
  body.today .argus{width:56px}
  body.today .title{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s2)}
  body.today .title .sub{order:3;flex:1 0 100%}

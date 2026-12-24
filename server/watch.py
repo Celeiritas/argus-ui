@@ -39,6 +39,8 @@ READ_FAILED = (1, 2)        # exit codes of `head` and `ls` (GNU and busybox) wh
 NOT_ON_DRIVE = 'not-on-drive'   # dead-copy found through container.mount: its own explanation
 SETTLE = 90                 # seconds a restarted program gets before "the restart did not help"
 BETWEEN = 'between'         # is_active(): starting, reloading or stopping, cannot tell yet
+MAX_FRESH_HOURS = 24 * 366  # a check-in that may be up to a year apart: anything longer is a typo
+ON_PURPOSE = ('paused', 'resting')   # why a check does not look: nothing is wrong, and nothing is asked of the owner. Any other unknown is no answer
 
 # ---------- the words (plain, for a non-programmer) ----------
 PROGRAM = {   # code -> (what follows "<Title> runs, but ", longer explanation)
@@ -153,6 +155,12 @@ class Env:
             return r.returncode, r.stdout
         except (subprocess.TimeoutExpired, OSError): return None, b''
 
+    def mtime(self, path):
+        """-> when the file was last changed (seconds), or None when there is no such file. Only a stat: the file is never read.
+        Any other error (no permission, a folder in the way) raises, and the check is unknown."""
+        try: return os.stat(os.path.expanduser(path)).st_mtime
+        except FileNotFoundError: return None
+
     def http(self, url, timeout=CALL_TIMEOUT):
         """-> the status code, or None when nothing answered."""
         try:
@@ -166,15 +174,24 @@ def load_checks():
     """-> (list of valid checks, list of (id, why) for refused ones). No file: nothing."""
     try:
         with open(CHECKS, encoding='utf-8') as f: raw = json.load(f)
-    except OSError: return [], []
-    except ValueError as e: return [], [('checks.json', f'not valid JSON: {e}')]
+    except FileNotFoundError: return [], []
+    except OSError as e: return [], [('checks.json', f'it cannot be read ({e.strerror or type(e).__name__})')]
+    except ValueError as e: return [], [('checks.json', f'it is not valid JSON ({e})')]
     items = raw.get('checks') if isinstance(raw, dict) else raw
+    if not isinstance(items, list): return [], [('checks.json', 'it has no list of "checks"')]
     good, bad, seen = [], [], set()
-    for c in items if isinstance(items, list) else []:
+    for c in items:
         why = refuse(c, seen)
         if why: bad.append((str(c.get('id') if isinstance(c, dict) else c)[:40], why))
         else: good.append(c); seen.add(c['id'])
     return good, bad
+
+
+def refused():
+    """An alert (as the server's alerts() gives them) for each check that is refused, or for the whole file: Argus does not look at
+    it, so nothing else would say so."""
+    return [dict(file='checks-' + name, job='argus-checks', level='alert', since='', link='',
+                 message=(f'Argus cannot use checks.json, so he checks nothing: {why}' if name == 'checks.json' else f'Argus does not check "{name}": {why}')[:299] + '.') for name, why in load_checks()[1]]
 
 
 def refuse(c, seen):
@@ -197,7 +214,15 @@ def refuse(c, seen):
     for u in ([h] if isinstance(h, (str, dict)) else h or []):
         url = u if isinstance(u, str) else (u or {}).get('url')
         if not (isinstance(url, str) and re.match(r'^https?://', url)): return 'http needs an http:// or https:// address'
-    if not (c.get('unit') or c.get('mount') or ct or h): return 'checks nothing'
+    fr = c.get('fresh')
+    if fr is not None:
+        if not isinstance(fr, dict) or not isinstance(fr.get('file'), str) or not (fr['file'].startswith('/') or fr['file'].startswith('~/')):
+            return 'fresh needs {"file": an absolute or ~/ path, "hours": a number}'
+        hrs = fr.get('hours')
+        if isinstance(hrs, bool) or not isinstance(hrs, (int, float)) or not 0 < hrs <= MAX_FRESH_HOURS: return f'fresh hours must be a number above 0 and at most {MAX_FRESH_HOURS}'
+    if not (c.get('unit') or c.get('mount') or ct or h or fr): return 'checks nothing'
+    qw = c.get('quiet_while')
+    if qw is not None and not (isinstance(qw, list) and qw and all(isinstance(u, str) and UNIT.match(u) for u in qw)): return 'quiet_while needs a list of unit names'
     fx = c.get('fix')
     if fx is not None and not (isinstance(fx, dict) and isinstance(fx.get('restart'), list) and fx['restart'] and all(isinstance(u, str) and UNIT.match(u) for u in fx['restart'])): return 'fix needs {"restart": [unit, ...]}'
     return ''
@@ -235,7 +260,7 @@ def result(c, works, code, why='', **kw):
 
 
 def evaluate(c, env, hold=None):
-    """Prove that check c works. Order: frozen? -> unit -> mount table -> container (dead copy, its mount, then one file) -> http.
+    """Prove that check c works. Order: frozen? -> resting (quiet_while)? -> unit -> mount table -> container (dead copy, its mount, then one file) -> check-in file's age -> http.
     `hold` = [mount line, until]: a test read timed out before; no read while the line is the same and the time not up.
     Returns dict(id, works True|False|None, code, why). Never raises."""
     try: return _evaluate(c, env, hold)
@@ -244,9 +269,25 @@ def evaluate(c, env, hold=None):
         return result(c, None, 'error', 'The check itself could not run.')
 
 
+def at_work(c, env):
+    """The unit of the check's quiet_while that is at work now (a oneshot at work is "activating"), as (unit, True); (unit, False) when
+    nobody could say of one, so it may be; else None."""
+    asked = [(u, env.is_active(u)) for u in c.get('quiet_while') or []]
+    return next(((u, True) for u, a in asked if a in (True, BETWEEN)), None) or next(((u, False) for u, a in asked if a is None), None)
+
+
+def stopped_for(unit, env):
+    """The job at work now that stops `unit` on purpose, as at_work() gives it, or None. A check stands for its `unit`; without one, for what its fix restarts."""
+    mine = [c for c in load_checks()[0] if unit in ([c['unit']] if c.get('unit') else (c.get('fix') or {}).get('restart', []))]
+    return next(filter(None, (at_work(c, env) for c in mine)), None)
+
+
 def _evaluate(c, env, hold=None):
     unit = c.get('unit')
     if unit and env.is_frozen(unit): return result(c, None, 'paused', 'Paused on purpose (frozen).')
+    busy = at_work(c, env)
+    if busy and busy[1]: return result(c, None, 'resting', f'Rests until {busy[0]} has finished.', busy=busy)
+    if busy: return result(c, None, 'unit-unknown', f'Could not ask the system whether {busy[0]} is at work.')
     if unit:
         a = env.is_active(unit)
         if a == BETWEEN: return result(c, None, 'unit-between', 'Starting or stopping; looking again next round.')
@@ -281,6 +322,11 @@ def _evaluate(c, env, hold=None):
                 if rc is None: return result(c, False, 'read-hung', 'The test read took too long.', line=sig)
                 if rc in READ_FAILED or (rc == 0 and not out): return result(c, False, 'cannot-read')   # an empty folder too: what a container sees when it missed its drive
                 if rc != 0: return result(c, None, 'cannot-look', f'The test read could not run (exit code {rc}).')   # podman's own trouble, not the drive's
+    fr = c.get('fresh')
+    if fr:
+        t = env.mtime(fr['file'])           # only after the unit, the drive and the container passed: a stat, never a read
+        if t is None: return result(c, False, 'never-fresh')
+        if env.now() - t > fr['hours'] * 3600: return result(c, False, 'stale', day(t))
     h = c.get('http')
     for u in [h] if isinstance(h, (str, dict)) else h or []:
         url, want = (u, None) if isinstance(u, str) else (u['url'], u.get('status'))
@@ -300,12 +346,29 @@ def runtime(ct):
     return rt
 
 
-def is_drive(c): return not (c.get('unit') or c.get('container') or c.get('http'))     # a check of the drive itself
+def is_drive(c): return not (c.get('unit') or c.get('container') or c.get('http') or c.get('fresh'))     # a check of the drive itself
+
+
+def every(hours):
+    """'8 days', '1 day', '12 hours': how often a fresh check expects its program to check in."""
+    if hours % 24 == 0: n, u = int(hours // 24), 'day'
+    else: n, u = (int(hours) if float(hours).is_integer() else hours), 'hour'
+    return f'{n} {u}' + ('' if n == 1 else 's')
+
+
+def day(ts):
+    """'Dec 1': the day a program last checked in (no leading zero, the same on Windows)."""
+    d = datetime.fromtimestamp(ts)
+    return f'{d:%b} {d.day}'
 
 
 def words(c, code, why=''):
     """(reason for the card, title of the event, explanation) for a failed check, in plain words."""
     t = c['title']
+    if code in ('stale', 'never-fresh'):
+        p = f'has not checked in since {why}' if code == 'stale' and why else 'has never checked in'
+        n = every(c['fresh']['hours'])
+        return p, f'{t} {p}', f'{t} should check in at least every {n}, by updating its check-in file after each good run. Until it does, its work is not getting done.'
     if code == 'unit-down': return UNIT_DOWN[0].capitalize(), f'{t} {UNIT_DOWN[0]}', UNIT_DOWN[1]
     if code == 'read-hung': p, e = PROGRAM[code]; return p, f'{t} {p}', e.format(t=t)
     if code == 'dead-copy' and why == NOT_ON_DRIVE: code = NOT_ON_DRIVE
@@ -431,10 +494,10 @@ def went_with(titles, code):
 def publish(c, r, auto, now):
     """The row state() shows for one check. A check whose last KNOWN verdict is "not working" stays so through a round where Argus
     could not look (unknown): an unknown round never counts as a change, so it does not change what the page says either. It says
-    when Argus last could look. A check that worked and goes unknown is not turned into trouble ('paused' is on purpose)."""
+    when Argus last could look. A check that worked and goes unknown is not turned into trouble, nor one that rests ON_PURPOSE."""
     p = PREV.get(c['id'], {})
     unsure = ''
-    if r['works'] is None and p.get('works') is False and r['code'] != 'paused':
+    if r['works'] is None and p.get('works') is False and r['code'] not in ON_PURPOSE:
         r = result(c, False, p.get('code') or 'cannot-look', p.get('why', ''))
         unsure = looked_line(p.get('looked'))
     pub = dict(id=c['id'], title=c['title'], job=c.get('job') or '', unit=c.get('unit') or '', mount=c.get('mount') or '', works=r['works'],
@@ -510,16 +573,17 @@ def handle(c, r, env, auto, trial, now, drive_down, settle, restarted):
         # Self-repair decides once per code of a failure, and only after that code was seen CONFIRM rounds in a row, also when
         # the check was already failing for another reason (a single odd round never restarts anything). Its event waits with it.
         if p.get('decided') == r['code'] or p['streak'][1] < CONFIRM: return r
-        p['decided'] = r['code']; p['told'] = True
+        p['decided'] = r['code']
         last = p.get('last_try')
         if isinstance(last, (int, float)) and now - last < RETRY_AFTER:
-            p['outcome'] = 'held'
+            p.update(outcome='held', told=True)
             done = 'would have restarted' if p.get('last_try_trial') else 'already restarted'
             notify.notify(notify.make('needs-yes', id_, title, f'{detail} Argus {done} {say} by itself at {clock(last)}, and it does that only once a day. Restarting {say} should fix it. Waiting for your yes.', url))
             return r
         p.update(last_try=now, last_try_trial=trial, outcome='trial' if trial else 'tried')
         save_prev()                              # the "already tried" mark and its time are on disk BEFORE anything is restarted
         if trial:
+            p['told'] = True
             notify.notify(notify.make('needs-yes', id_, title, f'{detail} Argus would have restarted {say} by itself, but it did not: for now it only notes what it would do. Waiting for your yes.', url))
             return r
         start_repair(c, r, env, settle, restarted, say, reason, url)
@@ -538,31 +602,36 @@ def handle(c, r, env, auto, trial, now, drive_down, settle, restarted):
 
 
 def repair(c, r, env, settle, restarted, say, reason, url, by='argus'):
-    """The approved restart, once: each unit at most once per round, never a frozen one, never while another fix is restarting the
-    same unit. A restart call that hangs or raises counts as a restart that did not work. Then up to `settle` seconds for the
-    program to work again (it stops early). It runs in its own thread (start_repair): it changes no saved state and raises no
-    event itself, it returns what happened, and the loop's thread applies that (apply_repair).
+    """The approved restart, once: each unit at most once per round, never a frozen one, never one that a job at work stops on
+    purpose (quiet_while, asked again here: the last round's answer can be a minute old), never while another fix is restarting
+    the same unit. A restart call that hangs or raises counts as a restart that did not work. Then up to `settle` seconds for the
+    program to work again (it stops early, also when its check begins to rest: that says nothing about the restart). It runs in
+    its own thread (start_repair): it changes no saved state and raises no event itself, it returns what happened, and the loop's
+    thread applies that (apply_repair).
     by='owner': the owner pressed the fix on the page (owner_fix); the same restart and the same wait, his words in the event."""
     id_, mine, went = c['id'], [], []
     try:
-        for u in c['fix']['restart']:
-            frozen = env.is_frozen(u)
+        busy = at_work(c, env)                    # its own program is stopped on purpose: nothing of its fix runs
+        for u in [] if busy else c['fix']['restart']:
+            frozen, job = env.is_frozen(u), stopped_for(u, env)
             with _lock:
                 if u in restarted or u in INFLIGHT: went.append(u); continue    # restarted this round already, or being restarted now
-                if frozen: continue
+                if frozen or job: busy = busy or job; continue
                 restarted.add(u); INFLIGHT.add(u); mine.append(u)
             try: ok, msg = env.restart(u)
             except Exception as e: ok, msg = False, f'{type(e).__name__}: {e}'
             if ok: went.append(u)
             else: log(f'restart of {u} failed: {msg}')
         out = dict(c=c, r=r, by=by, say=say, reason=reason, url=url, at=env.now())
+        if busy and not (went or mine): return dict(out, kind='rested', sent=False, busy=busy)
         if not went: return dict(out, kind='cmdfail')
         with _lock: SENT.add(id_)                 # from now on the page says "Restarting it now" (and the 90 seconds start)
         end = env.now() + settle
         r2 = evaluate(c, env)
-        while r2['works'] is not True and env.now() < end:
+        while r2['works'] is not True and r2['code'] != 'resting' and env.now() < end:
             env.sleep(min(3, max(0.0, end - env.now()))); r2 = evaluate(c, env)
         if r2['works'] is True: return dict(out, kind='fixed', r=r2, done=env.now())
+        if r2['code'] == 'resting': return dict(out, kind='rested', sent=True, busy=r2['busy'], r=r2)
         return dict(out, kind='nohelp', r=r2 if r2['works'] is False and r2['code'] != r['code'] else r)
     finally:
         with _lock: INFLIGHT.difference_update(mine)
@@ -597,6 +666,7 @@ def told_by(kind, id_, title, body, url, o, p):
     """A repair's one event, with who asked for it: `by` 'owner' (his press on the page; `pressed`: when) or 'argus' (self-repair,
     as allowed). The daily summary words a repair by who did it, and the phone does not buzz for what his own press caused a
     moment ago (server/summary.py, server/push.py, docs/phone-alerts.md)."""
+    p['told'] = kind != 'fixed'                  # he hears here that it is broken, so also when it works again
     ev = dict(notify.make(kind, id_, title, body, url), by=o['by'])
     if o['by'] == 'owner' and isinstance(p.get('owner_try'), (int, float)): ev['pressed'] = iso(p['owner_try'])
     notify.notify(ev)
@@ -614,16 +684,33 @@ def apply_repair(o):
         return r
     if o['kind'] == 'fixed':
         for k in ('streak', 'decided', 'outcome', 'pending'): p.pop(k, None)
-        p.update(works=True, code='ok', since=o['done'], looked=o['done'], told=False, again=True)
+        p.update(works=True, code='ok', since=o['done'], looked=o['done'], again=True)
         did = f'You restarted {say} from the page at {at}, and it works now.' if mine else f'Argus restarted {say} as you allowed, and it works now.'
         told_by('fixed', id_, f'{c["title"]} was restarted and works again', f'It could not do its job ({reason}). {did}', url, o, p)
         return o['r']
+    if o['kind'] == 'rested': return apply_rest(o, p, say, at)
     p['outcome'] = 'owner-nohelp' if mine else 'nohelp'
     if r['works'] is False and r['code'] != p.get('code'): p.update(code=r['code'], why=r.get('why', ''))
     title, detail = words(c, r['code'], r.get('why', ''))[1:]
     did = f'You restarted {say} at {at}, and it did not help.' if mine else f'Argus restarted {say} once, and it did not help. It will not try again by itself for a day.'
     told_by('broke', id_, title, f'{detail} {did}'.strip(), url, o, p)
     return r
+
+
+def apply_rest(o, p, say, at):
+    """A repair met a job that stops its program on purpose. That is no failure, so no event; what was not restarted does not count
+    as a try, and his press is answered on the card (card_note)."""
+    mine, sent = o['by'] == 'owner', o['sent']
+    if not (mine and sent): p.pop('decided', None)       # self-repair looks at it again afterwards, never right after his own restart
+    if not sent:
+        p.pop('owner_try' if mine else 'last_try', None)
+        if mine: ASKED.pop(o['c']['id'], None)
+    p.pop('outcome', None)
+    if sent: p.update(outcome='rested', said=f'{"You" if mine else "Argus"} restarted {say} at {at}, but {o["busy"][0]} began before Argus could see whether it helped.')
+    elif mine:
+        unit, sure = o['busy']
+        p.update(outcome='rested', said=f'You asked for a restart of {say} at {at}. Nothing was restarted, because {"" if sure else "Argus could not see whether "}{unit} was at work.')
+    return o['r']
 
 
 def fix_say(c):
@@ -643,8 +730,9 @@ def ask_fix(id_, frozen=(), on=True, now=None):
     if not c: return False, 404, 'There is no check with that name. Reload the page.'
     if not c.get('fix'): return False, 409, f'{c["title"]} has no fix that Argus may run. Look at it on the server.'
     if not on: return False, 409, 'The watch is switched off, so Argus cannot run a fix from here.'
-    with _lock: now_works = (RESULTS.get(id_) or {}).get('works')
-    if now_works is True: return False, 409, f'{c["title"]} works right now, so there is nothing to fix.'
+    with _lock: seen = RESULTS.get(id_) or {}
+    if seen.get('code') == 'resting': return False, 409, f'{c["title"]} rests while another job runs. Try again when that has finished.'
+    if seen.get('works') is True: return False, 409, f'{c["title"]} works right now, so there is nothing to fix.'
     names = [c.get('job'), c.get('unit')] + list(c['fix']['restart'])
     if any(n and n in frozen for n in names): return False, 409, f'{c["title"]} is paused (frozen). Resume it first, then try again.'
     p = PREV.get(id_) or {}
@@ -681,10 +769,10 @@ def owner_fix(c, seen, env, settle, restarted, now):
 def card_note(c, r, p, auto):
     """What Argus did about a failed check, for its card and Watch's trouble block. '' when there is nothing to say: no fix, the
     drive is the problem, a hung read, or self-repair may still act next round. Never claims a restart that did not happen."""
-    fx = c.get('fix')
+    fx, o = c.get('fix'), p.get('outcome')
+    if o == 'rested' and r['works'] is not True: return p['said']          # also while it still rests (apply_rest)
     if not fx or r['works'] is not False or r['code'] == 'read-hung': return ''
     say = fix_say(c)
-    o = p.get('outcome')
     at = clock(p['owner_try']) if isinstance(p.get('owner_try'), (int, float)) else ''
     if o == 'owner-nohelp': return f'You restarted {say} at {at}, and it did not help.'
     if o == 'owner-cmdfail': return f'You asked for a restart of {say} at {at}, but the restart did not work.'
@@ -755,6 +843,7 @@ def alert_list(rows, allowed):
         if r['code'] == 'unit-down': msg = 'Not running.'
         elif r['code'] == 'read-hung': msg, level = f"{r['title']} does not answer when it reads its drive.", 'warn'
         elif r['drive']: msg = r['reason'] + '.'
+        elif r['code'] in ('stale', 'never-fresh'): msg = r['title_line'] + '.'     # not "Running, but": it may have no unit at all
         else: msg = f"Running, but not working: {r['reason']}" + ('.' if r.get('note') else '')
         if r.get('note'): msg += ' ' + r['note']          # what Argus did about it (docs/checks.md, "What the card says")
         out.append(dict(file='watch-' + r['id'], job=r['job'], level=level, message=msg[:300], since=r['since'], link=''))

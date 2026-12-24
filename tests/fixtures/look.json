@@ -1,0 +1,15 @@
+{"state": {
+  "now_name": "Shelf", "doing": {"unread": false, "game": false, "guard": true, "paused": [], "unsure": [], "busy": [], "fixing": []}, "personas": [], "jobs": [], "unseen": [], "watch": [], "quiet": ["mentor"],
+  "links": [{"name": "Tactylos Studio", "what": "Studio", "href": "/studio-test/", "section": true}],
+  "modes": {"current": "desktop", "since": "2026-12-24T09:05-07:00", "switching": null, "failed": null, "name": "Shelf", "modes": [{"id": "desktop", "label": "Desktop"}, {"id": "game", "label": "Game"}]},
+  "alerts": [{"file": "backup.json", "job": "mnemosyne-backup", "level": "alert", "message": "No word from your PC's backup for 9 days. The server made its own copy on Monday.", "since": "2026-12-15T09:00:00-07:00", "link": "memory"}]},
+ "statuses": {
+  "ariad-node": {"line": "4 projects wait for you", "needs": false},
+  "memory": {"line": "The server made its own copy on Monday", "needs": false},
+  "mentor": {"line": "6 cards due", "needs": false},
+  "throne": {"line": "LeafyGrove 4.80.0 is ready to install. Tests passed. You can undo it.", "needs": true, "action": "Review"},
+  "controllers": {"line": "No controllers connected", "needs": false, "news": false},
+  "mail": {"line": "No new mail", "needs": false, "news": false}},
+ "devices": {"checked": "2026-12-24T18:00:00-07:00", "devices": [{"name": "Shelf", "kind": "server", "status": "desktop", "self": true}, {"name": "Desk PC", "kind": "pc", "status": "online"},
+  {"name": "Phone", "kind": "phone", "status": "online"}, {"name": "Laptop", "kind": "laptop", "status": "offline", "last_seen": "2026-12-20T18:00:00-07:00"}]},
+ "sky": {"sky": "clear", "desc": "Clear", "is_day": false, "temp": 31, "unit": "F", "precip": 0, "clouds": 0, "wind": 4, "south": false, "at": 0, "source": "Open-Meteo"}}

@@ -18,12 +18,12 @@ const todayEdit = (() => {
   // editing only while the lists are on the page: going to another section and back is the same as Cancel
   const on = () => { if (d && !$('#main .home.edit')) d = null; return !!d; };
   const plainWord = e => WORDS[e.id]?.name || e.own || e.id;          // a tile's name before the owner renamed it
-  const canLine = id => PLUGINS.some(p => p.id === id && p.kind === 'server');   // home.js newsLines: only these have a line
+  const canLine = id => PLUGINS.some(p => p.id === id && p.kind === 'server');   // home.js box: only these have a line
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   const QUIET_ALWAYS = ['mentor'];         // server/quiet.py DEFAULT_QUIET: never reminds him, whatever the file says
   const QUIET_NEVER = ['throne'];          // server/quiet.py NEVER_QUIET: Zeus asks for his yes, so he always reminds (4.50.1)
   const quietable = id => !QUIET_ALWAYS.includes(id) && !QUIET_NEVER.includes(id);
-  // a plain line under a switch whose "off" does more than Today and the phone (server/argus_ui.py backups_line())
+  // a plain line under a switch whose "off" does more than Today and the phone (server/argus_ui.py statuses())
   const SWITCH_NOTE = {memory: 'Off also leaves the backup line out of the daily summary.',
     throne: 'Zeus asks for your yes before deploys and merges, so he always reminds you.'};
   // the draft from a layout: `lay` is today.json's (S.today) or {} for Reset to default
@@ -71,7 +71,7 @@ const todayEdit = (() => {
     return `<section aria-labelledby="ed-quiet"><h2 id="ed-quiet">Reminders</h2><p class="edhint">Off: its line stays on Today, but it never asks for you there and never buzzes your phone.</p>`
       + `<ul class="edswitches">${rs.map(sw).join('')}</ul></section>`;
   }
-  const acts = where => `<div class="edacts"><button type="button" class="primary" data-ed="done"${where === 'top' ? ' id="editDone"' : ''}${saving ? ' aria-busy="true" disabled' : ''}>Done</button><button type="button" data-ed="cancel">Cancel</button>`
+  const acts = where => `<div class="edacts"><button type="button" class="primary" data-sends data-ed="done"${where === 'top' ? ' id="editDone"' : ''}${saving ? ' aria-busy="true" disabled' : ''}>Done</button><button type="button" data-ed="cancel">Cancel</button>`
     + (where === 'end' ? '<button type="button" data-ed="reset" class="edreset">Reset to default</button>' : '') + '</div>';
   function draw() {
     $('#main').innerHTML = `<section class="home edit" aria-labelledby="edit-h"><div class="edtop"><h2 class="state" id="edit-h" tabindex="-1">Edit Today</h2>`

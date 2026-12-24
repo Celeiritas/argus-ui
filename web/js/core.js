@@ -1,5 +1,5 @@
 // Argus UI - core: helpers, routing, sound, toasts, confirm dialog, rendering the task cards, Argus's eyes.
-// Load order matters (classic scripts share one global scope): core, fx, hold, wallpapers (data), wallpaper,
+// Load order matters (classic scripts share one global scope): eink (in the head), core, fx, hold, wallpapers (data), wallpaper,
 // wallpaper-panel, scene, powers, olympus, plugins, alerts, devices, home, today-edit, main.
 let S = INIT, busy = false, strikes = 0;   // strikes: powers begun so far; a refresh fetched before one began is stale
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)];
@@ -7,7 +7,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const wait = ms => new Promise(z => setTimeout(z, ms));
 // a small seeded random (mulberry32): the same seed gives the same numbers on every visit (scene's trees, the wallpapers)
 const m32 = a => () => { let t = (a += 0x6d2b79f5); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const RM = matchMedia('(prefers-reduced-motion: reduce)');      // reduced motion: skip particles/strikes, fade only
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+const RM = {get matches() { return REDUCED.matches || eink.on(); }};      // reduced motion, or e-ink mode (eink.js): skip particles/strikes, fade only
 // a phone: the width where the bottom bar shows (scene.css). Today and Watch put what matters first and fold the rest (4.52.0,
 // docs/home.md "On a phone"); crossing the line (a phone turned, a window narrowed) draws the page again
 const PHONE = matchMedia('(max-width: 599.98px)');
@@ -55,19 +56,19 @@ function play(k) { if (!soundOn) return; try { const a = audio[k]; a.currentTime
 function playOr(k, fallback) { if (!soundOn) return; const a = audio[k]; if (!a || a.error || a.networkState === 3) return fallback && fallback();
   try { const n = a.cloneNode(); n.volume = a.volume; n.play().catch(() => fallback && fallback()); } catch (e) {} }
 function muteLabel() { $$('#mute,#muteMore').forEach(b => b.textContent = soundOn ? 'Mute sounds' : 'Unmute sounds'); fitRealms(); }   // the strip's, and the More sheet's on a phone
-// many sections on a laptop or a phone on its side: before the strip wraps, the pills drop their second line (still read
-// out), then the weather goes, then (4.44.0) the last pills fold into More, never Today or the place you are on. The strip
+// many sections on a laptop or a phone on its side: before the strip wraps, the weather goes (first: Search stays as it is from
+// page to page, 4.86.0), Search drops its keys, the pills their second line (still read out), then (4.44.0) the last pills fold into More, never Today or the place you are on. The strip
 // is always one row inside the screen: nothing scrolls sideways and nothing passes under Mute sounds (it replaced the
 // sideways-scrolling strip of 4.28.0). More always holds the media, the other pages and Settings, so they have a way in at
 // every width.
 function fitRealms() {
   const bar = $('.realms'), pills = $$('#realms .realm'), mute = $('#mute');
   if (!pills.length) return;                                                  // drawNav() has not run yet
-  bar.classList.remove('compact', 'bare'); pills.forEach(p => p.classList.remove('over'));
+  bar.classList.remove('tight', 'compact', 'bare'); pills.forEach(p => p.classList.remove('over'));
   const strip = getComputedStyle(bar).display !== 'none'; drawMore(strip);   // a phone: the bottom bar and its More
   if (!strip || getComputedStyle(bar).flexDirection === 'column') return;    // the ultrawide rail is a column: room for all
   const first = pills[0], over = () => bar.scrollWidth > bar.clientWidth + 1 || mute.getBoundingClientRect().top >= first.getBoundingClientRect().bottom;
-  if (over()) bar.classList.add('compact'); if (over()) bar.classList.add('bare');
+  for (const less of ['bare', 'tight', 'compact']) if (over()) bar.classList.add(less);
   for (let i = pills.length - 1; i > 0 && over(); i--) if (!pills[i].classList.contains('on')) { pills[i].classList.add('over'); drawMore(true); }
 }
 let fitAt; addEventListener('resize', () => { cancelAnimationFrame(fitAt); fitAt = requestAnimationFrame(fitRealms); });
@@ -218,6 +219,7 @@ const SAY = {
 };
 function failText(act, job, msg) {
   if (/frozen/.test(msg)) return `${job} is paused (frozen), so it can't run. Resume it first, then run it.`;
+  if (/^(rests|waits)/.test(msg)) return `${job} ${msg}. Nothing was changed. Try again later.`;
   if (/no answer/.test(msg)) return `Couldn't reach the server to ${SAY[act].verb} ${job}. Check that it's on, then try again.`;
   return `Couldn't ${SAY[act].verb} ${job} (${msg}). Try again in a moment.`;
 }
@@ -240,15 +242,80 @@ function confirmInterrupt(act, job) {
 }
 const isRunning = c => c.dataset.state === 'running';
 
+/* ---------- is what the page shows still true? (docs/home.md "When the server does not answer") ---------- */
+// The server's JSON at a path, always an object. No answer within `ms`, an error status and anything else that comes back all
+// throw (`status`, and what the server `said` about it).
+async function askServer(path, ms = 12000) {
+  const r = await fetch(url(path), {cache: 'no-store', ...(AbortSignal.timeout ? {signal: AbortSignal.timeout(ms)} : {})});
+  if (!r.ok) throw Object.assign(new Error(`${path} answered ${r.status}`), {status: r.status, said: (await r.json().catch(() => null))?.msg});
+  const j = await r.json();
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error(`${path} answered no object`);
+  return j;
+}
+// api/state, or an error: something else than a state must never become the page's
+async function askState(ms) {
+  const j = await askServer('api/state', ms);
+  if (!Array.isArray(j.jobs) || !Array.isArray(j.needs)) throw new Error('api/state answered no state');
+  return j;
+}
+// `ok`: the server answers. `since`: when the state it last gave was asked for (an answer can wait hours in a phone that sleeps).
+// `old`: what shows is from then, not from now. A server plugin has it as api.live and hears "leafy-live" when ok changes.
+const live = {ok: true, since: Date.now(), old: false};
+// The one rule for news, the state's and each section's: over 20 s (a round, as refresh() asks every 15 s, and its answer) it
+// is old, and so is news from a time that has not come yet (the device's clock was put back). When the server's own news is old,
+// that is said once, by mark(), and not again for each section.
+const isOld = t => { const age = Date.now() - t; return age > 20000 || age < 0; };
+const aged = s => !!s && !live.old && isOld(s.at);
+const clock = t => new Date(t).toDateString() === new Date().toDateString() ? since(t) : exact(t);
+const asOf = s => !live.old || !s ? s : `${s} · at ${clock(live.since)}`;
+let why = '', missed = 0;                                     // what is wrong, a sentence; when a state did not come (0: none missed since the last one)
+let turns = 0, answered = 0, missedBy = 0;                    // the questions for the state, counted: the last one asked, the newest answered, the last one asked when one was missed
+// The line under the bar and html.old (argus.css: grey marks) while what shows is old; the buttons that send are off while !ok.
+function mark(ok, old) {
+  const turned = ok !== live.ok, line = $('#silence'), y = scrollY, h = line.offsetHeight;
+  Object.assign(live, {ok, old}); document.documentElement.classList.toggle('old', old);
+  const text = old ? `${ok ? '' : why + ' '}What you see is from ${clock(live.since)}.${ok ? ' Asking again…' : ''}` : '';
+  if (line.textContent !== text) {
+    line.hidden = !old; line.textContent = text;
+    if (y) scrollTo(scrollX, y + line.offsetHeight - h);      // what the reader looks at stays where it was
+  }
+  if (!turned) return;
+  if (!ok && armed) disarm();                                 // a power in hand goes home
+  sendersLook(); document.dispatchEvent(new Event('leafy-live'));
+}
+// The state asked for at `from`, as question number `turn`, came, or not (`e`: why; what a page nobody sees misses counts for
+// nothing). One miss says nothing about the server: refresh() asks again after a second, and only when that one is missed too is
+// the server called silent.
+function heard(turn, from, e) {
+  if (!e) { answered = turn; live.since = from; missed = 0; return mark(true, isOld(from)); }   // asked for before a sleep: it came, and is old
+  if (document.hidden) return;
+  if (!missed) { missed = Date.now(); missedBy = turns; setTimeout(refresh, 1000); return; }
+  if (turn <= missedBy) return;                               // asked before that first miss: it counts with it
+  const name = S.now_name || 'The server';
+  why = e.status >= 400 && e.status < 500 ? `${name} refused this page${e.said ? `: ${e.said}` : ` (${e.status}).`}` : `${name} does not answer.`;
+  mark(false, true);
+}
+// The controls that send, each marked data-sends where it is made (holdConfirm marks its own). Off (or busy with the last Mark as
+// known) but never disabled: a button keeps its place and keyboard focus, and a press says why nothing was sent. turnedOff: the
+// ones turned off here; a button that is busy for a reason of its own is left alone.
+const turnedOff = new WeakSet();
+const sendersLook = () => $$('[data-sends]').forEach(b => {
+  const off = !live.ok || knownBusy.has(b.dataset.known);
+  if (off && !b.hasAttribute('aria-disabled')) { b.setAttribute('aria-disabled', 'true'); turnedOff.add(b); }
+  else if (!off && turnedOff.delete(b)) b.removeAttribute('aria-disabled');
+});
+['pointerdown', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, e => {
+  const b = !live.ok && e.target.closest('[data-sends]'); if (!b || (ev === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); e.stopPropagation(); if (ev === 'pointerdown') return;
+  const said = `${why} Nothing was sent.`;
+  if (b.id === 'toastAct') { $('#toastText').textContent = said; toast.later(8000); }   // its Undo stays, for when the server is back
+  else toast(said);
+}, true));
+
 /* ---------- sections: one order for the phone's bottom bar, its More sheet and the wide screen's strip ---------- */
-// A section that belongs to a god is called by the god's name, and only that, everywhere: the bar, the strip, More, its tile,
-// its page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and
-// whose medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. `was`: the plain
-// word it had before 4.45.0, kept so a search (the next build) still finds "Watch", "Study", "Approvals", "Backups",
-// "Playground". Sections without a god (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0.
-const WORDS = {home: {name: 'Today'}, argus: {god: 'argus', name: 'Argus', was: 'Watch'}, mentor: {god: 'mentor', name: 'Mentor', was: 'Study'},
-  throne: {god: 'zeus', name: 'Zeus', was: 'Approvals'}, memory: {god: 'mnemosyne', name: 'Mnemosyne', was: 'Backups'},
-  controllers: {god: 'daedalus', name: 'Controllers', was: 'Controllers'}, olympus: {name: 'Olympus', was: 'Playground'}};
+// What each section is called (server/argus_ui.py WORDS): `god`, the theme's agent whose name and medallion it takes; `name`, the
+// name when the theme has no such agent; for Search (find.js) `does`, what it is for, and `found_by`, the plain words it is found by.
+const WORDS = S?.words || {};
 // The owner's own Today (4.50.0, server/today.py, docs/home.md "Edit Today"): which tiles show, their order and names, Open's
 // links (shown, order, names, groups) and the sections that may remind him. Only his state carries it; a learner's page and
 // an older server get {} (the default layout).
@@ -265,7 +332,9 @@ const openName = (x, media) => myToday().open?.names?.[openKey(x, media)] || x.n
 // Quiet sections (server/quiet.py; Mentor for now): their tile keeps its line, but they never count as needing the owner,
 // so no row, no number and no dot. The server sends the set in his state; a learner's has none (Mentor is what she studies).
 const isQuiet = id => role() === 'owner' && Array.isArray(S?.quiet) && S.quiet.includes(id);
-const PRIMARY = ['home', 'argus', 'mentor', 'throne'];        // the phone's bottom bar; every other place is under More
+// The bars (4.86.0, the owner's order), a computer's and a phone's; every other place is under More at every width. On a computer
+// a section that opens elsewhere (links.json) stands before Olympus.
+const BAR = ['home', 'ariad-node', 'memory', 'mentor', 'argus', 'throne', 'olympus'], PRIMARY = BAR.slice(0, 4);
 // Who sees which places. Until the server says who is asking, everyone is the owner; a learner sees Today and Study only.
 const LEARNER = ['home', 'mentor'];
 const role = () => S?.role === 'learner' ? 'learner' : 'owner';
@@ -273,40 +342,37 @@ function visible(list, who = role()) { return who === 'owner' ? list : list.filt
 // This only hides places in the page; it protects nothing. Every address and api/... still answers to anyone who can reach the
 // server: the server's own check comes with sign-in. A learner who opens a place outside her list lands on Today.
 const placeOf = () => side ? here : 'argus';
-// Status v2 of every server plugin (docs/home.md): Today's rows and cards and the counts on the bar.
-const STATUS = {};                                            // id -> its last answer (undefined: still asking, null: none)
-let statusAsk = null;
+// Status v2 of every server plugin (docs/home.md): Today's rows and cards and the count on the bar.
+// id -> its last answer and when that was asked for (`at`); `silent`: it did not answer since, or broke. undefined: still asking, null: refused
+const STATUS = {}, asking = {};                               // asking: id -> its question on the way, one at a time
 function askStatus() {
-  return statusAsk ||= Promise.all(PLUGINS.filter(p => p.kind === 'server').map(p => fetch(url(`api/${p.id}/status`), {cache: 'no-store'})
-    .then(r => r.json()).then(j => j && j.line ? j : null).catch(() => null).then(v => { STATUS[p.id] = v; }))).then(() => { statusAsk = null; });
+  if (live.old) return Promise.resolve();
+  const broke = id => ({...STATUS[id], silent: true});
+  const one = async id => {
+    const at = Date.now();
+    try { const j = await askServer(`api/${id}/status`); STATUS[id] = j.failed ? broke(id) : {...j, at}; }
+    catch (e) { STATUS[id] = e.status < 500 ? null : broke(id); }
+    delete asking[id];
+    drawNav(); if (!holding()) home.draw();                   // each one as it answers: a slow section never holds back what the others said
+  };
+  return Promise.all(PLUGINS.filter(p => p.kind === 'server').map(p => asking[p.id] ||= one(p.id)));
 }
-// Trouble on Watch, counted once everywhere (the bar, Argus's badge, Today's line): tasks that failed, tasks that run but do not
-// do their job (works === false, docs/checks.md), and alert-level alerts that are not already about one of those tasks.
-// Checks with no task card of their own (a media program, a drive: docs/checks.md) count too, once each: the alert the server
-// makes from such a check is that check, not a second thing.
+// a section's line in words: what it says, or what it said last and whether it did not answer since
+const saidBy = (s, name) => [s.silent && `${name} did not answer.`, s.line && (s.silent || aged(s) ? `Last said at ${clock(s.at)}: ${s.line}` : s.line)].filter(Boolean).join(' ');
+// What is broken is decided and counted by the server, in one list: S.needs (server/needs.py, docs/home.md "One list of needs").
+// The bar, Argus's badge and page, and Today read it; here a row gets its words for "Argus:" and "You:" and its buttons.
 const jobIs = (j, name) => !!name && (j.job === name || (!!j.base && j.base === name));
 const checksFor = j => (S?.watch || []).filter(w => jobIs(j, w.job));
 const hasCard = w => (S?.jobs || []).some(j => jobIs(j, w.job));
-// A failed task the owner marked "Known, low priority" (j.known: when; server/quiet.py) is not trouble: it stays on Watch in
-// grey, and neither it nor an alert about it counts. `known` lists those tasks (the Argus tile says "· 1 known").
 const failing = j => j.state === 'failed' || j.works === false;
-function trouble() {
-  const bad = (S?.jobs || []).filter(failing), known = bad.filter(j => j.known), tasks = bad.filter(j => !j.known);
-  const checks = (S?.watch || []).filter(w => w.works === false && w.code !== 'read-hung' && !hasCard(w));
-  const alerts = (S?.alerts || []).filter(a => a.level === 'alert' && !checks.some(w => a.file === 'watch-' + w.id) && !bad.some(j => jobIs(j, a.job)));
-  return {tasks, alerts, checks, known, n: tasks.length + alerts.length + checks.length};
-}
-// One entry per broken thing, in the page's order: a drive that is gone first (it is the cause: the programs on it are folded into
-// its block), then programs that run but do not work (they have a fix), then failed tasks, then agents' alerts. Each in three plain
-// lines: what is wrong and since when, what Argus did (or would have done), what you can do; and the one fix that checks.json
-// declares, when there is one (docs/home.md "Trouble first"). The "Argus:" line never repeats his name (the label says it).
+const sumOf = list => list.reduce((t, x) => t + x.n, 0);        // how many things: a gone drive's row stands for its programs too
 // whose a job is: its name's first word, or the agent an old first word now belongs to (theme "renamed_prefixes", 4.48.0)
 const ownerKey = job => { const k = String(job || '').split('-')[0]; return (S?.renamed || {})[k] || k; };
 const agentOf = w => { const k = ownerKey(w.job); return AGENT_KEYS.includes(k) && !SIDE.includes(k) ? k : 'argus'; };
 const agentName = k => (S.personas.find(p => p.key === k) || {name: k}).name;
 // whose row it is, said with Argus's name for the place it is on: "Hermes · Argus", or just "Argus" for his own (4.45.0)
 const onArgus = k => k === 'argus' ? wordOf('argus') : `${agentName(k)} · ${wordOf('argus')}`;
-const sinceText = t => { const s = since(t); return s ? `since ${s}` : ''; };
+const sinceText = t => { const s = since(t, here === 'home' && !PHONE.matches ? 'long' : 'short'); return s ? `since ${s}` : ''; };   // Today on a wide screen has room for "December"
 const noArgus = s => String(s || '').replace(/^Argus (\w)/, (m, c) => c.toUpperCase());     // the server's notes begin "Argus ..."
 const CAN = {'drive-missing': 'Plug the drive in again. Programs that use it may need a restart after that.',
   'drive-dropped': 'Plug the drive in again. Programs that use it may need a restart after that.',
@@ -315,10 +381,13 @@ const CAN = {'drive-missing': 'Plug the drive in again. Programs that use it may
 const DRIVE_WAIT = 'Waits for the drive: a restart would not help until it is back.';
 // the server's note after "Argus:"; the trial day's note is said the way a person says it (the program never restarts by itself)
 const noteWords = w => /^Argus would have restarted .* by itself and did not/.test(w.note || '') ? `Today he only notes what he would do: he would have restarted ${w.fix_say}.` : noArgus(w.note);
-function checkItem(w, j) {
-  const agent = j ? j.persona : agentOf(w), gone = /^drive-/.test(w.code), can = !gone && w.fix;
+// what happened to it, for its row on Today, which leaves the rest of "Argus:" and "You:" to his page (4.86.0): a restart on its way,
+// or one that did not help
+const restartTold = w => w.fixing ? 'Restarting it now.' : w.queued ? 'The restart is being sent.' : /^(You (restarted|asked)|Argus (restarted|tried))/.test(w.note || '') ? w.note : '';
+function checkItem(w) {
+  const j = (S.jobs || []).find(x => jobIs(x, w.job)), agent = j ? j.persona : agentOf(w), gone = /^drive-/.test(w.code), can = !gone && w.fix;
   const say = w.drive ? (w.title_line || w.reason) : w.code === 'unit-down' ? `${w.title} is not running` : `${w.title} is running but not working`;
-  return {key: 'check-' + w.id, agent, who: onArgus(agent), what: w.title_line || `${w.title}: ${w.reason}`, when: sinceText(w.since), say,
+  return {agent, who: onArgus(agent), from: agentName(agent), when: sinceText(w.since), say, told: restartTold(w),
     row: w, unsure: w.unsure || '',
     did: w.fixing ? `Restarting it now${w.by === 'argus' ? ' by himself, as you allowed' : ', as you asked'}. Looks again for up to 90 seconds and tells you if it helped.`
       : w.queued ? (w.by === 'argus' ? 'His restart is being sent, as you allowed.' : 'Your restart is being sent.')
@@ -328,36 +397,29 @@ function checkItem(w, j) {
     fix: can && !w.fixing && !w.queued && role() === 'owner' ? {id: w.id, label: `Restart ${w.fix_say}`} : null, href: WATCH, known: j ? j.job : ''};
 }
 function taskItem(j) {
-  const why = j.works_reason || j.reason;
-  return {key: 'task-' + j.job, agent: j.persona, who: onArgus(j.persona), what: `${j.name} failed${why ? `: ${why}` : ''}`, say: `${j.name} failed`,
-    when: j.last && j.last !== '—' ? `last ran ${j.last}` : '', did: 'Does not restart a failed task by himself.',
-    can: `Read its log on its card, then press ${always(j) ? 'Restart' : 'Run'} to try again.`, fix: null, href: WATCH, known: j.job};
+  const go = always(j) ? 'Restart' : 'Run';
+  return {agent: j.persona, who: onArgus(j.persona), from: agentName(j.persona), when: j.last && j.last !== '—' ? `last ran ${j.last}` : '', did: 'Does not restart a failed task by himself.',
+    can: `${j.retry ? 'Wait for the next try, or read' : 'Read'} its log on its card, then press ${go} to try again${j.retry ? ' now' : ''}.`, fix: null, href: WATCH, known: j.job};
 }
 function alertItem(a) {
   const k = ownerKey(a.job), g = S.personas.find(p => p.key === k), name = g ? g.name : k, watch = g && !SIDE.includes(k);
-  return {key: `alert-${a.file || a.job}`, agent: k, who: g ? onArgus(k) : a.job, what: a.message, say: a.message, when: sinceText(a.since), of: a.link || 'argus',
-    did: `Passes on what ${name} raised.`, can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
-    label: a.link ? `Open ${sectionName(a.link)}` : `Open ${wordOf('argus')}`, href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
+  return {agent: k, who: g ? onArgus(k) : a.job, from: g ? name : a.job, when: sinceText(a.since),
+    did: k === 'argus' ? 'Found this himself, and cannot fix it.' : `Passes on what ${name} raised.`,
+    can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : k === 'argus' ? 'Look at it on the server.' : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
+    label: goLabel(a.link || 'argus'), href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
 }
-// how many broken things an entry stands for: itself and the programs folded under its drive
-const weight = it => 1 + (it.folded || 0);
-function troubleItems() {
-  const {tasks, alerts, checks} = trouble(), bad = j => checksFor(j).find(w => w.works === false);
-  let list = [...tasks.filter(bad).map(j => checkItem(bad(j), j)), ...checks.map(w => checkItem(w)), ...tasks.filter(j => !bad(j)).map(taskItem), ...alerts.map(alertItem)];
-  // a drive that is gone is the cause: its block comes first, and programs whose only problem is that drive are one line under it
-  // (a second check of the same drive is folded too: one cause, one block)
-  const drives = list.filter(it => it.row && it.row.drive && it.row.mount).filter((d, i, all) => all.findIndex(x => x.row.mount === d.row.mount) === i);
-  drives.forEach(d => { d.also = []; d.folded = 0;
-    list = list.filter(it => { const w = it.row, fold = it !== d && w && w.mount === d.row.mount && /^drive-/.test(w.code);
-      if (fold) { d.folded++; if (!w.drive) d.also.push(w.title); } return !fold; }); });
-  return [...drives, ...list.filter(it => !drives.includes(it))];
-}
-const troubleLines = it => `<p class="tl"><b>Argus:</b> ${esc(it.did)}</p><p class="tl"><b>You:</b> ${esc(it.can)}</p>`
-  + (it.also && it.also.length ? `<p class="tl"><b>Also waiting for this drive:</b> ${esc(it.also.join(', '))}</p>` : '')
+// S.needs with those words: `key` and `what` are the row's id and title; the rest of a row (level, detail, place, n, also) as it came
+const troubleItems = () => S.needs.map(r => {
+  const id = r.id.slice(r.id.indexOf('-') + 1), kind = r.id.slice(0, r.id.indexOf('-'));
+  return {...r, key: r.id, what: r.title, say: r.title, ...(kind === 'check' ? checkItem(S.watch.find(w => w.id === id))
+    : kind === 'task' ? taskItem(S.jobs.find(j => j.job === id)) : alertItem(S.alerts.find(a => a.file === id)))};
+});
+const troubleLines = it => `${it.detail ? `<p class="tl">${esc(it.detail)}</p>` : ''}<p class="tl"><b>Argus:</b> ${esc(it.did)}</p><p class="tl"><b>You:</b> ${esc(it.can)}</p>`
+  + (it.also.length ? `<p class="tl"><b>Also waiting for this drive:</b> ${esc(it.also.join(', '))}</p>` : '')
   + (it.unsure ? `<p class="tl unsure">${esc(it.unsure)}</p>` : '');
 const fixButton = it => it.fix ? `<button type="button" class="fixbtn" data-fix="${esc(it.fix.id)}">${esc(it.fix.label)}</button>` : '';
 function troubleBlock(it) {
-  return `<article class="tblock" data-trouble="${esc(it.key)}" aria-labelledby="t-${esc(it.key)}"><h3 id="t-${esc(it.key)}">${esc(it.what)}</h3>
+  return `<article class="tblock ${it.level}" data-trouble="${esc(it.key)}" aria-labelledby="t-${esc(it.key)}"><h3 id="t-${esc(it.key)}">${esc(it.what)}</h3>
     <p class="tw">${esc(it.who)}${it.when ? ` · ${esc(it.when)}` : ''}</p>${troubleLines(it)}${fixButton(it)}</article>`;
 }
 // The owner's yes (POST api/watch/fix): only the fix checks.json declares for that check runs. Press and hold, like every
@@ -371,7 +433,7 @@ async function askFix(id) {
 }
 function wireFixes() { $$('#main button[data-fix]:not(.hold)').forEach(b => holdConfirm(b, () => askFix(b.dataset.fix))); }
 
-/* ---------- Desktop / Game mode (docs/modes.md): beneath the server on Today ---------- */
+/* ---------- Desktop / Game mode (docs/modes.md): at the right of the server's line on Today ---------- */
 // The mode the server is in, lit in its colour; the other one is a button: press and hold (holdConfirm) to switch. While it
 // switches, both are off and the note says so; this page then asks every 2 s until the server is in that mode, 2 minutes at most.
 // A switch that failed (state.modes.failed, from the server) or never got there in that time: the note says so.
@@ -406,7 +468,8 @@ function drawModes() {
   const had = box.contains(document.activeElement);
   if (put($('#modePill'), html)) {
     // the visible word is the mode ("Game"); its name for a screen reader starts with the verb ("Switch to Game")
-    $$('#modePill button[data-mode-to]:not([disabled])').forEach(b => holdConfirm(b, () => askMode(b.dataset.modeTo), {name: `Switch to ${label(b.dataset.modeTo)}`}));
+    $$('#modePill button[data-mode-to]:not([disabled])').forEach(b => holdConfirm(b, () => askMode(b.dataset.modeTo), {name: `Switch to ${label(b.dataset.modeTo)}`, short: true}));
+    sendersLook();
     // the half that had the keyboard was drawn again: the keyboard stays in the pill (its button, or the group while it switches)
     if (had && !box.contains(document.activeElement)) ($('#modePill button[data-mode-to]:not([disabled])') || box).focus();
   }
@@ -432,7 +495,8 @@ async function askMode(to) {
 // every 2 s after a switch this page started: only the mode is read again and drawn, the rest of the page stays as it is
 async function modePoll() {
   clearTimeout(modePoll.t); const w = modeWait; if (!w) return;
-  try { const r = await fetch(url('api/state'), {cache: 'no-store'}); if (r.ok) { const j = await r.json(); if (S) S.modes = j.modes; } } catch (e) {}
+  if (document.hidden) { modePoll.t = setTimeout(modePoll, 2000); return; }   // nobody sees it: asked again, and judged, when it is seen
+  try { S.modes = (await askState()).modes; } catch (e) {}   // S may be a newer one by then
   if (modeWait !== w) return;                                          // another press started a new wait meanwhile
   const m = S?.modes;
   if (!m || (m.current === w.to && !m.switching)) { modeWait = null; haptic.shift(); drawModes(); return; }
@@ -443,13 +507,17 @@ async function modePoll() {
   if (Date.now() >= w.until) { modeWait = null; modeStale = w.to; drawModes(); return; }
   drawModes(); modePoll.t = setTimeout(modePoll, 2000);
 }
-// what needs you in a place: a number when it is known, true when the place needs you but gives no number, 0 when nothing
+// how many things need you in a place; one that gives no number is one thing, as on Today and in the summary (server/needs.py)
 function needCount(id) {
-  if (id === 'argus') return trouble().n;
+  if (id === 'argus') return sumOf(S.needs);
   if (isQuiet(id)) return 0;                                       // Mentor: never a dot or a number (server/quiet.py)
   const s = STATUS[id], c = Math.floor(Number(s?.count));          // the server's count, if any, made a plain number first
-  return s && s.needs ? (c > 0 ? c : true) : 0;
+  return s && s.needs ? (c > 0 ? c : 1) : 0;
 }
+// the number on Today, the only one on the bars (4.86.0): everything that needs you, as Today's heading and the summary count it
+const needTotal = () => visible([{id: 'argus'}, ...PLUGINS]).reduce((t, p) => t + needCount(p.id), 0);
+// a row's button on Today: what you go there for (WORDS "go": "See backups"), else "Open <its name>"
+const goLabel = id => WORDS[id]?.go || `Open ${sectionName(id)}`;
 const icon = k => `<img src="static/icons/${esc(k)}.png" alt="">`;
 const LINK_MARK = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#2A9D8F" stroke-width="1.5"/><path d="M20 11h5v5M25 11l-8 8M23 20v4a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V14a1 1 0 0 1 1-1h4" fill="none" stroke="#A7B6C4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const BLADES = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#A7B6C4" stroke-width="1.5"/><path d="M10 26 26 10M26 26 10 10" stroke="#C9A36A" stroke-width="2" stroke-linecap="round"/><path d="M23 9h4v4M13 9H9v4" stroke="#A7B6C4" stroke-width="1.5" fill="none"/></svg>`;
@@ -462,7 +530,7 @@ function pluginMark(p) {
   const god = WORDS[p.id]?.god;
   return p.icon ? `<img src="${esc(url(`plugins/${p.id}/${p.icon}`))}" alt="">` : god && AGENT_KEYS.includes(god) ? icon(god) : p.agent ? icon(p.id) : BLADES;
 }
-// every place, in order: Today, Argus, Mentor, Zeus, then Mnemosyne, Olympus, the other plugins, links to other pages. A place
+// every place, in order: those of the bar (BAR), the other plugins, links to other pages. A place
 // has one name (wordOf: its god's); only links and coming-later pills carry a second, smaller line (what they are).
 function sections() {
   const out = [], seen = new Set();
@@ -470,26 +538,24 @@ function sections() {
   const sec = id => { const p = PLUGINS.find(x => x.id === id), a = S.personas.find(x => x.key === id);
     if (p) add(id, url(id), p.name, pluginMark(p)); else if (a && SIDE.includes(id)) add(id, url(id), a.name, icon(id)); };
   add('home', url(''), 'Today', HOME_MARK);
+  ['ariad-node', 'memory', 'mentor'].forEach(sec);
   add('argus', WATCH, 'Argus', icon('argus'));
-  ['mentor', 'throne'].forEach(sec);
+  sec('throne');
   // a link that says "section": true (links.json on the host, 4.54.0: Tactylos Studio) is a section that opens another page: a
-  // pill on the strip with the opens-elsewhere mark, right after Zeus, so on a narrow strip it stays on the bar while the later
-  // sections fold into More (the owner's call, 2026-11-17); on a phone, the last row of More's sections (drawMore). Its name:
+  // pill on the strip with the opens-elsewhere mark, right after Zeus (the owner's call, 2026-11-17); on a phone, the last row of More's sections (drawMore). Its name:
   // links.json's, or the owner's from Edit Today.
   (S.links || []).forEach((x, i) => { if (x.section === true) out.push({id: `link-${i}`, kind: 'link', section: true, href: x.href, word: openName(x), own: x.name, what: x.what || '', realm: '', mark: LINK_MARK}); });
-  sec('memory');
   add('olympus', url('olympus'), 'Olympus', icon('olympus'));
-  ['controllers', 'spartamelee', 'ariad-node'].forEach(sec);
+  ['controllers', 'spartamelee'].forEach(sec);
   PLUGINS.forEach(p => sec(p.id));
   add('phone', url('phone'), 'Phone alerts', icon('argus'));   // the owner's (visible() leaves it out for a learner); More's Settings: alerts.js
   (S.links || []).forEach((x, i) => { if (x.section !== true) out.push({id: `link-${i}`, kind: 'link', href: x.href, word: openName(x), realm: x.what || 'Opens another page', mark: LINK_MARK}); });
   (S.soon || []).filter(x => !PLUGINS.some(p => p.name === x.name)).forEach((x, i) => out.push({id: `soon-${i}`, kind: 'soon', word: x.name, realm: `${x.what} · coming later`, mark: BLADES}));
-  return out.map(e => ({...e, on: e.id === 'argus' ? !side : e.id === here, count: e.kind ? 0 : needCount(e.id)}));
+  return out.map(e => ({...e, on: e.id === 'argus' ? !side : e.id === here, count: e.id === 'home' ? needTotal() : 0}));
 }
-const sumNeeds = list => { const n = list.reduce((s, e) => s + (e.count === true ? 0 : e.count), 0); return n || list.some(e => e.count === true); };
-// a count when something needs you (red for Watch's failures, gold for what waits), said to a screen reader after the name
-const badge = (n, cls, id) => n ? `<span class="${cls}"${id ? ` id="${id}"` : ''} aria-hidden="true">${n === true ? '' : n}</span>` : '';
-const needSay = n => n ? `<span class="sr">, ${n === true ? 'needs you' : `${n} need${n === 1 ? 's' : ''} you`}</span>` : '';
+// Today's count when something needs you, said to a screen reader after the name
+const badge = (n, cls) => n ? `<span class="${cls}" aria-hidden="true">${n}</span>` : '';
+const needSay = n => n ? `<span class="sr">, ${n} need${n === 1 ? 's' : ''} you</span>` : '';
 const words = e => `<b>${esc(e.word)}</b>${e.realm ? `<small>${esc(e.realm)}</small>` : ''}${e.kind === 'link' || e.kind === 'media' ? '<span class="sr">, opens another page</span>' : ''}${needSay(e.count)}`;
 // the pointer at the end of a row that takes you somewhere (Today's section lines, Watch's folded groups): one drawing, 16 px
 const CHEVRON = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -499,25 +565,25 @@ function placeLine(e) {
   const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   if (e.kind === 'link') return e.what || '';
   if (e.id === 'argus') {
-    const tr = trouble(), f = tr.n, kn = tr.known.length, all = !tr.alerts.length && !tr.checks.length && tr.tasks.every(j => j.state === 'failed');
-    return !f ? `All ${pl((S.jobs || []).length, 'task')} well${kn ? ` · ${kn} known` : ''}` : all ? `${pl(f, 'task')} failed` : `${pl(f, 'thing')} need${f === 1 ? 's' : ''} a look`;
+    const f = needCount('argus'), kn = S.jobs.filter(j => j.known && failing(j)).length, all = S.needs.every(r => r.id.startsWith('task-'));
+    return asOf(!f ? `All ${pl((S.jobs || []).length, 'task')} well${kn ? ` · ${kn} known` : ''}` : all ? `${pl(f, 'task')} failed` : `${pl(f, 'thing')} need${f === 1 ? 's' : ''} a look`);
   }
   if (e.id === 'olympus') return 'Powers, weather, seasons';
   const p = PLUGINS.find(x => x.id === e.id); if (!p) return '';
-  if (p.kind === 'server') { const s = STATUS[p.id]; return s === undefined ? 'Checking…' : s ? s.line : ''; }
+  if (p.kind === 'server') { const s = STATUS[p.id]; return s === undefined ? 'Checking…' : !s ? '' : s.silent || aged(s) ? saidBy(s, e.word) : asOf(s.line); }
   return p.version ? `Version ${p.version}` : '';
 }
 const cur = e => e.on ? ' aria-current="page"' : '';
 function pill(e) {          // the strip on wider screens
-  const inner = `${e.mark}${badge(e.count, 'dot', e.id === 'argus' ? 'realmDot' : '')}<span>${words(e)}</span>`;
+  const inner = `${e.mark}${badge(e.count, 'dot')}<span>${words(e)}</span>`;
   return e.kind === 'soon' ? `<span class="realm soon" aria-disabled="true">${inner}</span>`
     : `<a class="realm${e.on ? ' on' : ''}${e.kind === 'link' ? ' link' : ''}" href="${esc(e.href)}" data-id="${esc(e.id)}"${cur(e)}>${inner}</a>`;
 }
 function tab(e) {           // a slot of the phone's bottom bar
   return `<a class="tab${e.on ? ' on' : ''}" href="${esc(e.href)}" data-id="${esc(e.id)}"${cur(e)}><span class="tabicon">${e.mark}${badge(e.count, 'tabcount')}</span>${words(e)}</a>`;
 }
-function srow(e) {          // a line of the More sheet: its mark (none in Settings), its name and line, its count
-  const inner = `${e.mark || ''}<span>${words(e)}</span>${badge(e.count, 'tabcount')}`;
+function srow(e) {          // a line of the More sheet: its mark (none in Settings), its name and line
+  const inner = `${e.mark || ''}<span>${words(e)}</span>`;
   return e.kind === 'soon' ? `<span class="srow soon" aria-disabled="true">${inner}</span>`
     : `<a class="srow${e.on ? ' on' : ''}" href="${esc(e.href)}" data-id="${esc(e.id)}"${cur(e)}${e.kind === 'media' ? ' rel="noopener noreferrer"' : ''}>${inner}</a>`;
 }
@@ -527,27 +593,25 @@ function put(el, html) { if (!el || drawn[el.id] === html) return false; drawn[e
 function drawNav() {
   if (!S) return;
   const all = visible(sections()), prim = all.filter(e => PRIMARY.includes(e.id)), more = all.filter(e => !PRIMARY.includes(e.id));
-  put($('#realms'), all.filter(isPlace).map(pill).join(''));   // Phone alerts, the media and the other links: in More
-  const open = more.find(e => e.on);   // you are on a place inside More: the More slot is the current one and names it
-  put($('#tabs'), prim.map(tab).join('') + (more.length ? `<button class="tab more${open ? ' on' : ''}" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false"><span class="tabicon">${MORE_MARK}${badge(sumNeeds(more), 'tabcount')}</span><b>More</b>${open ? `<small>${esc(open.word)}</small><span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(sumNeeds(more))}</button>` : ''));
-  $('#tabbar').style.setProperty('--slots', prim.length + (more.length ? 1 : 0));
-  fitRealms(); placeMarker();   // fitRealms fills the More sheet for whichever bar is showing
+  put($('#realms'), all.filter(onStrip).map(pill).join(''));   // every other place, the media and the other links: in More
+  const open = more.find(e => e.on);   // you are on a place inside More: the More slot is the current one, and a screen reader hears the name
+  put($('#tabs'), prim.map(tab).join('') + (more.length ? `<button class="tab more${open ? ' on' : ''}" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false"><span class="tabicon">${MORE_MARK}</span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}</button>` : ''));
+  fitRealms(); if (going) showGoing();   // fitRealms fills the More sheet for whichever bar is showing
 }
 // a section: a place of LeafyGrove or a section that opens elsewhere (Tactylos Studio); not Phone alerts, a media player or a link
-const isPlace = e => (!e.kind || e.section) && e.id !== 'phone';
+const isPlace = e => (!e.kind || e.section) && e.id !== 'phone', onStrip = e => !!e.section || BAR.includes(e.id);
 // The More sheet (4.54.0, docs/home.md "One way to each place"), top to bottom:
-//   the sections the bar that is showing leaves out (a phone: every one after Today, Argus, Mentor and Zeus, a section that
-//   opens elsewhere last; a wider screen: the pills folded off the strip, in the strip's order), each with its live line and
-//   its count;
+//   the sections the bar that is showing leaves out (a phone: a section that opens elsewhere last; a wider screen: the pills
+//   folded off the strip, then those that are never on it), each with its live line;
 //   Media: the players (media.json; Mealie has its own section), another site each, so a plain link that sends no referrer;
 //   Other pages: the links (links.json) that are not sections, and sections still to come;
-//   Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Wallpaper and Edit Today (the owner's;
+//   Settings: Phone alerts, Mute sounds (a phone; the strip has its own), E-ink mode, Wallpaper and Edit Today (the owner's;
 //   wallpaper-panel.js, today-edit.js).
-// Media and the links in the owner's order and under his names (Edit Today). The strip's More pill carries the sections'
-// count and, on a place inside the sheet, is the current one (like the phone's More).
+// Media and the links in the owner's order and under his names (Edit Today). On a place inside the sheet the strip's More pill
+// is the current one (like the phone's More).
 function drawMore(strip) {
   const all = visible(sections()), folded = new Set($$('#realms .realm.over').map(a => a.dataset.id)), owner = role() === 'owner';
-  const secs = all.filter(e => isPlace(e) && (strip ? folded.has(e.id) : !PRIMARY.includes(e.id)));
+  const secs = all.filter(e => isPlace(e) && (strip ? folded.has(e.id) || !onStrip(e) : !PRIMARY.includes(e.id)));
   if (!strip) secs.sort((a, b) => !!a.section - !!b.section);   // a phone: a section that opens elsewhere is More's last section row
   put($('#moreList'), secs.map(e => row({...e, realm: placeLine(e)})).join('')); $('#moreList').hidden = !secs.length;
   const opens = owner && typeof home !== 'undefined' ? home.openList() : [];   // home.js: media then links, his order and names
@@ -562,21 +626,25 @@ function drawMore(strip) {
   $('#moreWall').hidden = $('#moreEdit').hidden = !owner;
   const sets = (ph ? 1 : 0) + (owner ? 2 : 0) + (strip ? 0 : 1);   // Mute sounds is in the sheet on a phone only
   $('#moreSetH').hidden = $('#moreSet').hidden = !sets;
-  const b = $('#realmMore'), open = [...secs, ...(ph ? [ph] : [])].find(e => e.on), n = sumNeeds([...secs, ...(ph ? [ph] : [])]);
+  const b = $('#realmMore'), open = [...secs, ...(ph ? [ph] : [])].find(e => e.on);
   b.hidden = !secs.length && !media.length && !away.length && !sets; b.classList.toggle('on', !!open);
   // no second line naming the open page (only read out): it made More wider on that page alone, and the strip changed shape
-  put(b, `${MORE_MARK}${badge(n, 'dot')}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(n)}</span>`);
+  put(b, `${MORE_MARK}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}</span>`);
 }
-// the bar's marker sits over the current slot; arriving from another section it slides over from the slot you left (200 ms)
-function placeMarker() {
-  const bar = $('#tabbar'), m = $('.tabmark', bar), on = bar.querySelector('.tab.on');
-  if (!on || !bar.offsetWidth) { m.hidden = true; return; }
-  m.hidden = false; const x = on.offsetLeft + on.offsetWidth / 2; m.style.left = x + 'px';
-  if (placeMarker.done) return; placeMarker.done = true;
-  let from = null; try { from = parseFloat(sessionStorage.getItem('elaia-tab')); sessionStorage.setItem('elaia-tab', String(x / bar.offsetWidth)); } catch (e) {}
-  if (from >= 0 && Math.abs(from * bar.offsetWidth - x) > 2 && !RM.matches) { placeMarker.slid = true; m.animate([{transform: `translateX(${from * bar.offsetWidth - x}px)`}, {transform: 'none'}], {duration: 200, easing: 'ease-out'}); }
-}
-addEventListener('resize', () => requestAnimationFrame(placeMarker));
+// A press on the bar marks that place at once, while its page is on the way. The place you are on is marked again when that page
+// did not come within 5 s (its loading was stopped), and when the browser brings this page back as it was (Back). Only the mark
+// moves: the bar is not drawn again, so the keyboard stays where it is.
+let going = '', goingEnds;
+const showGoing = () => [['#tabs', '#tabs .more'], ['#realms', '#realmMore']].forEach(([bar, more]) => {
+  const to = going ? $(`${bar} [data-id="${CSS.escape(going)}"]`) : $(`${bar} [aria-current]`) || $(more);
+  if (to) { $$(`${bar} .on,${more}.on`).forEach(e => e.classList.remove('on')); to.classList.add('on'); }
+});
+const goTo = id => { going = id; clearTimeout(goingEnds); if (id) goingEnds = setTimeout(goTo, 5000, ''); showGoing(); if (!id) fitRealms(); };   // the strip keeps the place you are on in sight: measured again once that is the marked one
+document.addEventListener('click', e => { const a = e.target.closest('#tabs a,#realms a:not(.link)');
+  if (a && !e.defaultPrevented && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) goTo(a.dataset.id); });
+addEventListener('pageshow', e => { if (e.persisted && going) goTo(''); });
+// words set larger (a phone's text size) can need a second row in the bottom bar: the page ends above it all the same (--tabh, scene.css)
+new ResizeObserver(([r]) => document.documentElement.style.setProperty('--tabh', `${Math.max(72, Math.ceil(r.contentRect.height))}px`)).observe($('#tabbar'));
 // More: a sheet with the other places, the links to other pages and (on a phone) the sound switch. Esc, Close or a tap
 // outside closes it, and the keyboard goes back to the More that opened it (the phone's bar or the strip).
 let moreFrom = null;
@@ -585,6 +653,10 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-more
 $('#moreSheet').addEventListener('close', () => { moreFrom?.setAttribute('aria-expanded', 'false'); moreFrom?.focus(); });
 $('#moreSheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });   // the dimmed area around it
 $('#moreClose').onclick = () => $('#moreSheet').close();
+// Settings > E-ink mode: this browser's choice, for every page (eink.js, docs/eink.md)
+const EINK_SAY = {on: () => 'Black on white, nothing moves', off: () => 'The usual colours', auto: () => eink.found() ? 'This is an e-ink screen' : 'This is not an e-ink screen'};
+function einkLook(kept = true) { const m = eink.settings().eink; $('#einkMode').value = m; $('#einkSay').textContent = EINK_SAY[m]() + (kept ? '' : '. This browser could not keep the choice: it holds for this page'); }
+$('#einkMode').onchange = e => einkLook(eink.save({eink: e.target.value})); einkLook();
 
 /* ---------- render ---------- */
 function render() {
@@ -593,28 +665,15 @@ function render() {
   // not know (here falls back to 'home'): that is not hers either.
   const unknown = SEG[0] !== '' && SEG[0] !== 'home' && here === 'home';
   if (role() !== 'owner' && (!LEARNER.includes(placeOf()) || unknown)) { location.replace(url('')); return; }
-  const me = S.personas.find(p => p.key === here), name = S.title || 'LeafyGrove';
-  const head = (h1, sub, title) => { $('.title h1').textContent = h1; $('#sub').textContent = sub; document.title = `${title} · ${name}`; };
-  if (plugin) {
-    // one title, the god's name (WORDS); under it what the god does in this theme (its domain), else the plugin's own subtitle
-    const g = WORDS[plugin.id]?.god, god = g && AGENT_KEYS.includes(g) ? g : null, word = wordOf(plugin.id, plugin.name);
-    head(word, (god && S.personas.find(p => p.key === god)?.domain) || plugin.subtitle || '', word);
-    $('#hero').hidden = !plugin.icon && !plugin.agent && !god;          // a plugin that took over an agent's section keeps the agent's icon
-    if (!$('#hero').hidden) $('#hero').src = plugin.icon ? url(`plugins/${plugin.id}/${plugin.icon}`) : `static/icons/${god || plugin.id}.png`;
-  } else if (here === 'home') {
-    head(name, home.greet().join(' · '), 'Today'); $('#hero').hidden = true;
-  } else if (here === 'phone') {
-    head('Phone alerts', 'What makes your phone buzz', 'Phone alerts'); $('#hero').hidden = true;
-  } else if (side && !onOlympus) {
-    head(wordOf(here, me.name), me.domain, wordOf(here, me.name));
-    $('#hero').src = `static/icons/${here}.png`;
-  } else if (onOlympus) {
-    head(wordOf('olympus'), 'Powers, weather, seasons', wordOf('olympus'));
-  } else {
-    const a = wordOf('argus'); $('.title h1').textContent = a; document.title = `${a} · ${name}`;
-    $('#sub').innerHTML = `<b>${S.jobs.length}</b> tasks watched · updated ${esc(S.updated)}`;
+  // The top of the page came with it (server/argus_ui.py head()). Here only what moves with the time: Today's greeting and Argus's
+  // count; with their names, because the address of Argus's page can reach the server as the address of Today (get() there)
+  if (here === 'home' || !side) {
+    const [h1, title] = here === 'home' ? [S.title || 'LeafyGrove', wordOf('home')] : [wordOf('argus'), wordOf('argus')];
+    $('.title h1').textContent = h1; document.title = `${title} · ${S.title || 'LeafyGrove'}`;
+    if (here === 'home') $('#sub').textContent = home.greet().join(' · ');
+    else $('#sub').innerHTML = `<b>${S.jobs.length}</b> tasks watched · updated ${esc(S.updated)}`;
   }
-  drawNav(); askStatus().then(drawNav); drawModes();
+  drawNav(); askStatus(); drawModes();
   // the people file cannot be used (the server keeps its last good copy): one plain line for the owner, on Today and Watch only
   const pp = $('#peopleProblem'), ppShow = role() === 'owner' && !!S.people_problem && (here === 'home' || (!plugin && !side && !onOlympus));
   pp.textContent = ppShow ? S.people_problem : ''; pp.hidden = !ppShow;          // textContent: the sentence is never read as HTML
@@ -637,7 +696,7 @@ function render() {
   const list = (only ? shown.filter(p => p.key === only) : shown).map((p, i) => [p, i]).sort((a, b) => worst(a[0]) - worst(b[0]) || a[1] - b[1]).map(x => x[0]);
   // Trouble first: one block per broken thing, above the groups (docs/home.md "Trouble first"); "What happened lately" at the end
   const items = only ? troubleItems().filter(it => it.agent === only) : troubleItems();
-  const tn = items.reduce((t, it) => t + weight(it), 0);       // the programs folded under a drive count too, as on the bar
+  const tn = sumOf(items);       // the programs folded under a drive count too, as on the bar
   const top = items.length ? `<section class="trouble" aria-labelledby="trouble-h"><h2 id="trouble-h">${tn === 1 ? 'One thing needs a look' : `${tn} things need a look`}</h2>${items.map(troubleBlock).join('')}</section>` : '';
   // on a phone the three newest show, and "Show more" opens the rest (it stays open across the 15 s redraw)
   const lmore = PHONE.matches ? `<button type="button" class="latemore" aria-controls="lately" aria-expanded="${lately.all}">${lately.all ? 'Show fewer' : 'Show more'}</button>` : '';
@@ -668,11 +727,11 @@ function render() {
   if (drew) {
     const back = keepFocus();
     $('#main').innerHTML = html;
-    wireFixes(); back();                  // after wireFixes: a hold button's label is its own until then
+    wireFixes(); sendersLook(); back();   // after wireFixes: a hold button's label is its own until then
     $$('.card.frozen').forEach(addStone);
     if (armed) arm(armed, true);
   }
-  if (!only) askLately();
+  if (!only && !live.old) askLately();
   look.retarget();
   // its eye goes into the trouble block just drawn. With no block, place() only checks whether all is well again, so it
   // runs on every refresh: the server's first round can end (watch_ready) with nothing else new, and nothing is drawn then
@@ -685,12 +744,11 @@ const alertsFor = j => (S.alerts || []).filter(a => a.job === j.job || (j.base &
 // alerts with no task card; an alert the server made from a check is shown as that check's row instead (checkRow)
 const loneAlerts = () => (S.alerts || []).filter(a => !S.jobs.some(j => alertsFor(j).includes(a)) && !(S.watch || []).some(w => a.file === 'watch-' + w.id));
 function sectionName(id) {
-  if (WORDS[id]) return wordOf(id);
-  return (S.personas.find(p => p.key === id) || PLUGINS.find(p => p.id === id) || {name: id === 'olympus' ? 'Olympus' : id}).name;
+  return wordOf(id, (S.personas.find(p => p.key === id) || PLUGINS.find(p => p.id === id))?.name);
 }
-function since(t) {
+function since(t, month = 'short') {
   const d = new Date(t); if (!t || isNaN(d)) return '';
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : d.toLocaleDateString([], {month: 'short', day: 'numeric'});
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : d.toLocaleDateString([], {month, day: 'numeric'});
 }
 function alertNote(a) {
   const s = since(a.since);
@@ -702,6 +760,8 @@ function alertCard(a) {
    <div class="top"><div><div class="job">${esc(a.job.slice(p.length + 1))}</div><div class="unit">${esc(a.job)}</div></div><span class="pill ${a.level === 'alert' ? 'failed' : 'warn'}">${a.level === 'alert' ? 'alert' : 'warning'}</span></div>
    ${alertNote(a)}</article>`;
 }
+// what a task is called: the owner's own words for it (tasks.json, docs/home.md "Plain names for tasks"), else its name here
+const taskName = j => j.title || j.name, nameOf = job => (S.jobs || []).find(j => j.job === job)?.title || job;
 // A task's card. Words: "frozen" (Medusa's stone), Pause / Resume, and Run for a task that starts and ends, Restart for an
 // always-on one (as the server's bolt does). Pause sits apart from Run (24 px), so a thumb can't hit the wrong one.
 const always = j => typeof j.restarts === 'boolean' ? j.restarts : j.next === 'always on';   // the server says (api/state `restarts`); an older one did not
@@ -715,7 +775,7 @@ function worksLine(j) {
 function checkRow(w) {
   const st = w.fixing ? ['busy', 'Restarting…'] : w.works === true ? ['ok', w.again ? 'Works again' : 'Works']
     : w.works === false ? ['bad', w.drive ? w.reason : w.code === 'unit-down' ? 'Not running' : `Running, but not working: ${w.reason}`]
-    : ['unknown', `Not known yet${w.reason ? `: ${w.reason}` : ''}`];
+    : ['unknown', `Not known yet${w.reason ? `: ${w.reason}` : ''}${w.note ? ` ${w.note}` : ''}`];
   return `<li class="crow ${st[0]}" data-check="${esc(w.id)}"><span class="cdot" aria-hidden="true"></span><span class="cw"><b>${esc(w.title)}</b><span>${esc(st[1])}${w.since && !w.fixing ? ` · ${esc(sinceText(w.since))}` : ''}</span></span></li>`;
 }
 // "What happened lately": the newest 10 events (api/events) as plain sentences, each with a relative and an exact time.
@@ -738,7 +798,7 @@ function latelyHtml(evs, sinceAt) {
 async function askLately() {
   if (Date.now() - lately.at < 10000) return; lately.at = Date.now();
   const was = lately.html;
-  try { const r = await fetch(url('api/events?limit=10'), {cache: 'no-store'}); const j = await r.json(); lately.html = latelyHtml(j.events || [], j.since); }
+  try { const j = await askServer('api/events?limit=10'); lately.html = latelyHtml(j.events || [], j.since); }
   catch (e) { lately.html = '<p class="quiet">Could not load what happened. It tries again with the next refresh.</p>'; lately.at = 0; }
   // written when it changed, compared as written (the browser writes some characters back differently): render() already
   // drew the last list, and a needless write would draw Watch again on the next refresh (fresh())
@@ -750,26 +810,26 @@ const knownWhen = j => { const d = new Date(j.known); if (!j.known || isNaN(d)) 
   return d.toDateString() === new Date().toDateString() ? `today, ${since(j.known)}` : since(j.known); };
 function knownButton(j) {
   if (role() !== 'owner' || !failing(j)) return '';
-  const busy = knownBusy.has(j.job) ? ' aria-disabled="true"' : '';       // its mark on the way: still busy after a redraw
-  return j.known ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="0"${busy} aria-label="Unmark ${esc(j.name)}: count it again">Unmark</button>`
-    : `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1"${busy} aria-label="Mark ${esc(j.name)} as known, low priority">Mark as known</button>`;
+  return j.known ? `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="0" aria-label="Unmark ${esc(taskName(j))}: count it again">Unmark</button>`
+    : `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>`;
 }
 function card(j) {
   const fz = j.state === 'frozen', al = alertsFor(j), lvl = al.some(a => a.level === 'alert') ? 'alerted' : al.length ? 'warned' : '';
-  const kn = !!j.known && failing(j);
+  const kn = !!j.known && failing(j), called = esc(j.title || j.job), again = j.retry && !kn && j.works !== false;     // again: it failed, and its timer tries it again
+  const unit = `<div class="unit">${esc(j.job)}${j.runs > 1 ? ` · latest of ${j.runs} runs` : ''}</div>`;     // with plain words, the service's name is a detail
   const go = always(j) ? 'Restart' : 'Run', why = (j.state === 'failed' || j.works === false) && (j.works_reason || j.reason);   // why, when the server says
   // an alert on a task that otherwise looks fine: its pill says so, never a green "ok" beside a red message (4.70.0 review round 3);
   // a failed, running or frozen task keeps its own word, and its label adds the alert
   const aw = lvl && !kn ? (lvl === 'alerted' ? 'alert' : 'warning') : '', pw = aw && !fz && /^(ok|never)$/.test(j.state) ? aw : '';
-  return `<article class="card ${fz ? 'frozen' : ''} ${kn ? 'known' : lvl}${j.works === false ? ' notworking' : ''}" data-job="${esc(j.job)}" data-state="${j.state}" data-canfreeze="${j.canfreeze}" data-canrun="${j.canrun !== false}" aria-label="${esc(j.job)}, ${fz ? 'frozen (paused)' : j.state}${aw ? `, ${aw}` : ''}${kn ? ', known, low priority' : ''}">
-   <div class="top"><div><div class="job">${esc(j.name)}</div><div class="unit">${esc(j.job)}${j.runs > 1 ? ` · latest of ${j.runs} runs` : ''}</div></div><span class="pill ${kn ? 'known' : pw ? (pw === 'alert' ? 'failed' : 'warn') : j.state}">${fz ? 'frozen' : pw || j.state}</span></div>
+  return `<article class="card ${fz ? 'frozen' : ''} ${kn ? 'known' : lvl}${j.works === false ? ' notworking' : ''}${again ? ' again' : ''}" data-job="${esc(j.job)}" data-state="${j.state}" data-canfreeze="${j.canfreeze}" data-canrun="${j.canrun !== false}" aria-label="${called}, ${fz ? 'frozen (paused)' : j.state}${aw ? `, ${aw}` : ''}${kn ? ', known, low priority' : ''}">
+   <div class="top"><div><div class="job">${esc(taskName(j))}</div>${j.title ? '' : unit}</div><span class="pill ${kn ? 'known' : pw ? (pw === 'alert' ? 'failed' : 'warn') : again ? 'warn' : j.state}">${fz ? 'frozen' : pw || j.state}</span></div>
    ${kn ? `<p class="knownline">Known, low priority · marked ${esc(knownWhen(j))}</p>` : ''}
    ${why ? `<p class="why"><b>${j.works === false && j.state !== 'failed' ? 'Running, but not working' : 'Why'}:</b> ${esc(why)}</p>` : worksLine(j)}
    <dl><dt>Last</dt><dd title="${esc(j.last)}">${esc(j.last)}</dd><dt>Mem</dt><dd>${j.mem}</dd><dt>Next</dt><dd title="${esc(j.next)}">${esc(j.next)}</dd><dt>Wrote</dt><dd>${j.wrote}</dd>${fz ? `<dt>Frozen</dt><dd class="wide">since ${esc(j.frozen_at)}</dd>` : ''}</dl>
-   ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ''}${al.map(alertNote).join('')}
-   <div class="actions"><details data-log="${esc(j.job)}"><summary>Show log</summary><pre>Loading…</pre></details>
-    ${j.canfreeze ? `<button type="button" data-act="${fz ? 'thaw' : 'freeze'}" aria-label="${fz ? 'Resume' : 'Pause'} ${esc(j.job)}">${fz ? 'Resume' : 'Pause'}</button>` : ''}
-    ${j.canrun === false ? '' : `<button type="button" data-act="bolt" ${fz ? 'disabled' : ''} aria-label="${go} ${esc(j.job)}${fz ? ' (resume it first)' : ''}">${go}</button>`}${knownButton(j)}</div></article>`;
+   ${j.about || j.notes ? `<p class="notes">${esc(j.about || j.notes)}</p>` : ''}${al.map(alertNote).join('')}
+   <div class="actions"><details data-log="${esc(j.job)}"><summary>${j.title ? 'Details' : 'Show log'}</summary>${j.title ? unit : ''}<pre>Loading…</pre></details>
+    ${j.canfreeze ? `<button type="button" data-sends data-act="${fz ? 'thaw' : 'freeze'}" aria-label="${fz ? 'Resume' : 'Pause'} ${called}">${fz ? 'Resume' : 'Pause'}</button>` : ''}
+    ${j.canrun === false ? '' : `<button type="button" data-sends data-act="bolt" ${fz ? 'disabled' : ''} aria-label="${go} ${called}${fz ? ' (resume it first)' : ''}">${go}</button>`}${knownButton(j)}</div></article>`;
 }
 function markStone(c) { c.dataset.state = 'frozen'; const p = $('.pill', c); if (p) { p.className = 'pill frozen'; p.textContent = 'frozen'; } }
 function addStone(c) {
@@ -779,21 +839,46 @@ function addStone(c) {
   c.prepend(s);
 }
 const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
-async function refresh() { if (busy || holding()) return; const n = strikes; try { const r = await fetch(url('api/state'), {cache: 'no-store'}), next = await r.json(); if (busy || strikes !== n) return;   /* a strike began while the fetch was out (it may have ended already): its own refresh follows */ S = next; if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; loadLog(d); } }); settled('main'); } catch (e) {} }   /* reopened only if it was drawn again (render() writes only a change), and that is not a change of its own */
+// Every 15 s, after a press, and when the page is seen again (main.js). A page nobody sees asks for the state alone, about once a
+// minute, so that Argus still counts and chimes; it is drawn when it is seen again.
+let asked = Date.now(), undrawn = false;                      // when the state was last asked for (it came with the page); a state came that nobody saw
+async function refresh() {
+  const n = strikes, held = busy || holding(), from = Date.now(); let next, err;
+  if (document.hidden) { missed = 0; if (Math.abs(from - asked) < 50000) return; }
+  asked = from; const turn = ++turns;
+  const draw = () => {
+    if (held || busy || strikes !== n) return;                // a strike or a hold was on, or a strike began since (it may have ended already): a refresh follows it
+    if (next) S = next;
+    if (holding()) return;                                    // a hold began while the fetch was out: keep the new state, the next refresh draws it
+    if ((undrawn = document.hidden)) return look.retarget();
+    const open = $$('details[open]').map(d => d.dataset.log); render();
+    // reopened only if it was drawn again (render() writes only a change), and that is not a change of its own
+    open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; if (!live.old) loadLog(d); } });
+    if (!live.ok) sendersLook();                              // a section draws its own buttons
+    settled('main');
+  };
+  // nothing was heard and nothing missed for a while: nobody asked (a page out of sight, a computer asleep), so what shows is old
+  const back = !document.hidden && !live.old && isOld(Math.max(live.since, missed));
+  if (back) mark(true, true);
+  if (back || undrawn) draw();
+  try { next = await askState(8000); } catch (e) { err = e; }   // 8 s: two misses, one after the other, fit in 35 s
+  if (turn < answered) return;                                // a newer question has its answer: this one says nothing any more
+  heard(turn, from, err);
+  if (next || live.old) draw();
+}
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo
 // right after marking, and the keyboard goes to it (the row it was on has left Today); after Undo, back to the button.
 // One request per task at a time. While it is on its way the task's button is busy, not disabled: a disabled button drops
 // keyboard focus to the page body at once, and a failure never put it back (round-5 review SHOULD 1). knownBusy keeps it
 // busy across Watch's redraw (knownButton()); Today's row leaves it out, so the busy mark alone never redraws Today.
 const knownBusy = new Set();
-const knownLook = (job, on) => $$(`button[data-known="${CSS.escape(job)}"]`).forEach(b => on ? b.setAttribute('aria-disabled', 'true') : b.removeAttribute('aria-disabled'));
 // a slow answer is said once, politely, after 400 ms ("Saving…"), and focus stays where it is; a fast one says nothing more.
 // The answer's toast says how it went, so the busy words go quietly when it comes. One polite region, never redrawn (as
 // devices.js #devsay: render() rebuilds #main every 15 s, and a region made anew is often not read)
 const knownSay = document.createElement('p'); knownSay.className = 'sr'; knownSay.id = 'knownSay'; knownSay.setAttribute('aria-live', 'polite'); document.body.append(knownSay);
 async function markKnown(job, on, name = job, undo = false) {
   if (knownBusy.has(job)) return false;
-  knownBusy.add(job); knownLook(job, true);
+  knownBusy.add(job); sendersLook();
   const slow = setTimeout(() => { knownSay.textContent = 'Saving…'; }, 400);
   const from = document.activeElement, y0 = scrollY;   // the button pressed, or where the toast's Undo gave focus back
   // a refused or lost Undo keeps its Undo, focused, so it can be tried again from here (Today has no Unmark; round-5 S6);
@@ -802,7 +887,7 @@ async function markKnown(job, on, name = job, undo = false) {
     : toast(`${msg} ${name} is still marked as known.`, {label: 'Undo', stay: true, fn: () => markKnown(job, false, name, true)});
   // once only: the finally below runs after refresh(), when a newer press of the same job may be busy (round-5 review 4 N3)
   let freed = false;
-  const free = () => { if (freed) return; freed = true; clearTimeout(slow); knownBusy.delete(job); knownLook(job, false); if (!knownBusy.size) knownSay.textContent = ''; };
+  const free = () => { if (freed) return; freed = true; clearTimeout(slow); knownBusy.delete(job); sendersLook(); if (!knownBusy.size) knownSay.textContent = ''; };
   try {
     let j = null;
     // a request that hangs gives up after 15 s, so the button (or the toast's Undo) is never busy for good (NICE 5)
@@ -837,10 +922,10 @@ async function markKnown(job, on, name = job, undo = false) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-known]'); if (!b || armed) return;     // a power in hand: the click casts it (below)
   const j = (S?.jobs || []).find(x => x.job === b.dataset.known);
-  markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known);
+  markKnown(b.dataset.known, b.dataset.on !== '0', j ? taskName(j) : b.dataset.known);
 });
 async function post(what, job) { const r = await fetch(url('api/' + what), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job})}); return r.json(); }
-async function loadLog(d) { try { const r = await fetch(url('api/log/' + encodeURIComponent(d.dataset.log))); const j = await r.json(); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
+async function loadLog(d) { try { const j = await askServer('api/log/' + encodeURIComponent(d.dataset.log)); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
 document.addEventListener('toggle', e => { if (e.target.matches('details[data-log]') && e.target.open) loadLog(e.target); }, true);
 document.addEventListener('click', e => {
   if (armed) { const t = sceneTarget(armed, e.clientX, e.clientY); if (t) { e.preventDefault(); const n = armed; disarm(); return sceneCast(n, t); } }
@@ -868,18 +953,16 @@ const look = (() => {
   }
   let lastBad = null;
   function retarget() {
-    // a failed or not-working task, or an agent's alert file at level "alert" (docs/alerts.md): he glares and counts them (trouble()).
+    // a failed or not-working task, or an agent's alert file at level "alert" (docs/alerts.md): he glares and counts them (S.needs).
     // A learner does not get him at all: no badge, no words about the owner's tasks, no chime, no way into Watch.
     const owner = role() === 'owner'; A.hidden = !owner; A.tabIndex = owner && side ? 0 : -1;
     if (!owner) { A.removeAttribute('aria-label'); alarmed = false; lastBad = null; return; }
-    const {tasks: bad, alerts: up, checks: ck, n} = trouble();
+    const bad = S.needs, n = sumOf(bad);
     target = $(".tblock") || $('.card[data-state="failed"]:not(.known)') || $('.card.alerted') || $('.card.notworking:not(.known)');   // a known failure is not looked at
     alarmed = n > 0; A.classList.toggle('glare', alarmed); A.classList.toggle('calm', !n);
-    $('#alarm').hidden = !n; $('#alarmN').textContent = n > 1 ? n : '';
-    const fl = bad.filter(j => j.state === 'failed'), nw = bad.filter(j => j.state !== 'failed');
-    const say = n ? [fl.length && `${fl.length} task${fl.length === 1 ? '' : 's'} failed: ${fl.map(j => j.job).join(', ')}`, nw.length && `${nw.length} running but not working: ${nw.map(j => j.job).join(', ')}`,
-      ck.length && `${ck.length} not working: ${ck.map(w => w.title).join(", ")}`, up.length && `${up.length} alert${up.length === 1 ? '' : 's'}: ${up.map(a => `${a.job}, ${a.message}`).join('; ')}`].filter(Boolean).join('. ') : 'all tasks well';
-    A.setAttribute('aria-label', side ? `Argus: ${say}. Open Argus` : `Argus, the watchman: ${say}`);
+    $('#alarm').hidden = !n; $('#alarmN').textContent = n > 1 && here !== 'home' ? n : '';   // on Today the one number is the heading's and the bar's (4.86.0)
+    const say = n ? `${n} thing${n === 1 ? ' needs' : 's need'} a look: ${bad.map(r => r.title).join('; ')}` : 'all tasks well';
+    A.setAttribute('aria-label', side ? `Argus: ${asOf(say)}. Open Argus` : `Argus, the watchman: ${asOf(say)}`);
     if (lastBad !== null && n > lastBad) alarmChime();               // a short alarm only when something newly fails
     lastBad = n;
   }
@@ -890,13 +973,14 @@ const look = (() => {
   }
   addEventListener('pointermove', e => { pointer = [e.clientX, e.clientY]; lastMove = performance.now(); }, {passive: true});
   addEventListener('focusin', e => { const r = e.target.getBoundingClientRect?.(); if (r && r.width) { pointer = [r.left + r.width / 2, r.top + r.height / 2]; lastMove = performance.now(); } });  // keyboard users get watched too
-  function shut(ms) { A.classList.add('blink'); setTimeout(() => A.classList.remove('blink'), ms); }
+  function shut(ms) { if (eink.on()) return; A.classList.add('blink'); setTimeout(() => A.classList.remove('blink'), ms); }
   function blink() { if (!RM.matches) shut(drowsy ? 350 : 150); setTimeout(blink, 3500 + Math.random() * 5000); }   // drowsy: slower blinks
   setTimeout(blink, 4000);
   // any input wakes him with a blink; keyboard and touch count as much as the pointer
   function wake() { lastInput = performance.now(); if (drowsy) { drowsy = false; A.classList.remove('drowsy'); shut(150); } }
   ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin'].forEach(ev => addEventListener(ev, wake, {passive: true}));
   function tick(t) {
+    if (eink.on()) return void setTimeout(requestAnimationFrame, 1000, tick);      // his eyes hold still: each look would redraw the screen
     if (!drowsy && !RM.matches && !alarmed && !drag && !watched && !gaze && t - lastInput > dozeAfter) { drowsy = true; A.classList.add('drowsy'); }   // never while something failed or is held
     if (drag) aim(drag.x, drag.y);                                   // he watches whatever you carry
     else if (watched?.isConnected) { const r = watched.getBoundingClientRect(); aim(r.left + r.width / 2, r.top + r.height / 2); }   // a button being held
@@ -1005,7 +1089,7 @@ const satellite = (() => {
       return;
     }
     const now = new Set(blocks.map(b => b.dataset.trouble)), k = first.dataset.trouble, it = items.find(i => i.key === k);
-    const total = items.reduce((t, i) => t + weight(i), 0), more = total - 1;
+    const total = sumOf(items), more = total - 1;
     first.classList.add('eyed');
     const sat = document.createElement('span'); sat.className = 'sat'; sat.setAttribute('aria-hidden', 'true');
     sat.innerHTML = eye() + (more ? `<span class="satn">${more} more</span>` : '');

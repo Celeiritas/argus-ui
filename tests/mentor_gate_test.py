@@ -9,6 +9,7 @@ owner's database (4.38, review R4b F1).
 Same stand-in as tests/gate_test.py: on Linux the real /proc lookup runs (ARGUS_SERVE_UID = this test's user id); without
 /proc it is simulated and says so. Mentor runs in this process with a temporary HOME; nothing outside it is touched."""
 import http.client, importlib.util, json, os, shutil, sys, tempfile, threading, unittest
+import stand_in
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.environ.get('MENTOR_SRC') or os.path.join(R, 'plugins', 'mentor')
@@ -30,7 +31,7 @@ with open(PEOPLE, 'w') as f:
 os.environ.update(HOME=HOME, USERPROFILE=HOME, ARGUS_STATIC=STATIC, ARGUS_BUNDLED=BUNDLED, ARGUS_PLUGINS=os.path.join(TMP, 'mine'),
                   ARGUS_PEOPLE=PEOPLE, ARGUS_SERVE_UID=str(ME), ARGUS_DEV='1', ARGUS_MENTOR_DB=os.path.join(SHARE, 'mentor.db'),
                   ARGUS_DECKS=os.path.join(SHARE, 'decks'), ARGUS_LINKS=os.path.join(TMP, 'links.json'),
-                  ARGUS_REGISTRY=os.path.join(TMP, 'agents'), ARGUS_ALERTS=os.path.join(TMP, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
+                  ARGUS_REGISTRY=os.path.join(TMP, 'agents'), ARGUS_ALERTS=os.path.join(TMP, 'alerts'), ARGUS_WATCH='0', ARGUS_SYSTEMCTL=stand_in.systemctl(TMP))
 for k in ('ARGUS_BIND', 'ARGUS_WEATHER', 'ARGUS_MENTOR_AI'): os.environ.pop(k, None)
 _spec = importlib.util.spec_from_file_location('argus_ui_mentor_gate', os.path.join(R, 'server', 'argus_ui.py'))
 a = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(a)

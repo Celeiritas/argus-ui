@@ -231,6 +231,11 @@
 .mentor .tfill{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
 .mentor .tfill span{display:block;height:100%;width:0;background:var(--teal);transition:width 1s linear}
 .mentor .tbar.full .tfill span{background:var(--ok)}
+/* e-ink mode (docs/eink.md): what is done stays filled */
+html.eink .mentor :is(.lpbar>span,.tfill span,.dot.d3){background-color:#000!important}
+html.eink .mentor .dot.d1{background-image:radial-gradient(circle,#000 30%,transparent 32%)!important}
+html.eink .mentor .dot.d2{background-image:radial-gradient(circle,#000 55%,transparent 57%)!important}
+html.eink .mentor :is(.lpbar,.tfill){border:1px solid #000}
 .mentor .tleft{margin:var(--s1) 0 0;color:var(--powder);font-size:var(--fs-meta)}
 .mentor .taught{border:1px solid var(--line);border-left:3px solid var(--teal);border-radius:8px;padding:var(--s3) var(--s4);margin:var(--s4) 0;background:var(--card)}
 .mentor .taught h4{margin:0 0 var(--s1);font-size:var(--fs-body);font-weight:600}

@@ -1,5 +1,133 @@
 # Changelog
 
+## 4.86.0 — 2026-12-24
+
+A calmer Today, as the owner approved it on a drawing (docs/home.md "The look").
+
+- **The bars in a new order.** A phone: Today, Ariad-Node, Mnemosyne, Mentor, More. A computer: Today, Ariad-Node, Mnemosyne, Mentor, Argus, Zeus, a studio of your own, Olympus, More, with Search and Mute sounds at the right; the rail of an ultrawide has the same order. Every other section, Daedalus and Spartamelee too, is in More. Old addresses and bookmarks work as before.
+- **Today stands in the middle** of the page, its header on the same edges.
+- **One number**, on Today: everything that needs you, the same as the heading and the morning message. Argus, Zeus and More have none.
+- **Shorter rows**: what is wrong in bold, one line more, one button. What Argus did and what you can do is on his page; a restart on its way, or one that did not help, is still said here. The backups' button says *See backups*.
+- **The Desktop / Game switch stands at the right of the server's name**, on its line, so the band is half as high and Today fits a phone's screen more often.
+- **The server's band says one true thing** under its name: *All quiet.*, *Running Hermes media.*, *Game running · Local AI paused.*, *Game mode on · No game running.* *Paused* only when systemd says the task is stopped. A press shows the rest in a window, with since when the mode is on.
+- **One box for the devices and the sections**, one line each. A device that is off is named, with since when. Sections stand in your own order, and the last line names those with nothing new, each a link, so none seems to be missing. One that does not answer says so on its own line and is never counted as quiet.
+- **Mail, Mealie, Daedalus, Mentor, Mnemosyne and her Library say when their line is nothing new** (`"news": false`), so *No new mail* no longer takes a line on Today.
+- **A teal line where you are**, on both bars and the rail. It does not slide.
+- **Nothing changes size or place under the pointer or a finger**: the marks on the bar no longer lift, and the Desktop / Game switch keeps its width while you hold it.
+- **Easier to read**: no word under 14 px on Today and the bars, and no name on the phone's bar is ever cut, also with the words set at 200 %.
+- **The pale patches on the mountain are gone** behind every page; Olympus itself keeps its snow.
+- Tests: `tests/today-look.test.js` (positions, sizes, movement on hover and press, the number against the server's list, old addresses, a learner, and every word on the live sky and ten wallpapers), with one made-up evening in `tests/look.js`; a stand-in for Ariad-Node in `tests/plugin-fixtures/`.
+
+## 4.85.0 — 2026-12-24
+
+One Search for everything: what is this, and where is it?
+
+- **Ctrl K**, a Search button at the end of the bar, and the first row of More on a phone. It finds places, projects and the titles in Mnemosyne's library, at most five of each, with how many there are.
+- **By plain words too**: *approvals* finds Zeus, *backups* Mnemosyne, *email* Mail. Every result says in one line what it is for, and with nothing typed the window lists every place.
+- **It says what did not answer.** With Ariad-Node silent the places are still found, and *Nothing found* is only said when everything was looked at.
+- **/ goes to the room's own search field** where there is one, else to Search; in a text field it types a slash. Inside a framed page (a game, the library, a page of Ariad-Node) the keys belong to that page: use the Search button there.
+- **A title is found whatever its capitals and accents**, from the first letter, and the one that fits best comes first.
+- **A title opens in the library** at its own address (`memory?source=<id>`).
+- On a narrow bar one or two places more fold into More, to make room for the button. The order of the bar is as it was.
+- **A slow `systemctl` is not a broken one.** Since 4.84.0 everyone stopped waiting after 5 seconds, so one that takes 6 never gave an answer: a red row on Today, and a failure marked as known could buzz the phone. Now a page waits 7 seconds at most and then shows the answer before, up to a minute old; the daily summary and the phone wait for the real one; and only one question runs at a time.
+- **A plugin folder that was set aside** (`<id>.set-aside-<date>`) is no alarm.
+- Tests: `tests/find.test.js` (words, keys, focus, no motion, late and missing answers, phone, e-ink), and titles by their words in `tests/library_test.py`.
+
+## 4.84.0 — 2026-12-24
+
+What an outside review of 4.80 to 4.82 found. The worst: with Desktop / Game mode set up, a `systemctl` that hung made every page unreachable after a few minutes.
+
+- **A `systemctl` that hangs holds no page.** The mode was asked for by every reader on his own, 20 seconds each, one after another. Now the tasks and the mode follow one rule (`server/reading.py`): everyone who waits gets the same answer, 5 seconds at most, and the mode is not asked for when the tasks gave no answer. The page opens and says *Argus could not read the tasks on this server.*
+- **What is not checked is never good news.** One comma too many in `checks.json` switched every check off, and only the log said so. A refused check, a file he cannot read and a plugin folder that is left out are on the list of what needs you, with the reason.
+- **Run and Resume wait for a backup too.** A program that a backup stopped on purpose could still be started from its own card. When nobody can say whether the backup is at work, it may be: nothing is restarted.
+- **An older answer never replaces a newer one**, and a device whose clock is put back no longer hides an outage.
+- **Something else than an answer is no answer**: an empty status from a section, one that needs you but does not say what for, and an empty state, which stopped the page's script.
+- **The place you are on stays on the bar** when another one was pressed and did not open.
+- Tests: `tests/state_cache_test.py` (30 readers while `systemctl` hangs, with modes), `tests/silence.test.js` (answers out of order, the clock put back), and a repair that restarts another program during a backup.
+
+## 4.83.0 — 2026-12-24
+
+One e-ink switch for every page. On a Boox only the Library was black on white; every other page was a dark sky that moves, with words of 12 and 14 px.
+
+- **The whole of LeafyGrove in e-ink mode** (docs/eink.md): black on white, 2 px lines, words of 16 and 18 px, no scene, nothing moves. The place you are on is white on black, and so is the name of a power in your hand. A Boox gets it by itself, before anything is painted; a phone never does.
+- **One switch, under More, Settings**: Automatic, On or Off, kept on each device. It took the place of the Library's own, and a choice made there still counts.
+- **One test for an e-ink screen** (`web/js/eink.js`). There were three copies: the Library, the book reader and the model viewer. Mnemosyne's Library is told in its address.
+- **Olympus rests in e-ink mode** and its page says so: it is a moving picture.
+- **What Argus could not look at is never good news.** The morning message took two reasons for no answer; a container that lets nobody in, or a check that could not run, still passed for *Nothing waits for you*. Now every unknown counts, but a check that rests on purpose, and the title says so: *Argus could not check everything*. Today counts it the same way, and Argus's line there says what he has no answer about.
+- **When `systemctl` fails, the pages still open.** Since 4.80.0 every page was an error then. Now Today, the bar and the message say *Argus could not read the tasks on this server.*
+- **"Works again" only for what you were told had stopped**, also when a backup called Argus's own repair off.
+- Tests: `tests/eink.test.js` (every section here as a Boox, the switch, the phones that must not get it).
+
+## 4.82.0 — 2026-12-24
+
+The right page from the first moment. A section opened as Today, with the wrong name and layout, and jumped into place when its scripts had run; and the server asked `systemctl` three times for each task before it sent anything.
+
+- **The server writes who a section is into the page** (docs/home.md "The first moment"): heading, the line under it, medallion, the tab's title and the layout are right before any script runs. At 1440 px the page moved by about 0.33 (layout shift) on every section but Argus's; now by less than 0.01. The names come from one table on the server; the page's own copy is gone.
+- **One question for all the tasks.** A state asks `systemctl` for the names, once for all the tasks and once for the mode, instead of three times for each task. The answer is kept for 5 seconds (`ARGUS_TASKS_CACHE`), so a page and its sections share it.
+- **An action always shows in the next state.** The kept answer is forgotten with every POST (Run, Pause, a deploy, Mark as known, the mode, Edit Today) and with a restart by Argus himself, also when a reading was on its way. Which failures stay quiet is never decided from it.
+- **A `systemctl` that hangs takes no more connections than before.** Everyone who waits for the same reading gets its answer, the error too, and a failed one is not kept. (With Desktop / Game mode set up it still did, until 4.84.0.)
+- **A press on the bar marks the place at once**, while its page is still on the way. When that page does not come, the place you are on is marked again after 5 seconds.
+- **An answer from before the computer slept is old news**: the line stays until a newer answer comes.
+- **Mentor's *Show a hint* and *Show the answer*, offered when nothing was typed, are off too while the server is silent**; a press took the offer away and then failed.
+- Tests: `tests/first_paint.test.js` (every section before and after its scripts, at 1440, 390 and 2560 px, and the press), `tests/state_cache_test.py`, and the heading for each address, for a learner and behind `tailscale serve` in `tests/connect_test.py`.
+
+## 4.81.0 — 2026-12-24
+
+Old news never looks new, second round: what a review of 4.79.0 found. When news is old is now decided by one rule, for the server's state and for each section.
+
+- **A page in the background chimes again** when a task fails. It asks for the state alone, about once a minute, and draws nothing until it is seen. Since 4.79.0 it asked nothing and stayed quiet.
+- **A page you come back to says at once that its news is old**, before it asks: *What you see is from 9:41 PM. Asking again…* It waited a second and a half, and until then showed old news as new. The same after a computer slept with the page open.
+- **A slow section never hides what another just said.** Each answer is drawn as it comes, and a section that hangs no longer holds back the next question to the others. A section's old line says from when it is.
+- **Every button that sends is off while the server is silent**, also Mentor's, the library bin's and Undo in a message, which stays for when the server is back. They carry one mark, `data-sends`; it replaces a list of selectors, and plugins can use it (docs/leafy-plugin.md). The mode button stays off when it is drawn again.
+- **An empty answer is no answer**, from a section or from the server. An empty one from a section stopped all questions to the sections until the page was reloaded.
+- **The weather is not asked for by a page nobody sees**; it is asked for when the page is seen again.
+- Tests: `tests/silence.test.js` gains the chime in the background, the return after three hours, one slow section, an empty answer, the buttons, the next day's words, and a plugin's page while the server is silent.
+
+## 4.80.0 — 2026-12-24
+
+One true list of what needs you. The morning message could say *Nothing waits for you* while Today listed four things: each counted for itself, and the message never looked at failed tasks or at the sections.
+
+- **One list, made in one place** (`server/needs.py`, `docs/home.md`). Today, the numbers on the bar, Argus's page and the 08:00 summary read it, so they show the same number. A section that needs you without giving a number counts as one everywhere; before, its mark had no number and More left it out of its sum.
+- **The summary starts with what needs you**, in Today's words: *4 things need you*, then the first three. *Nothing waits for you* appears only when the list is empty and every part answered. The backups' own extra line is gone, because backups are on the list.
+- **Yellow, not red, for a failed task that its timer runs again**, with the time: *Next try by itself: Sun 4:00 AM.* It still counts.
+- **Plain names for tasks**: `tasks.json` on the host gives a task a title and one sentence. The service's name moves under Details.
+- **A one-time job at work is busy**, also a oneshot or one started with `systemd-run`; it is never called *always on*.
+- **A check can rest** (`"quiet_while": ["<unit>"]`, `docs/checks.md`): while a backup stops a program on purpose there is no alarm and no question, and no restart starts it in the middle: Argus asks again right before each one.
+- **No answer is not good news.** The message counts Argus himself as a part that did not answer while a check has not been looked at (just after a start). When `systemctl` fails, that is an error, not a server without tasks. A plugin whose `get` answers nothing did not answer.
+- **A section that did not start is on the list**, by name. Before, it was simply gone and nothing said so.
+- **A task on a timer that counts from its last run** (`OnUnitActiveSec=`) shows its next time; it said *paused*.
+- **Backups in plainer words**: *No word from your PC's backup for 16 days.* A newest snapshot that is empty, or under half the usual size, *looks wrong* and needs you.
+- Argus's label for a screen reader names what is wrong in the same words as the list.
+- Tests: `tests/needs_test.py` (the list, the server's part in it, the summary, and the package installed and started) and `tests/needs.test.js` (one saved state: Today, the bar and the summary show the same number).
+
+## 4.79.0 — 2026-12-24
+
+Old news never looks new. Before, a page whose server had gone away read the same after 38 seconds, green marks and all, and a section that broke simply vanished from Today.
+
+- **When the server stops answering**, one line under the bar says so: *The server does not answer. What you see is from 9:41 PM.* (with the server's own name). It comes at the second miss in a row, within 35 seconds, on every page, also while a press still waits, and stays in sight on a scrolled page. The green marks go grey, Today's heading and More speak of that time (*Nothing needed you at 9:41 PM*), and the buttons that send are off: a press says why nothing was sent. The next good answer clears it all. One lost or slow request says nothing: the page asks again a second later.
+- **An error is not an answer.** A server error was taken as the page's state; now it counts as a miss, and so does no answer within 8 seconds. When the server refuses the page, the line gives its own words.
+- **When one section breaks**, it keeps its place on Today: *Zeus did not answer. Last said at 9:41 PM: 1 deploy waiting.* The heading adds *2 parts did not answer*, and never says *Nothing needs you* meanwhile. Mentor, which never needs you, keeps its marked line but is not counted.
+- **A section that hangs** keeps one thread of the server busy, not one more at each refresh until none is left for the page itself.
+- **A page nobody sees asks nothing**, and asks at once when it is seen again. When that answer takes more than a second and a half, the page says from when it is: *What you see is from 9:41 PM. Asking again…*
+- **So a page in the background no longer chimes** when a task fails: the chime plays when you look at the page again. Phone alerts are not changed.
+- For plugins (`docs/leafy-plugin.md`): a section's status can say `"failed": true` (LeafyGrove says it for a plugin that breaks) and `"news": false`; a page script has `api.live` and the event `leafy-live`.
+- Tests: `tests/silence.test.js` (browser) and checks of the status answer and of a section that hangs in `tests/connect_test.py`.
+
+## 4.78.0 — 2026-12-24
+
+Every request gets an answer, so a page no longer loses a second or more while it opens.
+
+- **A longer line for new connections.** A page asks for about 50 files, each over its own connection, and the server let only 5 new ones wait. The system dropped the rest, and the browser tried those again only a second later. Now 128 can wait.
+- **A page inside a section asks for its files once.** At an address such as `<base>/ariad-node/board` the browser first looked for the styles, scripts and font one level too deep: 22 needless requests, and each was answered with the whole page. The server now writes the way up into the page itself, for each level of the address, so a section's address is right at `/`, at `/argus/` and behind a front door that cuts `/argus` off. Two addresses still ask twice, because the server cannot tell them from others: `/argus` without its last slash (the README now gives it with the slash), and Argus's own tasks at `/argus/argus/argus` behind such a front door.
+- **A file nobody has is a 404.** An address under a section that ends in `.css`, `.js`, `.png`, `.svg`, `.woff2`, `.webp`, `.json` or `.map` answers *not found*, never the page. Links to sections and their sub-pages work as before.
+- Tests: `tests/connect_test.py` (40 connections before the server takes the first, the base of a section's address, wrong and right files); `tests/plugins.test.js` checks in a browser that a nested address asks for nothing one level too deep.
+
+## 4.77.0 — 2026-12-19
+
+- **A program that must check in** (`docs/checks.md`): a check can now say `"fresh": {"file": ..., "hours": N}`. The program updates that file after each run that did its job, and Argus says so when it has gone quiet: *has never checked in*, or *has not checked in since Dec 1*. Its card and Watch show it, Argus glares, and one `broke` event goes out (one `recovered` when it checks in again). It needs no unit, so a weekly job or a sync inside a plugin can be watched. Before, a plugin that was installed but never did its work raised nothing at all.
+- Only the file's change time is read, never the file. It comes after the unit, the drive and the container in the order of the proof, a late round counts only when it is seen twice in a row like every failure, and a file that cannot be looked at is unknown, never an alarm.
+- Tests: `tests/watch_works_test.py` gains `CheckIn` (never, recent, too old and back, one round, no permission, the order, the real stat, refusals, the words for how often).
+
 ## 4.76.1 — 2026-12-19
 
 Renamed the bundled `mnemosyne-wall` plugin from **Library Wall** to **Mnemosyne's Library** and added its matching 128×128 LeafyRealm circular medallion icon (`plugins/mnemosyne-wall/icon.png`).

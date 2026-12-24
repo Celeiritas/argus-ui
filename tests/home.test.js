@@ -1,14 +1,14 @@
 // Today (docs/home.md): what needs *you*, and what LeafyGrove opens on. One line with the state in words, the rows that need you
 // (the failed thing first, verb-first buttons), then one line per section with news (status v2). No tiles and no Open row at
 // any width since 4.54.0: links and media are in More. A met need fades out. /home still works. Keyboard, focus across redraws, phone.
-const {BASE, check, page, noOverflow, shot, run} = require('./lib');
+const {BASE, check, page, noOverflow, shot, run, needRow} = require('./lib');
 const fs = require('fs'), path = require('path');
 const AL = path.join(path.dirname(process.env.FIXTURES), 'home/.local/state/argus-ui/alerts');
 run(async b => {
   const p = await page(b);
   await p.goto(BASE); await p.waitForTimeout(800);
   const pill = p.locator('#realms a.realm').first();
-  check(await pill.textContent() === 'Today' && await pill.getAttribute('aria-current') === 'page', 'LeafyGrove opens on Today, the first place in the bar');
+  check(await pill.locator('b').textContent() === 'Today' && await pill.getAttribute('aria-current') === 'page', 'LeafyGrove opens on Today, the first place in the bar');
   check(await p.locator('.card').count() === 0 && await p.locator('.home').count() === 1, 'the bare address is Today, not Watch');
   check(await p.locator('.title h1').textContent() === 'LeafyGrove' && await p.title() === 'Today · LeafyGrove', 'the page is called LeafyGrove');
   check(/^Good (morning|afternoon|evening|night) · (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/.test(await p.locator('#sub').textContent()), 'under the name: a greeting by the time of day, and the date');
@@ -22,18 +22,18 @@ run(async b => {
   await need('deploy waiting').waitFor({timeout: 5000});
   const n = await p.locator('.needlist .need').count();
   check((await p.locator('#needs-h').textContent()).trim() === `${n} things need you`, `one line says the state in words ("${(await p.locator('#needs-h').textContent()).trim()}")`);
-  const task = p.locator('.need[data-key^="task-"]');           // one row per broken thing (4.40.0): what, since, what Argus did, what you can do
+  const task = p.locator('.need[data-key^="task-"]');           // one row per broken thing (4.40.0): what, since when, one line more
   const t1 = (await p.locator('.need').first().textContent()).replace(/\s+/g, ' ');
   check(/rename failed/.test(t1) && await p.locator('.need').first().locator('a.go').textContent() === 'Open Argus', 'the failed thing comes first, with "Open Argus" (the god\'s name, 4.45.0): ' + t1);
-  check(await task.first().locator('small').textContent().then(t => /^Hermes · Argus · /.test(t)), 'its who line: "Hermes · Argus", the god whose task it is on Argus\'s page');
-  check(/Argus: Does not restart a failed task by himself\./.test(t1) && /You: Read its log on its card, then press Run to try again\./.test(t1), 'in plain words: what Argus did and what you can do');
+  check(await task.first().locator('small').textContent().then(t => /^Hermes · last ran /.test(t)), 'its who line: "Hermes", the god whose task it is (4.86.0)');
+  check(/Next try by itself: [^.]+\./.test(t1) && !/Argus:|You:/.test(t1), 'in plain words: when it is tried again; what Argus did and what you can do is on his page (4.86.0)');
   check(/\/argus\/argus$/.test(await task.first().locator('a.go').getAttribute('href')), 'and the button goes to Watch');
   check(await need('deploy waiting').locator('a.go').textContent() === 'Review app 9.9.9' && await need('deploy waiting').locator('small').textContent() === 'Zeus', 'a section that needs you: its line, its god\'s name and only that (Zeus), its verb-first button');
   // one line for each section with news (4.54.0, no tiles at any width): a server plugin's status line, by its god's name, to its section
   const qline = id => p.locator(`.news a.qline[data-id="${id}"]`);
   await p.waitForFunction(() => !/Checking…|Asking every section/.test(document.querySelector('#main .home').textContent));
   const listed = await p.evaluate(() => [...document.querySelectorAll('.needlist .need .go')].map(a => a.getAttribute('href').replace(/.*\//, '')));
-  check(await p.locator('#news-h').textContent() === 'Sections' && await qline('mentor').count() === 1 && await qline('mentor').locator('b').textContent() === 'Mentor', 'Mentor (nothing due) has its line under Sections, called Mentor');
+  check(await p.locator('#news-h').textContent() === 'Sections' && await p.locator('#news-h').evaluate(e => e.getBoundingClientRect().width) === 1 && await qline('mentor').count() === 1 && await qline('mentor').locator('b').textContent() === 'Mentor', 'Mentor has a line, called Mentor; the heading is for screen readers alone (4.86.0)');
   for (const [t, id] of [['Zeus', 'throne'], ['Chiron', 'chiron']])
     check(listed.includes(id) && await qline(id).count() === 0, `${t} has a row above (${listed.join(', ')}), so no line under Sections (one place for each fact)`);
   check(listed.includes('argus') && await p.locator('.news a.qline[data-id="argus"], .news a.qline[data-id="olympus"], .news a.qline[data-id="spartamelee"]').count() === 0,
@@ -43,7 +43,7 @@ run(async b => {
   check(await need('Demo Server').count() === 0, 'a plugin whose status does not say "needs" stays out of the list');
   check(await qline('demo-server').locator('svg.chev').count() === 1 && /\/demo-server$/.test(await qline('demo-server').getAttribute('href')), 'the line ends in the chevron and opens its section');
   check(await p.evaluate(() => [placeLine({id: 'olympus'}), placeLine({id: 'spartamelee'})].join(' | ')) === 'Powers, weather, seasons | Version 0.0.1-test', "More's lines: Olympus says what it is, a static plugin its version");
-  const order = await p.locator('.newslist .qline').evaluateAll(as => as.map(a => a.dataset.id)), inBar = await p.evaluate(() => sections().map(e => e.id));
+  const order = await p.locator('.newslist .qline[data-id]').evaluateAll(as => as.map(a => a.dataset.id)), inBar = await p.evaluate(() => sections().map(e => e.id));
   check(order.length >= 2 && order.every((t, i) => !i || inBar.indexOf(order[i - 1]) < inBar.indexOf(t)), `lines in the bar's order (${order.join(', ')})`);
   check(await p.locator('.home .places, .home .place, .home .open, .home #editToday').count() === 0, 'no Sections tiles, no Open row and no Edit Today button on Today (4.54.0)');
   const hits = await p.locator('#main a').evaluateAll(as => as.map(a => a.getBoundingClientRect()).filter(r => r.width && (r.height < 44 || r.width < 44)).length);
@@ -77,37 +77,37 @@ run(async b => {
   check(await p.locator('#moreMedia .srow').count() === 0 && await p.locator('#moreMediaH').evaluate(e => e.hidden), 'no media.json, no Media part');
 
   // one line on what the server is doing now (4.44.0), only from what it knows: a timer's run in progress, the game guard's record
-  const now = () => p.locator('.home > .home-server > p.now').textContent().then(t => t.trim(), () => '');
-  check(await now() === 'The server: busy with Hermes media' && await p.locator('.home .quiet').count() === 0, `the server's line says what runs now ("${await now()}")`);
+  const now = () => p.locator('.home > .home-server > h2.now').textContent().then(t => t.trim(), () => '');
+  check(await now() === 'The server Running Hermes media.' && await p.locator('.home .quiet').count() === 0, `the server's line says what runs now ("${await now()}")`);
   // on its own, not inside the list's panel, where it read as one more thing to do (the review of the first draft); since 4.54.0
   // under the panel at every width (one reading column, docs/home.md "One way to each place"), as on a phone
-  const at = await p.evaluate(() => { const n = document.querySelector('.home p.now'), s = document.querySelector('.home .needs');
+  const at = await p.evaluate(() => { const n = document.querySelector('.home .now'), s = document.querySelector('.home .needs');
     return n && s ? [!!n.closest('.needs'), n.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1] : null; });
   check(JSON.stringify(at) === '[false,true]', `the server's line stands under the list's panel, not in it (${JSON.stringify(at)})`);
   const RM_ = path.join(path.dirname(process.env.FIXTURES), 'home/.config/leafy/realm.json'), GG = path.join(path.dirname(process.env.FIXTURES), 'home/.local/state/medusa-gameguard/frozen-by-me.json');
   fs.mkdirSync(path.dirname(RM_), {recursive: true}); fs.mkdirSync(path.dirname(GG), {recursive: true});
   fs.writeFileSync(RM_, JSON.stringify({SERVER: 'Shelf'})); fs.writeFileSync(GG, JSON.stringify(['mnemosyne-ollama']));
-  await p.evaluate(() => refresh()); await p.locator('.home p.now', {hasText: 'game'}).waitFor({timeout: 3000}).catch(() => {});
-  check(await now() === 'Shelf: a game is running, the local AI is paused; busy with Hermes media', `with a game on, it says so, by the name in realm.json ("${await now()}")`);
-  fs.unlinkSync(RM_); fs.unlinkSync(GG); await p.evaluate(() => refresh()); await p.locator('.home p.now', {hasText: 'The server'}).waitFor({timeout: 3000}).catch(() => {});
-  check(await now() === 'The server: busy with Hermes media', 'the game over, the line is back');
+  await p.evaluate(() => refresh()); await p.locator('.home .now', {hasText: 'Game'}).waitFor({timeout: 3000}).catch(() => {});
+  check(/^Shelf Game running( · Local AI paused)?\.$/.test(await now()), `with a game on, it says so, by the name in realm.json, one thing at a time ("${await now()}")`);
+  fs.unlinkSync(RM_); fs.unlinkSync(GG); await p.evaluate(() => refresh()); await p.locator('.home .now', {hasText: 'The server'}).waitFor({timeout: 3000}).catch(() => {});
+  check(await now() === 'The server Running Hermes media.', 'the game over, the line is back');
 
   fs.mkdirSync(AL, {recursive: true});
   fs.writeFileSync(path.join(AL, 'zeus.json'), JSON.stringify({job: 'zeus-approve', level: 'alert', message: 'Janus could not verify the approval; the request is held', link: 'demo-server'}));
   await p.evaluate(() => refresh()); await p.waitForTimeout(700);
   const al = need('Janus could not verify');
   check(await al.count() === 1 && await al.locator('a.go').textContent() === 'Open Demo Server' && /rename failed/.test(await p.locator('.need').first().textContent()), 'an alert gets a row, with its link as the button, after the failed task');
-  check(/^Zeus · Argus/.test(await al.locator('small').textContent()), 'an alert row says who by the gods\' names (Zeus · Argus)');
+  check(/^Zeus( · since|$)/.test(await al.locator('small').textContent()), 'an alert row says who by the god\'s name (Zeus)');
   fs.writeFileSync(path.join(AL, 'hermes.json'), JSON.stringify({job: 'hermes-sort', level: 'alert', message: 'A delivery waits in quarantine'}));
   await p.evaluate(() => refresh()); await need('waits in quarantine').waitFor({timeout: 5000}).catch(() => {});
   const hl = need('waits in quarantine');
-  check(/^Hermes · Argus/.test(await hl.locator('small').textContent()) && await hl.locator('a.go').textContent() === 'Open Argus' && /\/argus\/hermes$/.test(await hl.locator('a.go').getAttribute('href')), 'an alert without a link: "Open Argus", which shows that agent\'s tasks');
-  // one number: the line counts what the bar counts (every task in trouble, every alert, each section that needs you)
+  check(/^Hermes( · since|$)/.test(await hl.locator('small').textContent()) && await hl.locator('a.go').textContent() === 'Open Argus' && /\/argus\/hermes$/.test(await hl.locator('a.go').getAttribute('href')), 'an alert without a link: "Open Argus", which shows that agent\'s tasks');
+  // one number: the line counts what the bar's one number counts (every task in trouble, every alert, each section that needs you)
   const sums = async () => p.evaluate(() => { drawNav(); const line = parseInt(document.getElementById('needs-h').textContent, 10);
     const bar = [...document.querySelectorAll('#realms .realm:not(.over) .dot, #realmMore:not([hidden]) .dot')].reduce((t, d) => t + (parseInt(d.textContent, 10) || 1), 0); return [line, bar]; });   // a folded pill's count is in More's
   let [line, bar] = await sums();
-  check(line === bar && line >= 4, `the line on Today equals the sum of the counts on the bar (${line} = ${bar})`);
-  await p.evaluate(() => { S.jobs.forEach((j, i) => { if (i < 3) j.state = 'failed'; }); home.show(); }); await p.waitForTimeout(300);
+  check(line === bar && line >= 4, `the line on Today equals the number on the bar (${line} = ${bar})`);
+  await p.evaluate(row => { S.jobs.slice(0, 3).filter(j => j.state !== 'failed').forEach(j => { j.state = 'failed'; S.needs.push({...row, id: 'task-' + j.job, title: `${j.name} failed`}); }); home.show(); }, needRow()); await p.waitForTimeout(300);
   [line, bar] = await sums();
   const nf = await p.evaluate(() => S.jobs.filter(j => j.state === 'failed').length);
   check(nf >= 3 && line === bar && await task.count() === nf, `with ${nf} failed tasks too, one row each, each counted (${line} = ${bar})`);
@@ -126,7 +126,7 @@ run(async b => {
   // when Needs you empties, Argus gives a slow, contented blink
   await p.evaluate(() => askStatus());   // let any question already on its way come back first
   await p.route('**/api/*/status', r => r.fulfill({json: {line: 'All quiet', needs: false, action: ''}}));   // every section (Chiron, Mentor and the Throne say "needs" in the fixtures)
-  await p.evaluate(() => { S.alerts = []; S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); home.show(); });
+  await p.evaluate(() => { S.alerts = []; S.needs = []; S.jobs.forEach(j => { if (j.state === 'failed') j.state = 'running'; }); home.show(); });
   const content = await p.waitForFunction(() => document.getElementById('argus').classList.contains('content'), null, {timeout: 2000}).then(() => true, () => false);
   await p.locator('#needs-h', {hasText: 'Nothing needs you'}).waitFor({timeout: 2000});
   check(content, 'Needs you emptied: "Nothing needs you", and Argus gives a slow, contented blink');
@@ -138,10 +138,10 @@ run(async b => {
   await p.evaluate(() => { S.role = 'learner'; render(); }); await p.locator('.need', {hasText: '3 due'}).waitFor({timeout: 3000}).catch(() => {});
   check(await need('3 due').count() === 1 && await p.locator('#news-h').count() === 0 && await p.locator('.home .news').count() === 0,
     'a learner with Mentor in the list (not quiet for her): no empty Sections heading');
-  check(await p.locator('.home p.now').count() === 0, "and no server line: that is the owner's");
+  check(await p.locator('.home .now').count() === 0, "and no server line: that is the owner's");
   await p.unroute('**/api/mentor/status'); await p.route('**/api/mentor/status', r => r.fulfill({json: {line: 'Nothing due', needs: false, action: ''}}));
   await p.evaluate(() => home.show()); await p.locator('#news-h').waitFor({timeout: 3000}).catch(() => {});
-  check(await p.locator('#news-h').count() === 1 && await qline('mentor').count() === 1 && await p.locator('.newslist .qline').count() === 1, 'and with nothing due, Mentor is her one line under Sections');
+  check(await p.locator('#news-h').count() === 1 && await qline('mentor').count() === 1 && await p.locator('.newslist .qline').count() === 1, 'and with nothing due, Mentor is her one line');
   await p.unroute('**/api/mentor/status'); await p.evaluate(() => { delete S.role; render(); });
   await p.waitForTimeout(900); await p.evaluate(() => home.show()); await p.waitForTimeout(300);
   check(!await p.locator('#argus').evaluate(e => e.classList.contains('content')), 'a redraw while it stays empty does not blink again');

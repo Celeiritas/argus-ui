@@ -4,13 +4,14 @@
     ARGUS_SUMMARY=0      off
     ARGUS_SUMMARY_STATE  the date of the last summary, default ~/.local/state/argus-ui/summary.json
 
-It is built from the events of the last 24 hours (notify.read_events) and the watch rows as they are now. The date is saved
+It is built from the events of the last 24 hours (notify.read_events), the watch rows and what needs the owner now: the same
+list as Today's (needs.py), so the message and the page never disagree. The date is saved
 BEFORE the event is made, so a restart never sends a second one. If the server was off at the set time, the summary is sent
 when it is back only within 4 hours after that time; later than that, that day has none."""
-import json, os, re, sys, threading
+import json, os, re, sys, textwrap, threading
 from datetime import datetime, timedelta
 
-import notify
+import needs, notify
 
 LATE = timedelta(hours=4)          # how long after the set time a summary may still go out
 EVERY = 30                         # seconds between looks at the clock
@@ -69,11 +70,17 @@ def names(subjects, title):
     return f'{n[0]}, {n[1]} and {len(n) - 2} more'
 
 
-def compose(events, rows, now, backups='', hushed=None):
+def sentence(t):
+    """A row's title as one sentence, cut at a word: three of them and the closing sentences fit in one message (notify.make)."""
+    t = textwrap.shorten(t, 120, placeholder='…')
+    return t if t.endswith(('.', '!', '?', '…')) else t + '.'
+
+
+def compose(events, rows, now, need=(), silent=0, hushed=None):
     """The summary event's {title, body, url} for the last 24 hours (events newest first, as read_events gives them).
-    `backups`: the Memory plugin's one line when backups need a look (summary_line there), added as the body's last line.
+    `need`: what needs him now (needs.collect), `silent`: how many parts did not answer when asked for it.
     `hushed(event)`: True for what keeps still (a quiet section, or a check of a task marked known; server/quiet.py): its
-    events and its row are left out, so it is neither a need nor counted."""
+    events and its row are left out."""
     since = now - timedelta(hours=24)
     still = hushed or (lambda e: False)
     rows = [r for r in rows or [] if isinstance(r, dict) and r.get('id') and not still({'subject': r['id']})]
@@ -86,57 +93,43 @@ def compose(events, rows, now, backups='', hushed=None):
         latest.setdefault(s, e['kind']); last.setdefault(s, e)
         if e['kind'] in ('broke', 'needs-yes') and s not in stopped: stopped.append(s)
     stopped.reverse()                                  # oldest first reads more naturally
-    bad_now = [r['id'] for r in rows if r.get('works') is False]
-    waiting = [s for s in stopped if latest.get(s) == 'needs-yes' and (s in bad_now or s not in title_of)]
-    broken = [s for s in bad_now if s not in waiting]
+    broken, looked = [r['id'] for r in rows if r.get('works') is False], sum(r.get('works') is not None for r in rows)
     fixed = [s for s in stopped if latest.get(s) == 'fixed']
     mine = [s for s in fixed if last[s].get('by') == 'owner']       # he restarted it from the page (an event before 4.40 has no `by`:
     his = [s for s in fixed if s not in mine]                        # only Argus's own repairs wrote `fixed` then)
     back = [s for s in stopped if latest.get(s) == 'recovered']
     plural = lambda n, one, many: one if n == 1 else many
-    if waiting:
-        head = f'{len(waiting)} {plural(len(waiting), "thing is", "things are")} waiting for your yes'
-    elif broken:
+    n, many = needs.total(need), len(stopped)
+    if n:
+        head = f'{n} {plural(n, "thing needs", "things need")} you'       # Today's own words and number
+    elif broken:                                       # not his to act on: a test read that hangs may come back by itself
         head = f'{len(broken)} {plural(len(broken), "thing is", "things are")} not working right now'
-    elif stopped and len(fixed) == len(stopped) and not (mine and his):
-        head = f'Yesterday: {len(stopped)} {plural(len(stopped), "thing", "things")} stopped working, {"you" if mine else "Argus"} fixed {plural(len(stopped), "it", "them")}'
-    elif stopped:
-        head = f'Yesterday: {len(stopped)} {plural(len(stopped), "thing", "things")} stopped working, and {plural(len(stopped), "it works", "all work")} again'
-    else:
-        head = 'Yesterday: everything worked'
+    elif stopped and len(fixed) == many and not (mine and his):
+        head = f'Yesterday: {many} {plural(many, "thing", "things")} stopped working, {"you" if mine else "Argus"} fixed {plural(many, "it", "them")}'
+    elif stopped:                                      # one whose end nobody saw (a check that rests now) is not said to work
+        head = f'Yesterday: {many} {plural(many, "thing", "things")} stopped working' + (f', and {plural(many, "it works", "all work")} again' if len(fixed) + len(back) == many else '')
+    else:                                              # the title is often all he reads: no good news in it that nobody saw
+        head = 'Argus could not check everything' if silent else 'Yesterday: everything worked'
     said = []
-    if waiting: said.append(f'{names(waiting, title)} {plural(len(waiting), "needs", "need")} a restart, and Argus waits for your yes.')
-    if broken: said.append(f'{names(broken, title)} {plural(len(broken), "does", "do")} not work right now.')
+    if n:
+        said.append(' '.join(sentence(r['title']) for r in need[:3]))
+        if len(need) > 3: said.append(f'And {needs.total(need[3:])} more on Today.')
+        if silent: said.append(f'{silent} {plural(silent, "part", "parts")} did not answer, so more may wait for you.')
+    elif broken: said.append(f'{names(broken, title)} {plural(len(broken), "does", "do")} not work right now.')
     if mine: said.append(f'You restarted {names(mine, title)} from the page, and {plural(len(mine), "it works", "they work")} now.')
     if his: said.append(f'Argus restarted {names(his, title)} as you allowed, and {plural(len(his), "it works", "they work")} now.')
     if back: said.append(f'{names(back, title)} came back by {plural(len(back), "itself", "themselves")}.')
-    if not stopped and not broken:
-        said.append(f'Argus checked {len(rows)} {plural(len(rows), "thing", "things")} all day, and nothing stopped working.' if rows
-                    else 'Nothing stopped working in the last 24 hours.')
-    if not waiting: said.append('Nothing waits for you.')
-    body = ' '.join(said[:3])
-    if backups: body += '\n' + backups
-    return {'title': head, 'body': body, 'url': 'argus' if waiting or broken or stopped else ''}
+    if not stopped and not broken and not n:
+        if looked: said.append(f'Argus checked {looked} {plural(looked, "thing", "things")} all day, and nothing stopped working.')
+        elif not silent: said.append('Nothing stopped working in the last 24 hours.')
+    if not n: said.append(f'{silent} {plural(silent, "part", "parts")} did not answer, so something may wait for you.' if silent else 'Nothing waits for you.')
+    return {'title': head, 'body': ' '.join(said), 'url': 'argus' if (broken or stopped) and not n else ''}
 
 
-_backups_told = False                                  # a backups line that could not be made is logged once, not every day
-
-
-def backups_line(backups):
-    """The one backups line, or '' when backups are fine, there is no reader, or the reader failed (logged once)."""
-    global _backups_told
-    if backups is None: return ''
-    try: return str(backups() or '').strip()[:200]
-    except Exception as e:
-        if not _backups_told:
-            _backups_told = True; log(f'sent without the backups line: {e if isinstance(e, LookupError) else type(e).__name__}')
-        return ''
-
-
-def tick(rows=lambda: [], now=None, backups=None, quiet=None):
-    """Send today's summary if it is due. -> the event sent, or None. `backups`: a callable that answers the Memory
-    plugin's one line (argus_ui.backups_line); it is asked once, only when the summary goes out. `quiet`: a callable that
-    answers hushed(event) as it is now (argus_ui.hushed_now), asked once, only when the summary goes out."""
+def tick(rows=lambda: [], now=None, ask=lambda: ([], 0), quiet=None):
+    """Send today's summary if it is due. -> the event sent, or None. `ask`: a callable that answers (what needs him now, how
+    many parts did not answer) (argus_ui.needs_now); `quiet`: a callable that answers hushed(event) as it is now
+    (argus_ui.hushed_now). Each is asked once, only when the summary goes out."""
     if os.environ.get('ARGUS_SUMMARY') == '0': return None
     now = now or datetime.now().astimezone()
     day = due(now, last_date(), at())
@@ -149,18 +142,20 @@ def tick(rows=lambda: [], now=None, backups=None, quiet=None):
     if quiet is not None:
         try: hushed = quiet()
         except Exception as e: log(f'what keeps quiet could not be read ({type(e).__name__})')
-    s = compose(notify.read_events(500), rs, now, backups_line(backups), hushed)
+    try: need, silent = ask()
+    except Exception as e:                             # Argus's own list is a part too: never "nothing" when nobody could look
+        log(f'what needs you could not be read ({type(e).__name__})'); need, silent = [], 1
+    s = compose(notify.read_events(500), rs, now, need, silent, hushed)
     return notify.notify(notify.make('summary', 'daily-summary', s['title'], s['body'], s['url'], 'info'))
 
 
-def start(rows, backups=None, quiet=None):
+def start(rows, ask, quiet=None):
     """Its own small thread (one line in the server's start). ARGUS_SUMMARY=0: nothing starts."""
     if os.environ.get('ARGUS_SUMMARY') == '0': return None
     at()                                               # a bad setting is logged once, at start
     def loop():
-        while not STOP.is_set():
-            try: tick(rows, backups=backups, quiet=quiet)
+        while not STOP.wait(EVERY):                    # not at once: the watch has its first look first
+            try: tick(rows, ask=ask, quiet=quiet)
             except Exception as e: log(f'failed ({type(e).__name__}: {e})')
-            STOP.wait(EVERY)
     t = threading.Thread(target=loop, name='argus-summary', daemon=True); t.start()
     return t

@@ -7,6 +7,7 @@ own-origin mode, invalid/XSS URL rejection, broken JSON, live reload on every re
 as a bundled plugin on a real server with the leafy-realm theme, and owner-only role enforcement."""
 import http.client, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, unittest
 from unittest import mock
+import stand_in
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -52,13 +53,13 @@ class ConfigAndStatus(unittest.TestCase):
             code, cfg = mw.get('config', {}, None)
             self.assertEqual(code, 200)
             self.assertEqual(cfg, {'ok': True, 'configured': False, 'url': '', 'mode': 'iframe', 'own': None, 'error': ''})
-            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add a library address', 'needs': False}))
+            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add a library address', 'needs': False, 'news': False}))
 
         self.write(json.dumps({}))
         with mock.patch.dict(os.environ, self.env):
             code, cfg = mw.get('config', {}, None)
             self.assertEqual((code, cfg['configured'], cfg['error']), (200, False, ''))
-            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add a library address', 'needs': False}))
+            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Not set up yet: add a library address', 'needs': False, 'news': False}))
 
         self.write(json.dumps({'url': '   '}))
         with mock.patch.dict(os.environ, self.env):
@@ -71,7 +72,7 @@ class ConfigAndStatus(unittest.TestCase):
                 code, cfg = mw.get('config', {}, None)
                 self.assertEqual(code, 200, url)
                 self.assertEqual(cfg, {'ok': True, 'configured': True, 'url': url, 'mode': 'iframe', 'own': None, 'error': ''}, url)
-                self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library ready', 'needs': False}), url)
+                self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library ready', 'needs': False, 'news': False}), url)
 
     def test_valid_own_mode_and_tab_mode(self):
         self.write(json.dumps({'mode': 'tab', 'own': {'secure': True, 'port': 18443}}))
@@ -79,7 +80,7 @@ class ConfigAndStatus(unittest.TestCase):
             code, cfg = mw.get('config', {}, None)
             self.assertEqual(code, 200)
             self.assertEqual(cfg, {'ok': True, 'configured': True, 'url': '', 'mode': 'tab', 'own': {'secure': True, 'port': 18443}, 'error': ''})
-            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library ready', 'needs': False}))
+            self.assertEqual(mw.get('status', {}, None), (200, {'line': 'Library ready', 'needs': False, 'news': False}))
 
         self.write(json.dumps({'own': {'secure': False, 'port': 8788}}))
         with mock.patch.dict(os.environ, self.env):
@@ -192,7 +193,7 @@ class OnTheServer(unittest.TestCase):
         cls.port = free_port()
         env = {k: v for k, v in os.environ.items() if not k.startswith('ARGUS_')}
         env.update(HOME=cls.home, USERPROFILE=cls.home, ARGUS_BIND='127.0.0.1', ARGUS_PORT=str(cls.port),
-                   ARGUS_STATIC=static, ARGUS_BUNDLED=bundled, ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_STATIC=static, ARGUS_BUNDLED=bundled, ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.logpath = os.path.join(cls.tmp, 'server.log')
         cls.log = open(cls.logpath, 'w', encoding='utf-8')
         cls.proc = subprocess.Popen([sys.executable, os.path.join(R, 'server', 'argus_ui.py')],
@@ -229,14 +230,14 @@ class OnTheServer(unittest.TestCase):
     def test_bundled_plugin_live_config_and_assets(self):
         code, body = self.get('api/mnemosyne-wall/status')
         self.assertEqual((code, json.loads(body)),
-                         (200, {'line': 'Not set up yet: add a library address', 'needs': False, 'action': ''}))
+                         (200, {'line': 'Not set up yet: add a library address', 'needs': False, 'action': '', 'news': False}))
         code, body = self.get('api/mnemosyne-wall/config')
         self.assertEqual((code, json.loads(body)['configured']), (200, False))
 
         with open(self.conf, 'w', encoding='utf-8') as f:
             json.dump({'url': '/mnemosyne/', 'mode': 'iframe'}, f)
         code, body = self.get('api/mnemosyne-wall/status')
-        self.assertEqual((code, json.loads(body)), (200, {'line': 'Library ready', 'needs': False, 'action': ''}))
+        self.assertEqual((code, json.loads(body)), (200, {'line': 'Library ready', 'needs': False, 'action': '', 'news': False}))
         code, body = self.get('api/mnemosyne-wall/config')
         self.assertEqual((code, json.loads(body)),
                          (200, {'ok': True, 'configured': True, 'url': '/mnemosyne/', 'mode': 'iframe', 'own': None, 'error': ''}))
@@ -286,7 +287,7 @@ class Roles(unittest.TestCase):
                    ARGUS_PLUGINS=os.path.join(cls.tmp, 'mine'), ARGUS_PEOPLE=people, ARGUS_SERVE_UID=str(me),
                    ARGUS_DEV='1', ARGUS_MNEMOSYNE_WALL=cfg_file, ARGUS_LINKS=os.path.join(cls.tmp, 'links.json'),
                    ARGUS_REGISTRY=os.path.join(cls.tmp, 'agents'), ARGUS_ALERTS=os.path.join(cls.tmp, 'alerts'),
-                   ARGUS_WATCH='0', ARGUS_SYSTEMCTL=sys.executable)
+                   ARGUS_WATCH='0', ARGUS_SYSTEMCTL=stand_in.systemctl(cls.tmp))
         cls.env = mock.patch.dict(os.environ, env, clear=True)
         cls.env.start()
         try:

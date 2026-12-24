@@ -4,7 +4,7 @@
 // redraw (refresh() -> render() replaces #main) puts focus back on the same control, or the one in its place, never the page
 // body (core.js keepFocus()), and a refresh that changes nothing writes nothing (round-5 review of 4.73.1, S2). The happy
 // path (focus to the toast's Undo) stays in tests/quiet.test.js.
-const {BASE, check, page, units, run} = require('./lib');
+const {BASE, check, page, units, run, atRest} = require('./lib');
 const JOB = 'hermes-rename';
 const settle = fn => async r => { try { await fn(r); } catch (e) { if (!/closed|disposed/i.test(String(e && e.message))) throw e; } };
 const known = (p, on) => p.request.post(BASE + 'api/known', {data: {job: JOB, on}});
@@ -15,7 +15,7 @@ const focus = p => p.evaluate(() => { const a = document.activeElement;
   return {tag: a?.tagName, id: a?.id || '', known: a?.dataset?.known || '', act: a?.dataset?.act || '', href: a?.getAttribute?.('href') || '',
     job: a?.closest?.('.card')?.dataset.job || '', body: !a || a === document.body, busy: a?.getAttribute?.('aria-disabled') || ''}; });
 const quiet = async p => {                    // the realm otherwise quiet: no alerts or checks left from earlier tests
-  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));
+  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; j.needs = j.needs.filter(n => n.id.startsWith('task-')); await r.fulfill({json: j}); }));
   await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
 };
 const settled = p => p.waitForFunction(() => { const h = document.querySelector('#main .home'); return h && !/Checking…|Asking every section/.test(h.textContent); }, null, {timeout: 8000}).catch(() => {});
@@ -154,7 +154,7 @@ run(async b => {
   check(r.gone && f.act === 'thaw' && f.job === pjob, `Pause turned into Resume: focus is on Resume, in the same place (${JSON.stringify(f)})`);
   // its card has gone altogether: its group's link if the group is still there (round-5 review S3), else the page's heading
   r = await p.evaluate(j => { window.__was = document.activeElement; const g = S.jobs.find(x => x.job === j).persona;
-    S.jobs = S.jobs.filter(x => x.job !== j); render(); const h = document.getElementById('h-' + g);
+    S.jobs = S.jobs.filter(x => x.job !== j); S.needs = S.needs.filter(n => n.id !== 'task-' + j); render(); const h = document.getElementById('h-' + g);
     return {gone: !window.__was.isConnected, group: h ? h.closest('a.ph')?.getAttribute('href') : null}; }, pjob);
   f = await focus(p);
   check(r.gone && !f.body && (r.group ? f.tag === 'A' && f.href === r.group : /^H[12]$/.test(f.tag)),
@@ -362,13 +362,13 @@ run(async b => {
   const evs = n => r => r.fulfill({json: {since: new Date(Date.now() - 864e5).toISOString(), events: Array.from({length: n}, (_, i) => ({at: new Date(Date.now() - (i + 1) * 6e5).toISOString(), level: 'good', title: `Test event ${i + 1}`}))}});
   for (const what of ['devices', 'lately']) {
     await p.route('**/api/devices*', devs(1)); await p.route('**/api/events*', evs(2));
-    await p.goto(BASE + 'argus'); await p.waitForTimeout(800);
+    await p.goto(BASE + 'argus'); await p.waitForTimeout(800); await atRest(p, 'main');      // main arrives 6 px lower (argus.css enter)
     await p.evaluate(async () => { await devices.ask(true); lately.at = 0; await askLately(); });
     const e0 = await p.evaluate(async () => { scrollTo(0, document.documentElement.scrollHeight); await new Promise(z => setTimeout(z, 200));
       const c = [...document.querySelectorAll('#main summary, #main a, #main button')].find(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.top < 200 && r.height; });
       if (!c) return null; c.focus({preventScroll: true}); return {top: c.getBoundingClientRect().top, y: scrollY, max: document.documentElement.scrollHeight - innerHeight}; });
     await p.unroute('**/api/devices*'); await p.unroute('**/api/events*'); await p.route('**/api/devices*', devs(6)); await p.route('**/api/events*', evs(10));
-    await p.evaluate(async w => { if (w === 'devices') await devices.ask(true); else { lately.at = 0; await askLately(); } }, what); await p.waitForTimeout(400);
+    await p.evaluate(async w => { if (w === 'devices') await devices.ask(true); else { lately.at = 0; await askLately(); } }, what); await p.waitForTimeout(400); await atRest(p, '#main');
     const e1 = await p.evaluate(() => document.activeElement.getBoundingClientRect().top);
     check(!!e0 && Math.abs(e1 - e0.top) <= 2, `1440, end of the page: ${what === 'devices' ? 'the Devices list' : '"What happened lately"'} growing leaves the focused control where it was (moved ${e0 ? Math.round(e1 - e0.top) : '?'} px; ${JSON.stringify(e0)})`);
     await p.unroute('**/api/devices*'); await p.unroute('**/api/events*');

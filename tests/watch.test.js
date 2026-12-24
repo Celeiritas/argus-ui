@@ -1,6 +1,6 @@
 // Watch page (Argus's section, <base>/argus): task cards, trouble first, Zeus's bolt runs a task, Medusa pauses one, Argus raises
 // the alarm, plain words on the buttons, 44 px controls, phone layout.
-const {BASE, check, page, center, drag, noOverflow, shot, units, run} = require('./lib');
+const {BASE, check, page, center, drag, noOverflow, shot, units, run, needRow} = require('./lib');
 // every control a thumb can hit, smaller than 44 px either way
 const small = p => p.evaluate(() => [...document.querySelectorAll('main a[href],main button,main summary,header button,header [role=link],nav a,.tabbar a,.tabbar button')]
   .filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden'; })
@@ -53,9 +53,9 @@ run(async b => {
   await p.evaluate(() => { const j = S.jobs.find(j => j.state === 'failed') || S.jobs[0]; j.state = 'failed'; j.reason = 'could not reach the share'; render(); });
   check(/Why: could not reach the share/.test(await p.locator('.card[data-state="failed"] .why').first().textContent()), 'a failed card says why, when the server sends a reason');
   // "works, not just runs" (docs/checks.md, the server's checks): a running task that cannot do its job is trouble
-  await p.evaluate(() => { S.jobs.forEach(j => { delete j.reason; if (j.state === 'failed') j.state = 'ok'; });
+  await p.evaluate(row => { S.needs = [row]; S.jobs.forEach(j => { delete j.reason; if (j.state === 'failed') j.state = 'ok'; });
     const j = S.jobs.find(j => j.job === 'hermes-media'); j.state = 'running'; j.works = false; j.works_reason = 'cannot read its drive';
-    S.jobs.find(j => j.job === 'hermes-mail').works = null; S.alerts = []; render(); });
+    S.jobs.find(j => j.job === 'hermes-mail').works = null; S.alerts = []; render(); }, needRow('task-hermes-media', 'Hermes media failed'));
   const nw = p.locator('.card[data-job="hermes-media"]');
   check(await p.locator('section.persona').first().locator('.card').first().getAttribute('data-job') === 'hermes-media', 'a running task that does not work comes first');
   check(/Running, but not working: cannot read its drive/.test(await nw.locator('.why').textContent()), 'its card says so, with the reason from the server (works_reason)');

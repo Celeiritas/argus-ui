@@ -30,7 +30,7 @@ details.lab[open] summary::before{transform:rotate(45deg)}
 details.lab summary .now{font-weight:400;color:var(--powder);font-size:var(--fs-meta)}
 @media (max-width:767.98px){.playwrap{flex-direction:column;align-items:stretch;gap:var(--s2)}.dock{margin:0 auto;gap:var(--s1)}details.lab{max-width:none}
  details.lab summary{white-space:nowrap;overflow:hidden}details.lab summary .now{overflow:hidden;text-overflow:ellipsis}.dock-help{display:none}
- .realms{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.realms .realm,.realms .mute{flex:none}}
+ .realms{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.realms .realm,.realms .ends{flex:none}}
 /* thrown items */
 .thrown{position:fixed;z-index:50;pointer-events:none;transform-origin:50% 50%}
 .thrown svg{width:100%;height:100%;display:block;overflow:visible}

@@ -7,7 +7,7 @@ const previewPath='plugins/memory/reading-room-preview.html';
 const previewCsp="sandbox allow-scripts allow-pointer-lock allow-popups; frame-ancestors 'self'";
 const checkReadingRoom=require('./reading-room-preview-check');
 const theme = JSON.parse(fs.readFileSync(path.join(root,'themes/leafy-realm/theme.json')));
-const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now:'Server: calm',now_name:'Server',
+const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],needs:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now_name:'Server',
   plugins:[{id:'memory',name:'Memory',kind:'server',agent:true,subtitle:'Library and backups',page:'plugins/memory/page.js',style:'plugins/memory/page.css'}],
   modes:{name:'Server',current:'game',switching:null,modes:[{id:'desktop',label:'Desktop'},{id:'game',label:'Game'}]}};
 const source = {id:'a'.repeat(64),revision:'b'.repeat(64),title:'Synthetic touch study',kind:'paper',collection:'Research',health:'ready',authorship:'Fixture author',source_version:'1',extraction_version:'1',indexed_at:'2026-11-22',original:'study.pdf',diagnostic:''};
@@ -43,7 +43,7 @@ const backup = {summary:'Backups are fresh.',attention:false,folder:'fixtures',f
   await p.goto(origin); await p.locator('.home-server #modes').waitFor();
   assert.equal(await p.locator('header #modes').count(),0);
   assert.equal(await p.locator('.mode-seg.on').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(40, 112, 67)');
-  assert(await p.evaluate(()=>document.querySelector('#modes').getBoundingClientRect().top>=document.querySelector('.home-server .now').getBoundingClientRect().bottom));
+  assert(await p.evaluate(()=>document.querySelector('#modes').getBoundingClientRect().left>=document.querySelector('.home-server .now').getBoundingClientRect().right));
   const btn=p.locator('[data-mode-to="desktop"]');await btn.focus();await p.keyboard.down('Space');await p.waitForTimeout(3300);await p.keyboard.up('Space');
   assert.equal(posts,1); await p.waitForTimeout(2200);
   await p.screenshot({path:path.join(process.env.SHOTS||root,'today-phone.png')});
