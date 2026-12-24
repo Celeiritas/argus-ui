@@ -433,7 +433,7 @@ async function askFix(id) {
 }
 function wireFixes() { $$('#main button[data-fix]:not(.hold)').forEach(b => holdConfirm(b, () => askFix(b.dataset.fix))); }
 
-/* ---------- Desktop / Game mode (docs/modes.md): beneath the server on Today ---------- */
+/* ---------- Desktop / Game mode (docs/modes.md): at the right of the server's line on Today ---------- */
 // The mode the server is in, lit in its colour; the other one is a button: press and hold (holdConfirm) to switch. While it
 // switches, both are off and the note says so; this page then asks every 2 s until the server is in that mode, 2 minutes at most.
 // A switch that failed (state.modes.failed, from the server) or never got there in that time: the note says so.

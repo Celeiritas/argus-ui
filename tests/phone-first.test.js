@@ -35,7 +35,7 @@ run(async b => {
   const hd = await t.evaluate(() => { const r = s => document.querySelector(s)?.getBoundingClientRect(), m = document.querySelector('#modes');
     return {h1: r('.title h1'), sub: r('#sub'), modes: m && !m.hidden ? r('#modes') : null}; });
   check(hd.sub.top >= hd.h1.bottom - 1, 'the greeting and date sit under the name');
-  if (hd.modes) check(await t.locator('.home-server #modes').count() === 1 && hd.modes.top >= await t.locator('.home-server .now').evaluate(e => e.getBoundingClientRect().bottom), 'the Desktop/Game switch sits beneath the server status');
+  if (hd.modes) check(await t.locator('.home-server #modes').count() === 1 && hd.modes.left >= await t.locator('.home-server .now').evaluate(e => e.getBoundingClientRect().right), 'the Desktop/Game switch stands at the right of the server status (4.86.0)');
   // the visual review (2026-11-17): every row's picture and words start on one line, the broken row's red bar inside the card's
   // padding; the card is solid (the scene does not show through), its words 4.5:1 or more on it
   await atRest(t, '.needlist');        // each section's row slides in as it answers

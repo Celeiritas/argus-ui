@@ -1,7 +1,7 @@
 // One made-up evening (tests/fixtures/look.json) drawn by the real page files, without a server: a backup that has gone quiet, a
 // version that waits for a yes, four devices. What the server sends for it comes from server/needs.py and server/summary.py.
 // tests/today-look.test.js measures it; pictures of Today are made from it too.
-const fs = require('fs'), path = require('path'), {execFileSync} = require('child_process');
+const fs = require('fs'), path = require('path'), {execFileSync} = require('child_process'), {atRest} = require('./lib');
 const root = path.resolve(__dirname, '..'), read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
 const saved = JSON.parse(read('tests', 'fixtures', 'look.json')), agents = JSON.parse(read('themes', 'leafy-realm', 'theme.json')).agents;
 const plugin = (id, name, kind = 'server') => ({id, name, kind, agent: false, subtitle: '', icon: '', version: '1.0.0', page: `plugins/${id}/page.js`, style: ''});
@@ -37,6 +37,6 @@ async function serve(p, m) {
 const AT = 'http://fixture.test/argus/';
 // Today, settled: every section and the device list have answered, the font is there
 async function today(p, query = '') {
-  await p.goto(AT + query); await p.locator('.need[data-key=needs-throne]').waitFor(); await p.locator('.devline').waitFor(); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(400);
+  await p.goto(AT + query); await p.locator('.need[data-key=needs-throne]').waitFor(); await p.locator('.devline').waitFor(); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(400); await atRest(p, 'main');
 }
 module.exports = {make, serve, today, AT};

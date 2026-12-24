@@ -158,7 +158,12 @@ button.mode-seg{background:transparent}button.mode-seg:hover:not([disabled]){col
 .mode-seg.on{color:var(--mode-ink)}
 .mode-seg .hold-ring{display:none}.mode-seg.holding .hold-ring{display:block}   /* the other half reads as a plain segment, not a radio; the ring shows while held (4.54.0) */
 .mode-seg.on.m-game,.mode-seg.on.m-desktop{background:var(--mode-desktop);border-color:var(--mode-desktop-edge)}
-.home-server{min-width:0}.home-server .modes{margin-top:var(--s3);width:fit-content}
+/* on Today the switch stands at the right of the server's words, at every width (4.86.0). What it says while it switches goes to its
+   left, on a phone under it, so the switch itself never moves; a long line wraps beside it */
+.home-server{min-width:0;display:flex;align-items:center;gap:var(--s1) var(--s3)}#home-mode-slot{display:contents}
+.home-server .now{flex:1 1 8em;min-width:0}
+.home-server .modes{margin:0;flex:0 1 auto;flex-direction:row-reverse}.home-server .mode-note:not(:empty){margin:0 var(--s2) 0 0}
+@media (max-width:600px){.home-server .modes{flex:none;flex-direction:column;align-items:flex-start}.home-server .mode-note{width:0;min-width:100%}.home-server .mode-note:not(:empty){margin:var(--s1) 0 0}}   /* a phone: under the switch, no wider than it */
 /* while it switches, the mode it leaves keeps its colour (the white words keep 6.4:1 / 6.0:1) and gets a dashed white edge */
 .modes.switching .mode-seg.on{border-style:dashed;border-color:var(--mode-ink)}
 .modes:focus-visible{outline:2px solid var(--powder);outline-offset:2px;border-radius:22px}   /* the group holds the keyboard while it switches (core.js drawModes) */
@@ -253,7 +258,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .quiet{margin:0;padding:0 0 var(--s2);color:var(--powder)}
 /* the server's line on what it does now: a band across Today in the server's own colours (the theme's, 4.45.0), lined up with
    the panels below; its name in the name colour, the words in the words colour. Not a button: it does nothing when pressed. */
-.home>.home-server{grid-column:1 / -1;margin:0 0 var(--s4);padding:var(--s2) var(--s4);border:1px solid var(--server-border);border-radius:14px;background:var(--server-bg);color:var(--server-words);font-size:var(--fs-body);font-weight:400;line-height:1.4;overflow-wrap:anywhere;box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.2)}
+.home>.home-server{grid-column:1 / -1;margin:0 0 var(--s4);padding:var(--s2) var(--s2) var(--s2) var(--s4);border:1px solid var(--server-border);border-radius:14px;background:var(--server-bg);color:var(--server-words);font-size:var(--fs-body);font-weight:400;line-height:1.4;overflow-wrap:anywhere;box-shadow:inset 0 1px 0 rgba(196,241,232,.1),0 6px 20px rgba(0,0,0,.2)}
 .home-server>.now{margin:0;color:var(--server-words);font-size:var(--fs-body);line-height:1.4}
 .home-server .nowname{color:var(--server-name);font-weight:600}
 .home h2.state{font-size:var(--fs-h2);text-transform:none;letter-spacing:0;color:var(--snow);margin:var(--s2) 0}.home h2.state.bad{color:var(--snow)}
@@ -292,7 +297,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
  .edrow.edlink{grid-template-areas:"m n v"}
  .home.edit>.edtop,.home.edit>.edend{padding:var(--s2) var(--s3);margin-bottom:var(--s3)}}
 @media (prefers-reduced-motion:reduce){.edswitch input,.edswitch input::before{transition:none}}
-@media (max-width:600px){.need{grid-template-columns:44px minmax(0,1fr);align-items:start}.need .go{min-width:min(124px,100%)}.home>section,.home>.home-server{padding:var(--s2) var(--s3);margin-bottom:var(--s3)}}
+@media (max-width:600px){.need{grid-template-columns:44px minmax(0,1fr);align-items:start}.need .go{min-width:min(124px,100%)}.home>section,.home>.home-server{padding:var(--s2) var(--s3);margin-bottom:var(--s3)}.home>.home-server{padding-right:var(--s2)}}
 @media (prefers-reduced-motion:reduce){.need{animation:none}}
 /* Screen sizes (docs/ui-plan.md §14). Today is one column at every width (4.54.0). Ultrawide (2:1 or wider, 1800px+): the sections
    bar becomes a rail down the left edge (scene.css, after the bar's own rules), and content may run wider. Short screens (a phone on its

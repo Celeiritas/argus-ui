@@ -8,6 +8,7 @@ A calmer Today, as the owner approved it on a drawing (docs/home.md "The look").
 - **Today stands in the middle** of the page, its header on the same edges.
 - **One number**, on Today: everything that needs you, the same as the heading and the morning message. Argus, Zeus and More have none.
 - **Shorter rows**: what is wrong in bold, one line more, one button. What Argus did and what you can do is on his page; a restart on its way, or one that did not help, is still said here. The backups' button says *See backups*.
+- **The Desktop / Game switch stands at the right of the server's name**, on its line, so the band is half as high and Today fits a phone's screen more often.
 - **A teal line where you are**, on both bars and the rail. It does not slide.
 - **Nothing changes size or place under the pointer or a finger**: the marks on the bar no longer lift, and the Desktop / Game switch keeps its width while you hold it.
 - **Easier to read**: no word under 14 px on Today and the bars, and no name on the phone's bar is ever cut, also with the words set at 200 %.

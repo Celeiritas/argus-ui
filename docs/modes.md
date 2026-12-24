@@ -1,6 +1,6 @@
 # Desktop / Game mode
 
-A server that is also a games console has two faces: a desktop and a game session on the TV. The mode pill appears only on Today, immediately beneath `{{SERVER}}`'s status. It shows the current mode in green and switches to the other with one press and hold. It shows only for the owner, only outside Edit Today, and only when the host has a `modes.json`.
+A server that is also a games console has two faces: a desktop and a game session on the TV. The mode pill appears only on Today, at the right of `{{SERVER}}`'s status (4.86.0), at every width: a long status wraps beside it, and the pill stays where it is while it switches (its note stands at its left, on a phone under it). It shows the current mode in green and switches to the other with one press and hold. It shows only for the owner, only outside Edit Today, and only when the host has a `modes.json`.
 
 ## The file
 `~/.config/argus-ui/modes.json` on the host (or the path in `ARGUS_MODES`). It names the host's own units, so it lives on the host and never in git.

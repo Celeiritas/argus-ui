@@ -2,7 +2,7 @@
 // column in the middle, short rows, a teal line where you are. Measured on one made-up evening (tests/look.js): nothing scrolls
 // sideways, no name on a bar is cut, no word under 14 px, no control under 44 px, every word readable on every wallpaper, and
 // nothing changes size or place when it is hovered or pressed.
-const {check, page, noOverflow, shot, run, skyWords} = require('./lib');
+const {check, page, noOverflow, atRest, shot, run, skyWords} = require('./lib');
 const {make, serve, today, AT} = require('./look');
 const TEAL = 'rgb(43, 181, 160)', WIDE = ['Today', 'Ariad-Node', 'Mnemosyne', 'Mentor', 'Argus', 'Zeus', 'Tactylos Studio', 'Olympus'], PHONE = WIDE.slice(0, 4);
 const m = make(), open = async (b, w, h, made = m) => { const p = await page(b, w, h); await serve(p, made); await today(p); return p; };
@@ -90,6 +90,25 @@ async function rows(b) {
   await p.close();
 }
 
+// the mode switch at the right of the server's words, at every width, and it stays there while it switches
+async function modeSwitch(b) {
+  for (const [w, h] of [[320, 640], [360, 800], [390, 844], [768, 1024], [1440, 900], [2560, 1080]]) for (const calm of [false, true]) {
+    const p = await page(b, w, h), own = make({now: 'LeafyBard: calm', now_name: 'LeafyBard', ...(calm ? {alerts: []} : {})}, calm ? {throne: {line: 'All quiet', needs: false}} : undefined);
+    await serve(p, own); await p.goto(AT); await p.locator('.devline').waitFor(); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(200); await atRest(p, 'main');
+    const at = async () => ({band: await box(p, calm ? '.needs.calm' : '.home > .home-server'), now: await box(p, '.home .now'), pill: await box(p, '#modePill'), words: await p.locator('.home .now').evaluate(e => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right; })});
+    const a = await at(), mid = r => (r.y + r.b) / 2;
+    check(Math.abs(mid(a.now) - mid(a.pill)) <= 2 && a.words < a.pill.x && a.band.r - a.pill.r <= 14 && a.band.r > a.pill.r, `${w}${calm ? ' calm' : ''}: the switch stands at the right of the server's words, on their line (${Math.round(a.words)} | ${Math.round(a.pill.x)} to ${Math.round(a.pill.r)} of ${Math.round(a.band.r)})`);
+    if (!calm) check(a.band.h <= 66, `${w}: the band is one line high (${a.band.h})`);
+    await p.evaluate(() => { S.modes = {...S.modes, switching: 'game'}; drawModes(); }); await p.waitForTimeout(100); const z = await at();
+    check(z.pill.r === a.pill.r && z.pill.y === a.pill.y && z.pill.w === a.pill.w && await p.locator('#modeNote').isVisible() && await noOverflow(p), `${w}${calm ? ' calm' : ''}: while it switches, it stays where it is (${JSON.stringify([a.pill, z.pill])})`);
+    if (w < 600) check((await box(p, '#modes')).w === a.pill.w, `${w}${calm ? ' calm' : ''}: what it says meanwhile is no wider than the switch`);
+    // a long line wraps beside it
+    await p.evaluate(() => { S.now = 'LeafyBard: a game is running, the local AI is paused; busy with Hermes media, Zeus deploy and Film posters'; home.draw(); }); const l = await at();
+    check(l.words <= l.pill.x && l.pill.r === a.pill.r && await noOverflow(p), `${w}${calm ? ' calm' : ''}: a long line wraps beside it, and the switch keeps its edge`);
+    if (w === 390 || w === 1440) await shot(p, `switch-${w}${calm ? '-calm' : ''}`); await p.close();
+  }
+}
+
 async function here(b) {
   for (const [w, h, bar] of [[1440, 900, '.realms'], [390, 844, '.tabbar'], [2560, 1080, '.realms']]) {
     const p = await open(b, w, h), line = where => p.locator(`${bar} .on`).evaluate((e, where) => { const s = getComputedStyle(e, where), r = e.getBoundingClientRect(); return {n: document.querySelectorAll('.realms .on, .tabbar .on').length, color: s.backgroundColor, w: parseFloat(s.width), h: parseFloat(s.height), name: e.querySelector('b').textContent, slot: r.width}; }, where);
@@ -148,4 +167,4 @@ async function contrast(b) {
   }
 }
 // each part has pages of its own, so they run side by side
-run(b => Promise.all([sizes, oneNumber, rows, here, still, contrast].map(part => part(b))));
+run(b => Promise.all([sizes, oneNumber, rows, modeSwitch, here, still, contrast].map(part => part(b))));

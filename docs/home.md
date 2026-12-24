@@ -96,7 +96,7 @@ of what matters, so Today fits one screen and Watch stays short when all is well
 a visual hierarchy by his priorities). Wider screens keep the layout above.
 
 **Today**, top to bottom:
-1. **The header** on two short lines: the name with the Desktop/Game switch beside it; the short date and the weather under it.
+1. **The header** on two short lines: the name; the short date and the weather under it.
    Argus sits at 56 px beside both.
 2. **What needs you**, first, framed red when something broke, on a solid card (the scene does not show through it). A
    broken task's red bar sits in the card's own padding, so every row's picture and words start on the same line. When nothing
