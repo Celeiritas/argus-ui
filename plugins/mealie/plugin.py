@@ -221,6 +221,10 @@ def line(res, today):
     if len(day) == 1: return f"No dinner planned · {TYPE_WORD.get(day[0]['type'], 'Meal')}: {day[0]['name']}"
     return f'No dinner planned · {len(day)} other meals today'
 
+def fresh(res, today):
+    """Is there something to say on Today: a meal today, or something that broke. Not: nothing planned, or not set up yet."""
+    return res['state'] not in ('setup', 'empty') if res['state'] else any(e['date'] == today.isoformat() for e in res['entries'])
+
 def day_label(d, today):
     if d == today: return 'Today'
     if d == today + datetime.timedelta(days=1): return 'Tomorrow'
@@ -246,7 +250,7 @@ def plan(res, today, open_href):
 def get(path, query, ctx):
     today = datetime.date.today()          # the server's own day (LeafyGrove and Mealie share the machine's clock)
     if path == 'status':
-        try: return 200, {'line': line(fetch(today), today), 'needs': False}
+        try: res = fetch(today); return 200, {'line': line(res, today), 'needs': False, **({} if fresh(res, today) else {'news': False})}
         except Exception: return 200, {'line': LINES['unexpected'], 'needs': False}   # never a traceback: it could hold the token
     if path == 'plan':
         again = (query or {}).get('again') == ['1']          # Check again: a newer answer than the kept one, at most every 5 s

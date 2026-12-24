@@ -154,5 +154,5 @@ def line(s):
 
 def get(path, query, ctx):
     if path == 'list': return 200, scan(*where())
-    if path == 'status': return 200, {'line': line(scan(*where()))}
+    if path == 'status': s = scan(*where()); return 200, {'line': line(s), **({'news': False} if s['ok'] and not s['controllers'] else {})}
     return 404, {'ok': False, 'msg': 'not found'}

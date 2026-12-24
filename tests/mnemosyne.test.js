@@ -31,15 +31,14 @@ run(async b => {
 
     // 1. Unconfigured: Today's line says Not set up yet, never Needs you; section shows plain-English setup instructions
     check(JSON.stringify(await status()) === JSON.stringify({
-      line: 'Not set up yet: add a library address', needs: false, action: '',
+      line: 'Not set up yet: add a library address', needs: false, action: '', news: false,
     }), 'unconfigured: status says "Not set up yet" and needs is false');
 
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mnemosyne-wall"]');
-    await tile.filter({hasText: 'Not set up'}).waitFor({timeout: 5000}).catch(() => {});
-    check(await tile.count() === 1 && /Not set up yet/.test(await tile.locator('.qt').textContent())
-      && await tile.locator('.qw b').textContent() === "Mnemosyne's Library",
-      "Today: Mnemosyne's Library line under Sections");
+    await p.locator('.news [data-today=still]').click(); const still = p.locator('#todayBody .srow[data-id="mnemosyne-wall"]');
+    check(await tile.count() === 0 && /Not set up yet/.test(await still.textContent()) && await still.locator('b').textContent() === "Mnemosyne's Library", "Today: nothing new, so Mnemosyne's Library is in the list behind the last line (4.86.0)");
+    await p.keyboard.press('Escape');
     check(await p.locator('.need', {hasText: "Mnemosyne's Library"}).count() === 0, 'and no row in "Needs you"');
 
     await p.goto(BASE + 'mnemosyne-wall');
@@ -53,8 +52,8 @@ run(async b => {
     check((await status()).line === 'Library ready', 'configured: status says "Library ready"');
 
     await p.goto(BASE + 'home');
-    await tile.filter({hasText: 'Library ready'}).waitFor({timeout: 5000}).catch(() => {});
-    check(/Library ready/.test(await tile.locator('.qt').textContent()), 'Today: line updates to "Library ready"');
+    await p.locator('.news [data-today=still]').click();
+    check(/Library ready/.test(await still.textContent()), 'Today: its line in that list updates to "Library ready"'); await p.keyboard.press('Escape');
 
     await p.goto(BASE + 'mnemosyne-wall');
     const frame = p.locator('.mw iframe.mw-frame');

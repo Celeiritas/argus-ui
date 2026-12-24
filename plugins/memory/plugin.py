@@ -322,11 +322,12 @@ def status(v):
     too: that will not fix itself). A running first snapshot is not counted: it fixes itself. Without a brain job there is
     nothing for the owner to press, so an install without one is never stuck on Check backups (R14)."""
     j = v['job']
-    server, pc = (next(x['kind'] for x in v['copies'] if x['key'] == k) for k in ('server', 'pc'))
+    server, pc, off = (next(x['kind'] for x in v['copies'] if x['key'] == k) for k in ('server', 'pc', 'offsite'))
     failed, pc_old = bool(j and j['state'] == 'failed'), pc == 'stale'
     look = v['stale'] or server == 'wrong' or bool(j) and server == 'none'     # the server's own backup is bigger than an old PC backup
     return {'line': today(v), 'needs': failed or look or pc_old,
-            'action': 'Look at the failed backup' if failed else 'Check backups' if look else "Check the PC's backup" if pc_old else ''}
+            'action': 'Look at the failed backup' if failed else 'Check backups' if look else "Check the PC's backup" if pc_old else '',
+            **({'news': False} if (server, pc, off) == ('fresh', 'fresh', 'done') else {})}          # every copy is where it should be: nothing new
 
 def places_file(ctx): return os.path.join(ctx.data_dir, places.NAME)
 

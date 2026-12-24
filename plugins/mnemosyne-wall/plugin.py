@@ -123,7 +123,7 @@ def get(path, query, ctx):
     if path == 'status':
         try:
             _, state = settings(where())
-            return 200, {'line': LINES[state], 'needs': False}
+            return 200, {'line': LINES[state], 'needs': False, **({} if state == 'config' else {'news': False})}
         except Exception:
             return 200, {'line': LINES['config'], 'needs': False}
     return 404, {'ok': False, 'msg': 'not found'}

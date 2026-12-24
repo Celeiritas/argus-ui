@@ -121,7 +121,7 @@ def status(t):
     if t['due']: ln = f"{t['due']} due"
     elif t['new_left']: ln = f"{plural(t['new_left'], 'new card')} waiting"
     else: ln = 'Nothing due today'
-    return {'line': ln, 'needs': bool(t['due']), 'action': 'Study 10 minutes' if t['due'] or t['new_left'] else ''}
+    return {'line': ln, 'needs': bool(t['due']), 'action': 'Study 10 minutes' if t['due'] or t['new_left'] else '', **({} if t['due'] or t['new_left'] else {'news': False})}
 
 def refused(e):
     return e.code, {'ok': False, 'msg': str(e)}

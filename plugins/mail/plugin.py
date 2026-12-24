@@ -313,13 +313,17 @@ def line(res):
     newest = next((m for m in res['messages'] if m['unread']), None)
     return f'{n} unread · newest to {newest["to"]}' if newest and newest['to'] else f'{n} unread'
 
+def fresh(res):
+    """Is there something to say on Today: unread mail, or something that broke. Not: no new mail, or not set up yet."""
+    return res['state'] not in ('setup', 'empty', 'nouser') if res['state'] else bool(res['unread'])
+
 def inbox(res, open_href):
     return {'state': res['state'] or 'ok', 'line': line(res), 'unread': res['unread'], 'total': res['total'],
             'messages': res['messages'] if not res['state'] else [], 'webmail': open_href}
 
 def get(path, query, ctx):
     if path == 'status':
-        try: return 200, {'line': line(fetch()), 'needs': False}
+        try: res = fetch(); return 200, {'line': line(res), 'needs': False, **({} if fresh(res) else {'news': False})}
         except Exception: return 200, {'line': LINES['unexpected'], 'needs': False}   # never a traceback: it could hold the login
     if path == 'inbox':
         again = (query or {}).get('again') == ['1']          # Check again: a newer answer than the kept one, at most every 5 s
