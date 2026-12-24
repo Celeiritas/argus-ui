@@ -8,7 +8,7 @@
 //      band under them: its name, what it is doing, the mode switch. When nothing needs you, one band says both,
 //   3. one box: the devices (devices.js), then one line for each section with news (its status v2 line, api/<id>/status), called by its god's name (wordOf in core.js),
 //      ending in the chevron that says it takes you there. A section with a row above has no line; Argus's news is its rows,
-//      and one line when there is something he has no answer about; last, how many more sections have nothing new.
+//      and one line when there is something he has no answer about; last, the names of the sections with nothing new.
 //   The owner makes Today his own (4.50.0, Edit Today in More's Settings, today-edit.js): which sections may have a line, in his
 //   order, under his names, and the names and order of More's media and links. A learner's page has the default.
 // A row whose need is met fades out (200 ms); a new row slides in. Under reduced motion they just go and come.
@@ -63,7 +63,7 @@ const home = (() => {
   // line never starts with "·", and a count keeps its word ("1 Steam virtual", never "1" at a line's end, 4.49.0)
   const keep = s => s.replace(/ · /g, '\u00a0· ').replace(/\b(\d+) (?=\p{L})/gu, '$1\u00a0');
   // The box under the server's band (4.86.0, the owner's three agents agreed on it): the devices, then one line for each section with
-  // news, in his own order, then how many more have nothing new. A server plugin the owner lets onto Today (Edit Today) and no row
+  // news, in his own order, then the names of those with nothing new, each a link (the owner, 2026-12-24: "Names on the page"). A server plugin the owner lets onto Today (Edit Today) and no row
   // above has a line (Mentor's "6 cards due"), a link to its section ending in the chevron.
   const answered = e => { const s = STATUS[e.id]; return PLUGINS.some(p => p.id === e.id && p.kind === 'server') && s; };
   // what a section says after its name. One that did not answer is there too, shown or not: the heading counts it, and it is never
@@ -75,16 +75,16 @@ const home = (() => {
     return e.shown && s.line && s.news !== false ? saidBy(s, e.word) : '';
   }
   const nothingNew = e => { const s = answered(e); return !!s && e.shown && !s.silent && (!s.line || s.news === false); };
-  let still = [];                          // the sections with nothing new, for the window behind the last line
   function box(list) {
     // a section with a row above has no line; but one that is silent keeps its own when that row is Argus's, about something else
     const listed = new Set(list.map(n => n.of)), own = new Set(list.map(n => n.key)), dev = devices.line();
     const all = tileList().filter(e => e.id === 'argus' || !listed.has(e.id) || STATUS[e.id]?.silent && !own.has(`needs-${e.id}`));
-    still = all.filter(nothingNew);
+    const still = all.filter(nothingNew);
     const lines = all.map(e => ({...e, says: says(e)})).filter(e => e.says).map(e =>
       `<a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b> <span class="qt">${esc(keep(e.says))}</span></span>${CHEVRON}</a>`);
     const late = still.map(e => STATUS[e.id]).filter(aged).map(s => s.at);      // an answer that is late: from when it is, and the line stays where it is
-    if (still.length) lines.push(`<button type="button" class="qline qmore" data-today="still" aria-haspopup="dialog"><span class="qw"><b>${plural(still.length, 'more section')}</b> <span class="qt">${esc(late.length ? `Nothing new · at ${clock(Math.min(...late))}` : asOf('Nothing new'))}</span></span>${CHEVRON}</button>`);
+    const when = late.length ? ` at ${clock(Math.min(...late))}` : live.old ? ` at ${clock(live.since)}` : '';
+    if (still.length) lines.push(`<p class="qstill"><span>Nothing new${esc(when)}:</span> ${still.map(e => `<a href="${esc(e.href)}" data-id="${esc(e.id)}" aria-label="${esc(e.word)}${STATUS[e.id].line ? `: ${esc(STATUS[e.id].line)}` : ''}">${esc(e.word)}</a>`).join(' ')}</p>`);
     if (dev) lines.unshift(dev);
     return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 class="sr" id="news-h">${dev ? 'Devices and sections' : 'Sections'}</h2><ul class="newslist">${lines.map(l => `<li>${l}</li>`).join('')}</ul></section>` : '';
   }
@@ -102,7 +102,7 @@ const home = (() => {
   }
   const serverName = () => S.now_name || S.modes?.name || 'The server';
   const nowBand = () => `<div class="home-server"><h2 class="now" id="server-h"><button type="button" class="nowgo" data-today="server" aria-haspopup="dialog"><b class="nowname">${esc(serverName())}</b> <span class="nowsay">${esc(live.old ? asOf(status()) : `${status()}.`)}${CHEVRON}</span></button></h2><div id="home-mode-slot"></div></div>`;
-  // the two windows: what the server is doing in full, and the sections with nothing new. They open over the page, without motion
+  // the window behind the band: what the server is doing in full. It opens over the page, without motion
   const win = $('#todaySheet');
   const WINDOWS = {
     server() {
@@ -111,13 +111,10 @@ const home = (() => {
         ['Running now', d.unread ? 'Not known: the tasks could not be read' : d.busy?.length ? together(d.busy) : 'No task'], [d.fixing?.length && 'Restarting', together(d.fixing || [])], [live.old && 'As it was', clock(live.since)]];
       return [serverName(), `<dl class="nowlist">${rows.filter(r => r[0]).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><a class="srow" href="${WATCH}"><span><b>See every task on ${esc(wordOf('argus'))}</b></span></a>`];
     },
-    still: () => ['Nothing new', `<ul class="sheetlist">${still.map(e => `<li><a class="srow" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span><b>${esc(e.word)}</b><small>${esc(STATUS[e.id]?.line || 'Nothing to say')}</small></span></a></li>`).join('')}</ul>`
-      + (role() === 'owner' ? '<button type="button" class="srow" id="todayAll">Show all sections</button>' : '')],
   };
   let opened = '';
   document.addEventListener('click', e => { const b = e.target.closest('#main [data-today]'); if (!b || $('dialog[open]')) return;
     opened = b.dataset.today; const [title, html] = WINDOWS[opened](); $('#todayH').textContent = title; $('#todayBody').innerHTML = html;
-    if ($('#todayAll')) $('#todayAll').onclick = () => { win.close(); $('#findOpen').click(); };   // Search with nothing typed lists every place
     win.showModal(); $('#todayClose').focus(); });
   $('#todayClose').onclick = () => win.close();
   win.addEventListener('click', e => { if (e.target === win) win.close(); });

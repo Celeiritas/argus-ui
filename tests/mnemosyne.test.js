@@ -36,9 +36,8 @@ run(async b => {
 
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mnemosyne-wall"]');
-    await p.locator('.news [data-today=still]').click(); const still = p.locator('#todayBody .srow[data-id="mnemosyne-wall"]');
-    check(await tile.count() === 0 && /Not set up yet/.test(await still.textContent()) && await still.locator('b').textContent() === "Mnemosyne's Library", "Today: nothing new, so Mnemosyne's Library is in the list behind the last line (4.86.0)");
-    await p.keyboard.press('Escape');
+    const still = p.locator('.news .qstill a[data-id="mnemosyne-wall"]');
+    check(await tile.count() === 0 && /Not set up yet/.test(await still.getAttribute('aria-label')) && await still.textContent() === "Mnemosyne's Library", "Today: nothing new, so Mnemosyne's Library is named in the last line (4.86.0)");
     check(await p.locator('.need', {hasText: "Mnemosyne's Library"}).count() === 0, 'and no row in "Needs you"');
 
     await p.goto(BASE + 'mnemosyne-wall');
@@ -52,8 +51,7 @@ run(async b => {
     check((await status()).line === 'Library ready', 'configured: status says "Library ready"');
 
     await p.goto(BASE + 'home');
-    await p.locator('.news [data-today=still]').click();
-    check(/Library ready/.test(await still.textContent()), 'Today: its line in that list updates to "Library ready"'); await p.keyboard.press('Escape');
+    check(/Library ready/.test(await still.getAttribute('aria-label')), 'Today: its name there now says "Library ready"');
 
     await p.goto(BASE + 'mnemosyne-wall');
     const frame = p.locator('.mw iframe.mw-frame');

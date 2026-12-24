@@ -48,9 +48,10 @@ The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, de
      each fact** (4.44.0): a section with a row above has no line. Argus (his news is the rows) has one only while there is something
      he has no answer about.
    - **A section that does not answer** has its own line, *Ariad-Node didn't respond*, with what it said last. It is never taken for quiet.
-   - **Last, how many more have nothing new** (*5 more sections  Nothing new*), so none seems to be missing. It counts only sections that
-     answered with no line or with `"news": false` (below), not those hidden in Edit Today, and opens a list of exactly those, with
-     *Show all sections* (Search with nothing typed) under it. At zero it is gone. Olympus and static plugins answer nothing, so they are not counted.
+   - **Last, the names of those with nothing new** (*Nothing new: Daedalus Mail*), each a link that goes there with one press, so none
+     seems to be missing (the owner, 2026-12-24: "Names on the page", in place of a count that opened a list). Only sections that
+     answered with no line or with `"news": false` (below), not those hidden in Edit Today; a screen reader also hears what each says. With
+     none the line is gone. Olympus and static plugins answer nothing, so they are not there.
    The box has a heading for screen readers alone.
 
 **No Open list, no Sections tiles, no Edit Today on Today** (4.54.0, the owner's decisions of 2026-11-16, "One way to each

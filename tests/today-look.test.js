@@ -123,20 +123,18 @@ async function boxes(b) {
   check((await places(p)).join() === was.join() && await p.locator('#todaySheet').evaluate(e => e.getAnimations().length) === 0, 'nothing on the page moves');
   await p.evaluate(() => { S.doing.busy = ['Zeus deploy']; home.draw(); }); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
   check(await p.evaluate(() => document.activeElement.dataset.today) === 'server', 'Escape closes it, and the keyboard is back on the band');
-  const rows = () => p.locator('.newslist .qline').evaluateAll(es => es.map(e => e.innerText.replace(/\s+/g, ' ').trim())); let l = await rows();
-  check(/^Devices 3 online Laptop off since /.test(l[0]) && l.slice(1).join(' | ') === 'Ariad-Node 4 projects wait for you | Mentor 6 cards due | 2 more sections Nothing new', `the box: ${l.join(' | ')}`);
-  await p.locator('[data-today=still]').click(); const still = await p.locator('#todayBody .srow').evaluateAll(es => es.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
-  check(still.join(' | ') === 'Daedalus No controllers connected | Mail No new mail | Show all sections', `behind the last line exactly those, and a way to all: ${still.join(' | ')}`);
-  await p.locator('#todayAll').click(); await p.waitForTimeout(200); check(await p.locator('#find').isVisible() && await p.locator('#findList [role=option]').count() >= 10, 'Show all sections lists every place'); await p.keyboard.press('Escape');
+  const rows = () => p.locator('.newslist > li').evaluateAll(es => es.map(e => e.innerText.replace(/\s+/g, ' ').trim())); let l = await rows();
+  check(/^Devices 3 online Laptop off since /.test(l[0]) && l.slice(1).join(' | ') === 'Ariad-Node 4 projects wait for you | Mentor 6 cards due | Nothing new: Daedalus Mail', `the box: ${l.join(' | ')}`);
+  const quiet = await p.locator('.qstill a').evaluateAll(es => es.map(e => [e.getAttribute('aria-label'), new URL(e.href).pathname].join(' ')));
+  check(quiet.join(' | ') === 'Daedalus: No controllers connected /argus/controllers | Mail: No new mail /argus/mail', `the quiet ones by name, each a link that goes there: ${quiet.join(' | ')}`);
   // no answer is never "nothing new"
   await p.evaluate(() => { STATUS.mail = {...STATUS.mail, silent: true}; home.draw(); }); l = await rows();
-  check(l.includes('1 more section Nothing new') && l.some(x => /^Mail didn't respond\. Last said at .*No new mail$/.test(x)), `a section that does not answer has its own row and is not counted (${l.join(' | ')})`);
+  check(l.includes('Nothing new: Daedalus') && l.some(x => /^Mail didn't respond\. Last said at .*No new mail$/.test(x)), `a section that does not answer has its own row and is not counted (${l.join(' | ')})`);
   await p.evaluate(() => { STATUS.memory = {line: 'All well', at: Date.now() - 6e4, silent: true}; STATUS.controllers = {...STATUS.controllers, at: Date.now() - 6e4}; home.draw(); }); l = await rows();
   check(l.some(x => /^Mnemosyne didn't respond/.test(x)), 'a silent section has its row also when Argus has one about it for another reason');
-  check(l.some(x => /^1 more section Nothing new · at \d/.test(x)), `a late answer says from when it is (${l.at(-1)})`);
-  await p.locator('[data-today=still]').click(); await p.evaluate(() => { STATUS.controllers = {line: '1 connected', at: Date.now()}; home.draw(); }); await p.keyboard.press('Escape');
-  check(await p.waitForFunction(() => document.activeElement.id === 'needs-h', null, {timeout: 3000}).then(() => true, () => false), 'its line went while the window was open: the keyboard goes to the heading'); l = await rows();
-  check(!l.some(x => /more section/.test(x)) && l.includes('Daedalus 1 connected'), 'the last line goes when nothing is quiet');
+  check(l.some(x => /^Nothing new at \d.*: Daedalus$/.test(x)), `a late answer says from when it is (${l.at(-1)})`);
+  await p.evaluate(() => { STATUS.controllers = {line: '1 connected', at: Date.now()}; home.draw(); }); l = await rows();
+  check(!l.some(x => /Nothing new/.test(x)) && l.includes('Daedalus 1 connected'), 'the last line goes when nothing is quiet');
   check(!p.errors.length, `no page errors ${p.errors.join(' | ')}`); await p.close();
   // a label that says "mode" itself, a mode nobody can tell, and devices that never answered
   const o = await page(b, 320, 700), od = make(); od.state.modes = {...od.state.modes, current: 'play', modes: [{id: 'desktop', label: 'Desktop'}, {id: 'play', label: 'Game mode'}]}; await serve(o, od); await o.route('**/api/devices*', r => r.fulfill({status: 500, json: {}}));
@@ -146,7 +144,7 @@ async function boxes(b) {
   check(/off since Nov 2025/.test(await o.locator('.devline').innerText()) && /Tablet · Status unknown/.test(await o.locator('.devline').innerText()) && (await box(o, '.devline')).r <= 320 && await noOverflow(o), 'a long name wraps, an old date has its year, an unknown one is named'); await o.close();
   // his own order, and a section he hid from Today is not counted
   const q = await page(b, 390, 844); await serve(q, make({today: {tiles: {order: ['mentor', 'ariad-node'], hidden: ['mail']}}})); await today(q);
-  const mine = await q.locator('.newslist .qline').evaluateAll(es => es.slice(1).map(e => e.querySelector('b').textContent)); check(mine.join() === 'Mentor,Ariad-Node,1 more section', `his order (${mine.join(', ')})`); await q.close();
+  const mine = await q.locator('.newslist .qline b, .qstill a').evaluateAll(es => es.slice(1).map(e => e.textContent)); check(mine.join() === 'Mentor,Ariad-Node,Daedalus', `his order (${mine.join(', ')})`); await q.close();
 }
 
 async function here(b) {

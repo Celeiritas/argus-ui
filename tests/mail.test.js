@@ -30,9 +30,8 @@ run(async b => {
     check(JSON.stringify(await line()) === JSON.stringify({line: 'Not set up yet: add a Purelymail app password', needs: false, action: '', news: false}), 'no password: "Not set up yet", never "needs you"');
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mail"]');
-    await p.locator('.news [data-today=still]').click(); const still = p.locator('#todayBody .srow[data-id="mail"]');
-    check(await tile.count() === 0 && /Not set up yet/.test(await still.textContent()) && await still.locator('b').textContent() === "Mail", "Today: nothing new, so Mail is in the list behind the last line (4.86.0)");
-    await p.keyboard.press('Escape');
+    const still = p.locator('.news .qstill a[data-id="mail"]');
+    check(await tile.count() === 0 && /Not set up yet/.test(await still.getAttribute('aria-label')) && await still.textContent() === "Mail", "Today: nothing new, so Mail is named in the last line (4.86.0)");
     check(await p.locator('.need', {hasText: 'Mail'}).count() === 0, 'and no row in "Needs you"');
     await p.goto(BASE + 'mail'); await p.locator('.mail .empty').waitFor({timeout: 5000});
     check(/Not set up yet/.test(await p.locator('.mail .empty b').textContent()) && /App Passwords/.test(await p.locator('.mail .empty').textContent()), 'the section: Not set up yet, and where to make the app password');

@@ -181,7 +181,6 @@ button.srow:hover,a.srow:hover{background:var(--slate)}
 dialog#todaySheet[open]{animation:none}   /* it opens on a press: nothing moves */
 .sheet .nowlist{display:block;margin:0 0 var(--s2);font-size:var(--fs-body)}.nowlist>div{display:flex;flex-wrap:wrap;gap:0 var(--s3);padding:var(--s2);border-top:1px solid var(--line)}.nowlist>div:first-child{border-top:0}
 .nowlist dt{flex:0 0 11em;font-size:var(--fs-sec);line-height:1.7}.nowlist dd{flex:1 1 10em;white-space:normal;overflow-wrap:anywhere}
-#todaySheet .srow small{font-size:var(--fs-sec)}
 /* a wider screen: the strip's More opens the same sheet as a small window in the middle; the strip keeps its own Mute */
 @media (min-width:600px){dialog.sheet{margin:auto;width:min(440px,calc(100vw - 2 * var(--s4)));max-height:80dvh;border-radius:12px;border-bottom:1px solid var(--line)}
  .setlist .setmute{display:none}}

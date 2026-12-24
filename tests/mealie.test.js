@@ -27,9 +27,8 @@ run(async b => {
     check(JSON.stringify(await line()) === JSON.stringify({line: 'Not set up yet: make an API token in Mealie', needs: false, action: '', news: false}), 'no token: "Not set up yet", never "needs you"');
     await p.goto(BASE + 'home');
     const tile = p.locator('.news a.qline[data-id="mealie"]');           // its line on Today (4.54.0: no tiles)
-    await p.locator('.news [data-today=still]').click(); const still = p.locator('#todayBody .srow[data-id="mealie"]');
-    check(await tile.count() === 0 && /Not set up yet/.test(await still.textContent()) && await still.locator('b').textContent() === "Mealie", "Today: nothing new, so Mealie is in the list behind the last line (4.86.0)");
-    await p.keyboard.press('Escape');
+    const still = p.locator('.news .qstill a[data-id="mealie"]');
+    check(await tile.count() === 0 && /Not set up yet/.test(await still.getAttribute('aria-label')) && await still.textContent() === "Mealie", "Today: nothing new, so Mealie is named in the last line (4.86.0)");
     check(await p.locator('.need', {hasText: 'Mealie'}).count() === 0, 'and no row in "Needs you"');
     await p.goto(BASE + 'mealie'); await p.locator('.mealie .empty').waitFor({timeout: 5000});
     check(/Not set up yet/.test(await p.locator('.mealie .empty b').textContent()) && /API Tokens/.test(await p.locator('.mealie .empty').textContent()), 'the section: Not set up yet, and where to make the token');

@@ -69,7 +69,7 @@ run(async b => {
     // 2. the section lines at 600 px: each one link, 44 px or more, its mark, its name 16/600 and its line 14 px under it
     const w6 = await today(b, 600, 915);
     const qs = await w6.locator('.news .qline').evaluateAll(es => es.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width), Math.round(r.height)]; }));
-    check(qs.length >= 3 && qs.every(x => x[2] >= 44 && x[1] >= 44) && new Set(qs.map(x => x[0])).size === 1 && await w6.locator('.newslist li').evaluateAll(ls => ls.every(l => l.querySelectorAll('a,button').length === 1)),
+    check(qs.length >= 3 && qs.every(x => x[2] >= 44 && x[1] >= 44) && new Set(qs.map(x => x[0])).size === 1 && await w6.locator('.newslist li').evaluateAll(ls => ls.every(l => l.querySelectorAll('.qline').length === 1 || l.querySelector('.qstill'))),
       `600: one line a row, one column, each line one link at least 44 by 44 px (${JSON.stringify(qs)})`);
     const mark = await w6.locator('.news a.qline[data-id=mentor]').evaluate(a => { const m = a.querySelector('img,svg'), w = a.querySelector('.qw b'), l = a.querySelector('.qt'), c = a.querySelector('svg.chev');
       return [Math.round(m.getBoundingClientRect().width), getComputedStyle(w).fontSize, getComputedStyle(w).fontWeight, getComputedStyle(l).fontSize, l.getBoundingClientRect().left >= w.getBoundingClientRect().right, !!c && Math.round(c.getBoundingClientRect().width)]; });
