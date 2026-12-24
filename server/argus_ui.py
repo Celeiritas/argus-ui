@@ -53,13 +53,13 @@ PAGES = ['olympus', 'home', 'phone']   # sections that are not agents: the Olymp
 # medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. Sections without a god
 # (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0. For Search (web/js/find.js): `does`,
 # one line that says what it is for (without it, the plugin's subtitle), and `found_by`, the plain words it is found by, the name it had
-# before 4.45.0 first ("Watch", "Study", "Approvals", "Backups", "Playground"). The page gets these in its state (core.js WORDS), so the
+# before 4.45.0 first ("Watch", "Study", "Approvals", "Backups", "Playground"). `go`: its button on Today, where "Open <name>" says too little. The page gets these in its state (core.js WORDS), so the
 # heading the server writes and the names the page writes come from one table.
 WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'found_by': ['Home', 'needs', 'news']},
          'argus': {'god': 'argus', 'name': 'Argus', 'does': 'Is everything running? Tasks, programs, drives and devices', 'found_by': ['Watch', 'jobs', 'services', 'errors', 'failed', 'logs', 'status', 'restart', 'pause']},
          'mentor': {'god': 'mentor', 'name': 'Mentor', 'does': 'Short lessons, and questions that help you remember them', 'found_by': ['Study', 'learn', 'cards', 'quiz', 'practice']},
          'throne': {'god': 'zeus', 'name': 'Zeus', 'does': 'New versions that wait for your yes', 'found_by': ['Approvals', 'approve', 'deploys', 'updates', 'install', 'undo']},
-         'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'found_by': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
+         'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'go': 'See backups', 'found_by': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
          'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'The game controllers that are connected, and what each can do', 'found_by': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
          'olympus': {'name': 'Olympus', 'does': 'A playground: powers, weather and seasons', 'found_by': ['Playground', 'lightning', 'sky', 'trees']},
          'phone': {'name': 'Phone alerts', 'does': 'What may buzz your phone, and which devices get it', 'found_by': ['notifications', 'push', 'messages', 'summary']},

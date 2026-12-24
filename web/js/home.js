@@ -42,9 +42,9 @@ const home = (() => {
   // belongs to; `n`: how many things the row stands for, so the line above counts what the bar counts (S.needs, made by server/needs.py).
   function needs() {
     const out = troubleItems().map(it => ({key: it.key, of: it.place, n: it.n, mark: icon(AGENT_KEYS.includes(it.agent) ? it.agent : 'argus'), level: it.level,
-      who: it.who, text: it.what, item: it, label: it.label || `Open ${wordOf('argus')}`, href: it.href}));
+      who: it.from, text: it.what, item: it, label: it.label || goLabel('argus'), href: it.href}));
     PLUGINS.forEach(p => { const s = STATUS[p.id], n = needCount(p.id); if (n) out.push({key: `needs-${p.id}`, of: p.id, n,
-      mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: saidBy(s, wordOf(p.id, p.name)), label: !s.silent && s.action || `Open ${wordOf(p.id, p.name)}`, href: url(p.id)}); });
+      mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: saidBy(s, wordOf(p.id, p.name)), label: !s.silent && s.action || goLabel(p.id), href: url(p.id)}); });
     return visible(out.map((n, i) => ({...n, id: n.of, at: i}))).sort((a, b) => needRank(a) - needRank(b) || a.at - b.at);
   }
   // a failed task's row: "Mark as known" (the owner's; core.js markKnown) beside the way to Argus, so a failure he already
@@ -52,12 +52,14 @@ const home = (() => {
   const knownBtn = it => { const j = it?.known && (S.jobs || []).find(x => x.job === it.known);
     return j && role() === 'owner' ? `<button type="button" class="knownbtn" data-sends data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>` : ''; };
   // a row's words: the first sentence at reading size, the rest under it a size smaller (visual review 2026-11-17: a four-line
-  // backup row pushed its button down a phone's screen); a row of one sentence stays as it is
-  const lead = t => { const s = String(t || ''), m = s.match(/^(.+?[.!?])\s+(\S[\s\S]*)$/); return m ? [m[1], m[2]] : [s, '']; };
+  // backup row pushed its button down a phone's screen). The first is the row's title, so it ends without a full stop (4.86.0)
+  const lead = t => { const s = String(t || ''), m = s.match(/^(.+?[.!?])\s+(\S[\s\S]*)$/); return (m ? [m[1], m[2]] : [s, '']).map((x, i) => i ? x : x.replace(/([^.])\.$/, '$1')); };
+  // under a broken thing's title: what else is known about it, one line each. What Argus did and what to do is on his page (4.86.0)
+  const more = it => [it.detail, it.told, it.also.length && `Also waiting for this drive: ${it.also.join(', ')}`, it.unsure].filter(Boolean);
   // one strong button on the page: the top row's main button is filled gold (its fix when it has one, else its way there);
   // every other row's buttons are outlined, the same size (argus.css ".need:not(.top)", the owner's call of 2026-11-17)
-  const row = (n, fresh, top) => { const [first, rest] = n.item ? [n.text, ''] : lead(n.text);
-    return `<li class="need ${n.level}${top ? ' top' : ''}${fresh ? ' fresh' : ''}" data-key="${esc(n.key)}"><span class="nmark">${n.mark}</span><div class="nb"><p><small>${esc(n.who)}${n.item?.when ? ` · ${esc(n.item.when)}` : ''}</small>${esc(first)}</p>${rest ? `<p class="ndetail">${esc(rest)}</p>` : ''}${n.item ? troubleLines(n.item) : ''}</div><div class="nacts">${n.item ? fixButton(n.item) : ''}<a class="go" href="${esc(n.href)}">${esc(n.label)}</a>${knownBtn(n.item)}</div></li>`; };
+  const row = (n, fresh, top) => { const [first, rest] = lead(n.text), under = [rest, ...(n.item ? more(n.item) : [])].filter(Boolean);
+    return `<li class="need ${n.level}${top ? ' top' : ''}${fresh ? ' fresh' : ''}" data-key="${esc(n.key)}"><span class="nmark">${n.mark}</span><div class="nb"><p><small>${esc(n.who)}${n.item?.when ? ` · ${esc(n.item.when)}` : ''}</small>${esc(first)}</p>${under.map(x => `<p class="ndetail">${esc(x)}</p>`).join('')}</div><div class="nacts">${n.item ? fixButton(n.item) : ''}<a class="go" href="${esc(n.href)}">${esc(n.label)}</a>${knownBtn(n.item)}</div></li>`; };
   // a line wraps only where a reader would expect it (no-break spaces): a " · " keeps its dot on the line before, so a wrapped
   // line never starts with "·", and a count keeps its word ("1 Steam virtual", never "1" at a line's end, 4.49.0)
   const keep = s => s.replace(/ · /g, '\u00a0· ').replace(/\b(\d+) (?=\p{L})/gu, '$1\u00a0');
@@ -71,7 +73,7 @@ const home = (() => {
       : (STATUS[e.id]?.silent || e.shown && STATUS[e.id]?.line) && !listed.has(e.id) && PLUGINS.some(p => p.id === e.id && p.kind === 'server') ? saidBy(STATUS[e.id], e.word) : '';
     const lines = tileList().map(e => ({...e, says: says(e)})).filter(e => e.says);
     return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 id="news-h">Sections</h2><ul class="newslist">${lines.map(e =>
-      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(e.says))}</span>${needSay(e.count)}</span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
+      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(e.says))}</span></span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
   }
   // the server's band: its name (now_name, from the server) in the name colour, the rest in the words colour; the same text
   // as before, so a line without that name (a learner, an older server) is drawn plain
@@ -86,7 +88,7 @@ const home = (() => {
     // Edit Today pressed in More on another page comes here as <base>/#edit: it opens once (the address loses the #edit)
     if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); if (role() === 'owner') return todayEdit.start(); }
     const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && (STATUS[p.id] === undefined || !STATUS[p.id]?.silent && aged(STATUS[p.id])));
-    const total = list.reduce((t, n) => t + n.n, 0);              // every failed task and every alert counts, as on the bar
+    const total = needTotal();                                    // the number on the bar: every failed task, alert and section that needs him
     // parts that did not answer may need him: sections (a quiet one never does), and Argus as the summary counts him (needs_now in
     // the server). Once what shows is old, it all speaks of then
     const silent = PLUGINS.filter(p => STATUS[p.id]?.silent && !isQuiet(p.id)).length + (S.unseen?.length ? 1 : 0);
