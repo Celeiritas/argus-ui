@@ -11,7 +11,7 @@ const TITLES = {configured: true, total: 12, sources: [...Array(12)].map((_, i) 
 async function open(b, at = '', w, h) {
   const p = await page(b, w, h);
   await p.route('**/api/ariad-node/pages', r => json(r, PAGES)); await p.route('**/api/ariad-node/tracker/all', r => json(r, PROJECTS));
-  await p.route('**/api/memory/library/catalog?title=*', r => json(r, /title=kite/i.test(r.request().url()) ? TITLES : {configured: true, total: 0, sources: []}));
+  await p.route('**/api/memory/library/catalog?title=*', r => json(r, /title=kite/i.test(r.request().url()) ? TITLES : /title=x$/.test(r.request().url()) ? {configured: true, total: 1, sources: [{id: 'x', title: 'Vitamin X', collection: 'Food'}]} : {configured: true, total: 0, sources: []}));
   await p.goto(BASE + at); await p.waitForTimeout(1200);
   await p.evaluate(() => { PLUGINS.push({id: 'ariad-node', kind: 'server', name: 'Ariad-Node', subtitle: 'Your projects and how they connect', icon: ''}); });
   return p;
@@ -30,6 +30,7 @@ async function finds(b) {
   for (const [words, name, href] of [['approvals', 'Zeus', '/throne'], ['Watch', 'Argus', '/argus'], ['backups', 'Mnemosyne', '/memory'], ['controllers', 'Daedalus', '/controllers'], ['email', 'Mail', '/mail'], ['recipes', 'Mealie', '/mealie'],
     ['playground', 'Olympus', '/olympus'], ['notifications', 'Phone alerts', '/phone'], ['downl', 'Hermes · Argus', '/hermes'], ['word li', 'Word list', '/ariad-node/words'], ['old lamp', 'Old lamp', '/ariad-node/tracker?project=old-lamp']]) {
     const [first] = await type(p, words); check(first?.word === name && first.href === href && first.on, `"${words}" finds ${name} first (${JSON.stringify(first)})`); }
+  const letter = await type(p, 'x'); check(letter.map(r => r.word).join() === 'Vitamin X' && await said(p) === '1 found.', `one letter is looked up in the titles too (${letter.map(r => r.word)}: "${await said(p)}")`);
   await p.locator('#findField').fill('zzqx'); await p.waitForTimeout(900);
   check(await said(p) === 'Nothing found for “zzqx”.' && !(await rows(p)).length, `nothing is said to be nothing ("${await said(p)}")`);
   const y = (await p.locator('#findField').boundingBox()).y, kites = await type(p, 'kite');
@@ -58,6 +59,8 @@ async function slash(b) {
   await p.goto(BASE + 'memory'); await p.waitForTimeout(1500); await p.keyboard.press('/');
   check(await focused(p) === 'lib-query' && await p.locator('#lib-query').inputValue() === '' && await box(p).isHidden(), '/ goes to the library\'s own field'); await p.keyboard.press('/'); check(await p.locator('#lib-query').inputValue() === '/', 'and types there');
   await p.keyboard.press('Control+k'); check(await box(p).isVisible(), 'Ctrl K searches everything, also from that field');
+  await p.goto(BASE + 'spartamelee'); await p.locator('#main iframe').waitFor(); await p.keyboard.press('/');
+  check(await focused(p) === 'IFRAME' && await box(p).isHidden(), '/ in a section that is a frame goes to the frame, which has its own keys'); await p.locator('#findOpen').click(); check(await box(p).isVisible(), 'and the button opens Search there');
   await p.close();
 }
 async function silent(b) {

@@ -4,12 +4,15 @@
 
 One Search for everything: what is this, and where is it?
 
-- **Ctrl K on every page**, a Search button at the end of the bar, and the first row of More on a phone. It finds places, projects and the titles in Mnemosyne's library, at most five of each, with how many there are.
+- **Ctrl K**, a Search button at the end of the bar, and the first row of More on a phone. It finds places, projects and the titles in Mnemosyne's library, at most five of each, with how many there are.
 - **By plain words too**: *approvals* finds Zeus, *backups* Mnemosyne, *email* Mail. Every result says in one line what it is for, and with nothing typed the window lists every place.
 - **It says what did not answer.** With Ariad-Node silent the places are still found, and *Nothing found* is only said when everything was looked at.
-- **/ goes to the room's own search field** where there is one, else to Search; in a text field it types a slash.
+- **/ goes to the room's own search field** where there is one, else to Search; in a text field it types a slash. Inside a framed page (a game, the library, a page of Ariad-Node) the keys belong to that page: use the Search button there.
+- **A title is found whatever its capitals and accents**, from the first letter, and the one that fits best comes first.
 - **A title opens in the library** at its own address (`memory?source=<id>`).
 - On a narrow bar one or two places more fold into More, to make room for the button. The order of the bar is as it was.
+- **A slow `systemctl` is not a broken one.** Since 4.84.0 everyone stopped waiting after 5 seconds, so one that takes 6 never gave an answer: a red row on Today, and a failure marked as known could buzz the phone. Now a page waits 7 seconds at most and then shows the answer before, up to a minute old; the daily summary and the phone wait for the real one; and only one question runs at a time.
+- **A plugin folder that was set aside** (`<id>.set-aside-<date>`) is no alarm.
 - Tests: `tests/find.test.js` (words, keys, focus, no motion, late and missing answers, phone, e-ink), and titles by their words in `tests/library_test.py`.
 
 ## 4.84.0 — 2026-12-24

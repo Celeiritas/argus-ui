@@ -195,7 +195,7 @@ name comes from the theme's agent (`WORDS` in `server/argus_ui.py`; `word_of()` 
 the bar and the rows), so another theme's god names it there. Sections with
 no god keep their own name (Spartamelee, Ariad-Node, the links). Buttons stay verb-first ("Open
 Argus"). Addresses and ids do not change (`/watch`, `throne`, `memory`); the plain words of before (Watch, Study, Approvals,
-Backups, Playground) are kept in `WORDS` as `was`, and Search finds a place by them.
+Backups, Playground) are kept in `WORDS` under `found_by`, with other words for the place, and Search finds it by them.
 - **On a phone (under 600 px)**: a bar at the bottom edge, in thumb reach, with five slots: Today, Argus, Mentor, Zeus and
   **More**. More opens a sheet from the bottom with every other place, the media, the links ("Other pages") and Settings
   (4.54.0, "One way to each place" above);
@@ -228,18 +228,22 @@ Backups, Playground) are kept in `WORDS` as `was`, and Search finds a place by t
   over from the slot you leave (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
 
 ## Search (4.85.0)
-One window finds everything (`web/js/find.js`), for the owner: **Ctrl K** on every page, the button at the end of the strip, the first row of More.
+One window finds everything (`web/js/find.js`), for the owner: **Ctrl K**, the button at the end of the strip, the first row of More.
 - **What it finds**, at most five of a kind, with how many there are: *Places* (every section, More's players and links, each
   agent's own page of tasks, Ariad-Node's pages), *Projects* (Ariad-Node's tracker, the archive too) and *Books and papers*
   (titles in Mnemosyne's catalog, `api/memory/library/catalog?title=`).
 - **Each result says in one line what it is.** A section's line is `does` in `WORDS` (`server/argus_ui.py`), else its plugin's
   `subtitle`; a project's is its next step. With nothing typed the window lists every place, to read what each is for.
-- **Plain words.** A place is found by its name, by the words in `was` (*approvals* finds Zeus, *backups* Mnemosyne) and by its
+- **Plain words.** A place is found by its name, by the words in `found_by` (*approvals* finds Zeus, *backups* Mnemosyne) and by its
   line. Each word typed has to begin a word there; a match in the name comes first. A new section gets its words in `WORDS`.
+- **Titles** are found whatever their capitals and accents, from the first letter typed. The title that is just what you typed comes
+  first, then those that begin with it, those with a word that begins so, and last those with it inside a word (*design* in *redesign*).
 - **What did not answer is said** (*Ariad-Node did not answer, so its pages and projects are not here.*), and *Nothing found*
   only when everything was looked at. The places need no server.
 - **/** goes to the room's own search field where there is one (`input[type=search]` in the page), else to Search. In a text
   field it types a slash, and a section that uses the key itself keeps it.
+- **Inside a frame the keys belong to the page in it** (a game, the library, a page of Ariad-Node): Ctrl K and / do not reach
+  LeafyGrove there. The Search button does, or a click outside the frame first. From outside, / puts the keyboard into the frame.
 - **Keys**: up and down choose, Enter opens, Escape closes and gives the keyboard back to where it was. The window opens
   without motion, and its field stands still while the results change.
 - A title opens in Mnemosyne's section (`memory?source=<id>`): that one work, with its details.
@@ -356,8 +360,10 @@ A page is right before any script runs, so nothing jumps while it opens.
   so an action always shows in the next state. The known marks, which decide what stays quiet, are always read anew, and
   the next state shows that same reading.
 - **A `systemctl` that hangs holds no page** (4.84.0). The tasks and the mode are each a `Reading` (`server/reading.py`): who asks
-  while it is being read waits for that answer, its error too, 5 seconds at most (`WAIT`), so nobody queues for an attempt of his
-  own and no connection is held for long. When the tasks gave no answer the mode is not asked for: it is unknown. A new question to
+  while it is being read waits for that answer, its error too, so nobody queues for an attempt of his own. A page waits 7 seconds at
+  most (`PAGE`), for the tasks and the mode together, so no connection is held for long; then it gets the answer before, when that is
+  less than a minute old (`OLD`) and nothing was done since. The daily summary, the known marks and the phone wait for the real
+  answer: slow is not broken. When the tasks gave no answer the mode is not asked for: it is unknown. A new question to
   `systemctl` that a page waits for goes through a `Reading` too.
 
 ## When the server does not answer (4.79.0)

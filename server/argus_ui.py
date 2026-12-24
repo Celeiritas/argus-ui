@@ -52,23 +52,23 @@ PAGES = ['olympus', 'home', 'phone']   # sections that are not agents: the Olymp
 # page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and whose
 # medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. Sections without a god
 # (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0. For Search (web/js/find.js): `does`,
-# one line that says what it is for (without it, the plugin's subtitle), and `was`, the plain words it is found by, the name it had before
-# 4.45.0 first ("Watch", "Study", "Approvals", "Backups", "Playground"). The page gets these in its state (core.js WORDS), so the
+# one line that says what it is for (without it, the plugin's subtitle), and `found_by`, the plain words it is found by, the name it had
+# before 4.45.0 first ("Watch", "Study", "Approvals", "Backups", "Playground"). The page gets these in its state (core.js WORDS), so the
 # heading the server writes and the names the page writes come from one table.
-WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'was': ['Home', 'needs', 'news']},
-         'argus': {'god': 'argus', 'name': 'Argus', 'does': 'Is everything running? Tasks, programs, drives and devices', 'was': ['Watch', 'jobs', 'services', 'errors', 'failed', 'logs', 'status', 'restart', 'pause']},
-         'mentor': {'god': 'mentor', 'name': 'Mentor', 'does': 'Short lessons, and questions that help you remember them', 'was': ['Study', 'learn', 'cards', 'quiz', 'practice']},
-         'throne': {'god': 'zeus', 'name': 'Zeus', 'does': 'New versions that wait for your yes', 'was': ['Approvals', 'approve', 'deploys', 'updates', 'install', 'undo']},
-         'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'was': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
-         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'The game controllers that are connected, and what each can do', 'was': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
-         'olympus': {'name': 'Olympus', 'does': 'A playground: powers, weather and seasons', 'was': ['Playground', 'lightning', 'sky', 'trees']},
-         'phone': {'name': 'Phone alerts', 'does': 'What may buzz your phone, and which devices get it', 'was': ['notifications', 'push', 'messages', 'summary']},
-         'mail': {'does': 'Your inbox, to read only', 'was': ['email', 'letters', 'messages']},
-         'mealie': {'does': 'The meals and recipes of this week', 'was': ['food', 'dinner', 'cooking', 'shopping']},
-         'mnemosyne-wall': {'does': 'Your whole library on its shelves', 'was': ['books', 'papers', 'reading']},
-         'ariad-node': {'was': ['map', 'threads', 'tracker', 'boards', 'notes', 'ideas', 'decisions']},
-         'chiron': {'does': 'Your workouts and how they go', 'was': ['training', 'gym', 'exercise', 'fitness']},
-         'spartamelee': {'does': 'Your fighting game, to play here', 'was': ['game', 'fighter']}}
+WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'found_by': ['Home', 'needs', 'news']},
+         'argus': {'god': 'argus', 'name': 'Argus', 'does': 'Is everything running? Tasks, programs, drives and devices', 'found_by': ['Watch', 'jobs', 'services', 'errors', 'failed', 'logs', 'status', 'restart', 'pause']},
+         'mentor': {'god': 'mentor', 'name': 'Mentor', 'does': 'Short lessons, and questions that help you remember them', 'found_by': ['Study', 'learn', 'cards', 'quiz', 'practice']},
+         'throne': {'god': 'zeus', 'name': 'Zeus', 'does': 'New versions that wait for your yes', 'found_by': ['Approvals', 'approve', 'deploys', 'updates', 'install', 'undo']},
+         'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'found_by': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
+         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'The game controllers that are connected, and what each can do', 'found_by': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
+         'olympus': {'name': 'Olympus', 'does': 'A playground: powers, weather and seasons', 'found_by': ['Playground', 'lightning', 'sky', 'trees']},
+         'phone': {'name': 'Phone alerts', 'does': 'What may buzz your phone, and which devices get it', 'found_by': ['notifications', 'push', 'messages', 'summary']},
+         'mail': {'does': 'Your inbox, to read only', 'found_by': ['email', 'letters', 'messages']},
+         'mealie': {'does': 'The meals and recipes of this week', 'found_by': ['food', 'dinner', 'cooking', 'shopping']},
+         'mnemosyne-wall': {'does': 'Your whole library on its shelves', 'found_by': ['books', 'papers', 'reading']},
+         'ariad-node': {'found_by': ['map', 'threads', 'tracker', 'boards', 'notes', 'ideas', 'decisions']},
+         'chiron': {'does': 'Your workouts and how they go', 'found_by': ['training', 'gym', 'exercise', 'fitness']},
+         'spartamelee': {'does': 'Your fighting game, to play here', 'found_by': ['game', 'fighter']}}
 # sections that changed their address: an old bookmark to <base>/pads lands on Controllers (renamed in 4.33.0); the agents the
 # 4.48.0 naming retired land where their work went (Heracles' workouts: Chiron; Hephaestus' workshop: Controllers, the section Daedalus names), the two
 # with no work on Today. A redirect only to a place that exists (an agent, a page or a plugin), and never over a plugin's id.

@@ -314,7 +314,7 @@ const sendersLook = () => $$('[data-sends]').forEach(b => {
 
 /* ---------- sections: one order for the phone's bottom bar, its More sheet and the wide screen's strip ---------- */
 // What each section is called (server/argus_ui.py WORDS): `god`, the theme's agent whose name and medallion it takes; `name`, the
-// name when the theme has no such agent; for Search (find.js) `does`, what it is for, and `was`, the plain words it is found by.
+// name when the theme has no such agent; for Search (find.js) `does`, what it is for, and `found_by`, the plain words it is found by.
 const WORDS = S?.words || {};
 // The owner's own Today (4.50.0, server/today.py, docs/home.md "Edit Today"): which tiles show, their order and names, Open's
 // links (shown, order, names, groups) and the sections that may remind him. Only his state carries it; a learner's page and
