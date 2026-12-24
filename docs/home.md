@@ -186,7 +186,8 @@ One list of places, in this order, drawn three ways (`sections()` and `drawNav()
 Ariad-Node**, any other plugin, then the links to other pages and anything "coming later".
 **A section that belongs to a god is called by the god's name, and only that, everywhere** (4.45.0; the owner: "I need it as
 the ONLY title"): the bar, the strip, the More sheet, its line on Today, its page heading and the "who" line of a row. The
-name comes from the theme's agent (`WORDS` and `wordOf()` in `core.js`), so another theme's god names it there. Sections with
+name comes from the theme's agent (`WORDS` in `server/argus_ui.py`; `word_of()` there for the heading, `wordOf()` in `core.js` for
+the bar and the rows), so another theme's god names it there. Sections with
 no god keep their own name (Spartamelee, Ariad-Node, the links). Buttons stay verb-first ("Open
 Argus"). Addresses and ids do not change (`/watch`, `throne`, `memory`); the plain words of before (Watch, Study, Approvals,
 Backups, Playground) are kept in `WORDS` as `was`, for the search the next build adds.
@@ -216,7 +217,8 @@ Backups, Playground) are kept in `WORDS` as `was`, for the search the next build
   Spartamelee, Ariad-Node and the links keep plain placeholder marks until the owner chooses.
 - **Keyboard**: every slot and row is a link or button, in reading order after the page; the current one has
   `aria-current="page"`; focus rings show.
-- **A press answers at once** (4.82.0): the place you press is marked on the bar while its page is still on the way.
+- **A press answers at once** (4.82.0): the place you press is marked on the bar while its page is still on the way. When that page has
+  not come after 5 seconds (you stopped it), the place you are on is marked again.
 - **Motion with meaning**: a section arrives with a 200 ms fade; when you press another section, the bar's gold marker slides
   over from the slot you leave (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
 
@@ -329,7 +331,9 @@ A page is right before any script runs, so nothing jumps while it opens.
 - **One question for all the tasks** (`tasks()`): the state asks `systemctl` for the names, then once for all of them, and once for the
   mode (docs/modes.md, its own memory of 2 seconds). It was three calls for each task. The answer is kept for 5 seconds
   (`ARGUS_TASKS_CACHE`), so a page and its sections share it, and forgotten with every POST and with a restart by Argus himself,
-  so an action always shows in the next state. The known marks, which decide what stays quiet, never use the kept answer.
+  so an action always shows in the next state. Who asks while it is being read waits for that answer, also when it is an error: a
+  `systemctl` that hangs never makes a queue of attempts. The known marks, which decide what stays quiet, are always read anew, and
+  the next state shows that same reading.
 
 ## When the server does not answer (4.79.0)
 Old news never looks new. `live` in `web/js/core.js` holds from when the state is (`since`: when it was asked for), whether what
@@ -354,7 +358,8 @@ after 20 seconds (`isOld()`).
 - **A page nobody sees** (another tab, a minimized window) asks for the state alone, about once a minute, and draws nothing: Argus
   still counts, and chimes when something newly fails. The weather waits too. Seen again, the page draws what it heard and asks at
   once. When nothing was heard for over 20 seconds (a locked phone runs no page at all), the line says so at once: *What you see is
-  from 9:41 PM. Asking again…*, and the marks and the heading are those of old news; the buttons stay on until two misses.
+  from 9:41 PM. Asking again…*, and the marks and the heading are those of old news; the buttons stay on until two misses. An
+  answer to a question from before the sleep is old news too.
 - **On the server** a section's status is asked one call at a time: the next one waits 6 seconds at most (`STATUS_WAIT`), then
   answers `failed`. A section that hangs so keeps one thread, not one more every 15 seconds.
 

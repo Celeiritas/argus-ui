@@ -20,6 +20,8 @@ async function places(b, w, h, only = Object.keys(PLACES)) {
     await p.goto(BASE + at, {waitUntil: 'commit'}); await p.locator('#toastAct').waitFor({state: 'attached'}); await p.waitForTimeout(400);
     const first = await top(p); go(); await p.waitForFunction(() => document.querySelector('#main').childElementCount, null, {timeout: 15000}); await p.waitForTimeout(1200);
     const last = await top(p), moved = await p.evaluate(() => window.moved);
+    // the heading is written by the server and the bar's word by the page, each by the same rule (word_of, wordOf)
+    if (at) { const word = await p.evaluate(() => sections().find(e => e.on)?.word); check(word === last.h1, `${name}: the bar calls it what the heading does ("${word}", "${last.h1}")`); }
     if (!first.line.trim()) first.line = last.line;           // kept free for the page: Today greets by the reader's clock, Phone alerts names the device
     if (PLACES[at]) check(first.h1 === PLACES[at], `${name}: the page says ${PLACES[at]} before any script runs ("${first.h1}")`);
     check(JSON.stringify(first) === JSON.stringify(last), `${name}: and the top stays as it was when they have run ${JSON.stringify(first)}${JSON.stringify(first) === JSON.stringify(last) ? '' : ' -> ' + JSON.stringify(last)}`);
@@ -41,9 +43,15 @@ async function press(b, w, h, bar) {
   check(await on() === 'mentor', `${w}: and stays marked when the bar is drawn again (${await on()})`);
   if (bar === '#tabs') { await atRest(p, '#tabbar');
     check(await p.evaluate(() => { const c = s => { const r = document.querySelector(s).getBoundingClientRect(); return r.left + r.width / 2; }; return Math.abs(c('.tabmark') - c('#tabs [data-id=mentor]')); }) < 2, `${w}: the marker went with it`); }
+  await p.locator(`${bar} [data-id=mentor]`).focus(); await p.waitForTimeout(5200); await p.evaluate(() => refresh()); await p.waitForTimeout(300);
+  check(await on() === 'home', `${w}: its page did not come: Today is marked again, as a screen reader heard all along (${await on()})`);
+  check(await p.evaluate(() => document.activeElement.dataset.id) === 'mentor', `${w}: and the keyboard is where it was`);
+  await go(); check(await on() === 'mentor', `${w}: pressed again, Mentor is marked`);
   await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
   check(await on() === 'home', `${w}: back on the page the browser kept, Today is marked again (${await on()})`);
   await go({ctrlKey: true}); check(await on() === 'home', `${w}: opened in a new tab, this page keeps its mark`);
+  if (bar === '#tabs') { await p.goto(BASE + 'mail'); await p.waitForTimeout(1500); await go(); const lit = await on(); await p.waitForTimeout(5200);
+    check(lit === 'mentor' && await p.locator('#tabs .on').count() === 1 && await p.locator('#tabs .more.on').count() === 1, `${w}: on a place inside More, More is marked again`); }
   check(p.errors.length === 0, `${w}: no page errors ${p.errors.join(' | ')}`);
   await p.close();
 }

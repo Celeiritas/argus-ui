@@ -7,7 +7,10 @@ The right page from the first moment. A section opened as Today, with the wrong 
 - **The server writes who a section is into the page** (docs/home.md "The first moment"): heading, the line under it, medallion, the tab's title and the layout are right before any script runs. At 1440 px the page moved by about 0.33 (layout shift) on every section but Argus's; now by less than 0.01. The names come from one table on the server; the page's own copy is gone.
 - **One question for all the tasks.** A state asks `systemctl` for the names, once for all the tasks and once for the mode, instead of three times for each task. The answer is kept for 5 seconds (`ARGUS_TASKS_CACHE`), so a page and its sections share it.
 - **An action always shows in the next state.** The kept answer is forgotten with every POST (Run, Pause, a deploy, Mark as known, the mode, Edit Today) and with a restart by Argus himself, also when a reading was on its way. Which failures stay quiet is never decided from it.
-- **A press on the bar marks the place at once**, while its page is still on the way.
+- **A `systemctl` that hangs takes no more connections than before.** Everyone who waits for the same reading gets its answer, the error too, and a failed one is not kept.
+- **A press on the bar marks the place at once**, while its page is still on the way. When that page does not come, the place you are on is marked again after 5 seconds.
+- **An answer from before the computer slept is old news**: the line stays until a newer answer comes.
+- **Mentor's *Show a hint* and *Show the answer*, offered when nothing was typed, are off too while the server is silent**; a press took the offer away and then failed.
 - Tests: `tests/first_paint.test.js` (every section before and after its scripts, at 1440, 390 and 2560 px, and the press), `tests/state_cache_test.py`, and the heading for each address, for a learner and behind `tailscale serve` in `tests/connect_test.py`.
 
 ## 4.81.0 — 2026-12-24

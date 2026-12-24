@@ -276,7 +276,7 @@ function mark(ok, old) {
 // The state asked for at `from` came, or not (`e`: why; what a page nobody sees misses counts for nothing). One miss says nothing about the server: refresh() asks again after a
 // second, and only when that one is missed too is the server called silent.
 function heard(from, e) {
-  if (!e) { live.since = Math.max(live.since, from); missed = 0; return mark(true, false); }
+  if (!e) { live.since = Math.max(live.since, from); missed = 0; return mark(true, isOld(live.since)); }   // asked for before a sleep: it came, and is old
   if (live.since > from || document.hidden) return;           // it has answered since
   if (!missed) { missed = Date.now(); setTimeout(refresh, 1000); return; }
   if (missed > from) return;                                  // asked before that first miss: it counts with it
@@ -579,7 +579,7 @@ function drawNav() {
   const open = more.find(e => e.on);   // you are on a place inside More: the More slot is the current one and names it
   put($('#tabs'), prim.map(tab).join('') + (more.length ? `<button class="tab more${open ? ' on' : ''}" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false"><span class="tabicon">${MORE_MARK}${badge(sumNeeds(more), 'tabcount')}</span><b>More</b>${open ? `<small>${esc(open.word)}</small><span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(sumNeeds(more))}</button>` : ''));
   $('#tabbar').style.setProperty('--slots', prim.length + (more.length ? 1 : 0));
-  fitRealms(); showGoing(); placeMarker();   // fitRealms fills the More sheet for whichever bar is showing
+  fitRealms(); if (going) showGoing(); placeMarker();   // fitRealms fills the More sheet for whichever bar is showing
 }
 // a section: a place of LeafyGrove or a section that opens elsewhere (Tactylos Studio); not Phone alerts, a media player or a link
 const isPlace = e => (!e.kind || e.section) && e.id !== 'phone';
@@ -615,16 +615,18 @@ function drawMore(strip) {
   // no second line naming the open page (only read out): it made More wider on that page alone, and the strip changed shape
   put(b, `${MORE_MARK}${badge(n, 'dot')}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(n)}</span>`);
 }
-// A press on the bar marks that place at once, while its page is on the way. When the browser brings this page back as it was
-// (Back), the marks are its own again.
-let going = '';
-const showGoing = () => going && [['#tabs', '#tabs .on'], ['#realms', '#realms .on,#realmMore.on']].forEach(([bar, marked]) => {
-  const to = $(`${bar} [data-id="${CSS.escape(going)}"]`);
-  if (to) { $$(marked).forEach(e => e.classList.remove('on')); to.classList.add('on'); }
+// A press on the bar marks that place at once, while its page is on the way. The place you are on is marked again when that page
+// did not come within 5 s (its loading was stopped), and when the browser brings this page back as it was (Back). Only the mark
+// moves: the bar is not drawn again, so the keyboard stays where it is.
+let going = '', goingEnds;
+const showGoing = () => [['#tabs', '#tabs .more'], ['#realms', '#realmMore']].forEach(([bar, more]) => {
+  const to = going ? $(`${bar} [data-id="${CSS.escape(going)}"]`) : $(`${bar} [aria-current]`) || $(more);
+  if (to) { $$(`${bar} .on,${more}.on`).forEach(e => e.classList.remove('on')); to.classList.add('on'); }
 });
+const goTo = id => { going = id; clearTimeout(goingEnds); if (id) goingEnds = setTimeout(goTo, 5000, ''); showGoing(); placeMarker(); };
 document.addEventListener('click', e => { const a = e.target.closest('#tabs a,#realms a:not(.link)');
-  if (a && !e.defaultPrevented && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) { going = a.dataset.id; showGoing(); placeMarker(); } });
-addEventListener('pageshow', e => { if (e.persisted && going) { going = ''; drawn.tabs = drawn.realms = null; drawNav(); } });
+  if (a && !e.defaultPrevented && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) goTo(a.dataset.id); });
+addEventListener('pageshow', e => { if (e.persisted && going) goTo(''); });
 // the bar's marker sits over the current slot, and slides over from the one it was on, here or on the page you left (200 ms)
 function placeMarker() {
   const bar = $('#tabbar'), m = $('.tabmark', bar), on = bar.querySelector('.tab.on');

@@ -180,6 +180,19 @@ async function backLostOne(b) {
   check(n > 1 && await line(p).isHidden() && !(await linesSaid(p)).some(t => /does not answer/.test(t)), `back, and one request is lost: no outage, and the next one a second later (${JSON.stringify(await linesSaid(p))})`);
   await p.close();
 }
+// a question asked before the sleep is answered after it, and the one asked at once does not come: that answer is as old as its question
+async function backLate(b) {
+  const p = await page(b, 390, 844); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
+  const out = []; await p.route('**/api/state', r => { out.push(r); }); await p.evaluate(() => { refresh(); }); await p.waitForTimeout(300);
+  await p.evaluate(() => { const now = Date.now; Date.now = () => now() + 3 * 3600000; }); await hide(p, false); await p.waitForTimeout(300);
+  check(out.length === 2 && ASKING.test(await line(p).textContent()), `awake, and asked again (${out.length} on their way)`);
+  await out[0].continue(); await p.waitForTimeout(1500);
+  check(ASKING.test(await line(p).textContent()) && await line(p).isVisible() && await p.evaluate(() => live.old), `the answer from before the sleep is old news ("${await line(p).textContent()}")`);
+  check(/^\d+ things? needed you at \d{1,2}:\d\d [AP]M/.test(await heading(p)), `and the heading speaks of then ("${await heading(p)}")`);
+  await out[1].continue(); await p.waitForTimeout(1500);
+  check(await line(p).isHidden() && /^\d+ things? needs? you/.test(await heading(p)), `the next answer is the news of now ("${await heading(p)}")`);
+  await p.close();
+}
 async function backPart(b) {
   const p = await away(b, calm); check(await heading(p) === 'Nothing needs you', 'calm before');
   await p.route('**/api/throne/status', hang); await hide(p, false); await p.waitForTimeout(1500);
@@ -222,6 +235,11 @@ const goSilent = async p => { await p.route(API, r => r.abort()); await p.evalua
 async function sends(b) {
   const p = await page(b); await p.goto(BASE + 'mentor'); await p.waitForTimeout(2000); await p.locator('#shelf summary').click();
   await goSilent(p); await off(p, '#mpanel [data-pin]', "Mentor's Pin"); await p.unroute(API);
+  // nothing typed: a hint is offered first; the offer stays while the server is silent
+  await p.evaluate(() => { localStorage.setItem('mentor-view', 'practice'); }); await p.reload(); await p.waitForTimeout(1500);
+  await p.selectOption('#mdeck', 'psych-design'); await p.waitForTimeout(500); await p.locator('#checkBtn').click(); await p.locator('#offer').waitFor({timeout: 3000});
+  await goSilent(p); await off(p, '#offerHint', "Mentor's Show a hint"); await off(p, '#offerAns', "Mentor's Show the answer");
+  check(await p.locator('#offer').isVisible(), 'and the offer stays, for when the server is back'); await p.unroute(API);
   await p.goto(BASE + 'memory'); await p.waitForTimeout(2000); await p.locator('#lib-bin').click(); await p.waitForTimeout(500);
   await goSilent(p); await off(p, '#bin-upload', "the bin's Upload files"); await p.unroute(API);
   await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => { window.undone = 0; toast('Marked.', {label: 'Undo', fn: () => { window.undone++; }}); });
@@ -232,5 +250,5 @@ async function sends(b) {
 }
 run(async b => {
   await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), hidden(b), sends(b)]);
-  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backPart(b), slowPart(b), onPlugin(b)]);
+  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backLate(b), backPart(b), slowPart(b), onPlugin(b)]);
 });

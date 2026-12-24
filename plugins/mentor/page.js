@@ -401,7 +401,7 @@
       e.preventDefault();
       // a blank "Show answer" first offers a hint (one click either way); thinking it is an answer, so no offer then
       if (!c.think && !typed() && M.hints === 0 && !$('#offer')) {
-        $('#hints').insertAdjacentHTML('beforeend', `<div class="hint offer" id="offer"><p>Try a hint first?</p><div class="row"><button type="button" class="primary" id="offerHint">Show a hint</button><button type="button" id="offerAns">Show the answer</button></div></div>`);
+        $('#hints').insertAdjacentHTML('beforeend', `<div class="hint offer" id="offer"><p>Try a hint first?</p><div class="row"><button type="button" class="primary" id="offerHint" data-sends>Show a hint</button><button type="button" id="offerAns" data-sends>Show the answer</button></div></div>`);
         $('#offerHint').onclick = () => { $('#offer').remove(); hint(); }; $('#offerAns').onclick = () => { $('#offer').remove(); hint(4); };
         $('#offerHint').focus(); return;
       }
