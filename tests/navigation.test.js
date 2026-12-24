@@ -4,11 +4,10 @@
 //     off-site copy above a skipped workout); one strong button: only the top need's main button is filled gold, every
 //     other need's buttons (and Mark as known) outlined with the frost edge, 44 px or more, readable, with a visible focus ring; one line per section with news,
 //     each ending in the chevron, 44 px or more;
-//   the phone's bottom bar: Today, Argus, Mentor, Zeus, More;
-//   the computer's top bar: the sections, the one that opens elsewhere (links.json "section": true, here a placeholder
-//     "Studio Test") right after Zeus and on the bar itself, with the opens-elsewhere mark; never a media player or a plain
-//     link;
-//   More, top to bottom: the sections the bar leaves out (each with its live line, and its count when it needs you), Media,
+//   the phone's bottom bar: Today, Ariad-Node, Mnemosyne, Mentor, More (4.86.0);
+//   the computer's top bar: Today, Ariad-Node, Mnemosyne, Mentor, Argus, Zeus, the one that opens elsewhere (links.json "section":
+//     true, here a placeholder "Studio Test") with its mark, Olympus; never another section, a media player or a plain link;
+//   More, top to bottom: the sections the bar leaves out (each with its live line), Media,
 //     Other pages, then Settings: Phone alerts, Mute sounds (a phone; the strip has its own), Wallpaper, Edit Today.
 // The fixture: two players and two links (placeholders, written to the test HOME and removed after), Mnemosyne and Chiron
 // asking for him through routes; a failed task from tests/fixtures (Hermes) stays, so a broken thing leads.
@@ -90,14 +89,14 @@ run(async b => {
       // ---- the bars ----
       if (phone) {
         const tabs = await p.locator('#tabs .tab:not(.more) b').allTextContents();
-        check(JSON.stringify(tabs) === '["Today","Argus","Mentor","Zeus"]' && await p.locator('#tabs .tab.more').count() === 1, `${w}: the bottom bar is Today, Argus, Mentor, Zeus, then More (${tabs.join(', ')})`);
+        check(JSON.stringify(tabs) === '["Today","Ariad-Node","Mnemosyne","Mentor"]' && await p.locator('#tabs .tab.more').count() === 1, `${w}: the bottom bar is Today, Ariad-Node, Mnemosyne, Mentor, then More (${tabs.join(', ')})`);
         check(await p.locator('.realms').isHidden(), `${w}: no top bar on a phone`);
       } else {
         const pills = await p.locator('#realms a.realm').evaluateAll(es => es.map(e => ({id: e.dataset.id, word: e.querySelector('b')?.textContent, link: e.classList.contains('link'),
           sr: e.querySelector('.sr')?.textContent || '', over: e.classList.contains('over'), shown: !!e.offsetWidth})));
         const zi = pills.findIndex(x => x.id === 'throne'), st = pills[zi + 1] || {};
-        check(zi >= 0 && st.word === 'Studio Test' && st.link && /opens another page/.test(st.sr) && !st.over && st.shown,
-          `${w}: the section that opens elsewhere sits right after Zeus, on the top bar itself (not folded into More), with the opens-elsewhere mark (${pills.map(x => x.word + (x.over ? ' (in More)' : '')).join(', ')})`);
+        check(pills.map(x => x.id.replace(/-\d$/, '')).join() === 'home,ariad-node,memory,mentor,argus,throne,link,olympus' && st.word === 'Studio Test' && st.link && /opens another page/.test(st.sr) && (w < 1440 || pills.every(x => x.shown)),
+          `${w}: the bar's places in the owner's order, the section that opens elsewhere right after Zeus with its mark, all in sight from 1440 px (${pills.map(x => x.word + (x.over ? ' (in More)' : '')).join(', ')})`);
         check(!pills.some(x => /Jellyfin|Audiobookshelf|Notes/.test(x.word)), `${w}: no media player and no plain link on the top bar`);
       }
 
@@ -116,17 +115,18 @@ run(async b => {
       check(sets.length === wantSets.length && wantSets.every((x, i) => typeof x === 'string' ? sets[i] === x : x.test(sets[i])), `${w}: Settings holds ${sets.join(', ')}`);
       const secs = await p.locator('#moreList .srow').evaluateAll(es => es.map(e => ({id: e.dataset.id, word: e.querySelector('b')?.textContent, line: e.querySelector('small')?.textContent || '', dot: !!e.querySelector('.tabcount')})));
       if (phone) {
-        check(!secs.some(x => ['home', 'argus', 'mentor', 'throne'].includes(x.id)) && secs[secs.length - 1]?.word === 'Studio Test', `${w}: More's sections are the ones off the bar, Studio Test last (${secs.map(x => x.word).join(', ')})`);
+        check(!secs.some(x => ['home', 'ariad-node', 'memory', 'mentor'].includes(x.id)) && secs[secs.length - 1]?.word === 'Studio Test', `${w}: More's sections are the ones off the bar, Studio Test last (${secs.map(x => x.word).join(', ')})`);
         check(secs.length >= 3 && secs.every(x => x.line.trim()), `${w}: each section row says its live line (${secs.map(x => `${x.word}: ${x.line}`).join(' | ')})`);
-        const mem = secs.find(x => x.id === 'memory');
-        check(!!mem && mem.dot && /no copy outside/.test(mem.line), `${w}: Mnemosyne's row has its dot and her line ("${mem && mem.line}")`);
+        const zeus = secs.find(x => x.id === 'throne');
+        check(!!zeus && /deploy waiting/.test(zeus.line) && secs.every(x => !x.dot), `${w}: Zeus's row says what waits, without a second number ("${zeus && zeus.line}")`);
         await shot(p, 'nav-phone-more');
         // the sheet's bottom: Media, Other pages and Settings (a picture for the owner's review)
         await p.evaluate(() => { const m = document.getElementById('moreSheet'); m.scrollTop = m.scrollHeight; }); await p.waitForTimeout(200);
         await shot(p, 'nav-phone-more-settings');
       } else {
         const folded = await p.locator('#realms .realm.over').evaluateAll(es => es.map(e => e.dataset.id));
-        check(JSON.stringify(secs.map(x => x.id).sort()) === JSON.stringify([...folded].sort()), `${w}: More's sections are exactly the pills folded off the strip (${folded.join(' ') || 'none'})`);
+        const rest = await p.evaluate(() => sections().filter(e => isPlace(e) && !onStrip(e)).map(e => e.id));
+        check(rest.includes('controllers') && rest.includes('spartamelee') && secs.map(x => x.id).join() === [...folded, ...rest].join(), `${w}: More's sections are the pills folded off the strip, then every section that is never on it (${secs.map(x => x.id).join(' ')})`);
         if (w === 1440) await shot(p, 'nav-1440-more');
       }
       // name each small one with its size (it failed once at 1024, 4.70.0, without saying which)
@@ -137,33 +137,6 @@ run(async b => {
       check(await p.waitForFunction(() => !document.getElementById('moreSheet').open && document.activeElement?.matches('[data-more]'), null, {timeout: 3000}).then(() => true, () => false), `${w}: Esc closes More, focus back on More`);
       check(p.errors.length === 0, `${w}: no page errors ${p.errors.join(' | ')}`);
       await p.close();
-    }
-
-    // ---- 1920 x 1080 with a real host's count: ten sections and the studio (the owner, 2026-11-16: the studio joins the top
-    // bar and the weather may leave it). The fixture has more plugins than a host, so the last ones are left out of the page's
-    // state until the strip holds 11 pills (as tests/layout.test.js does). Pill widths follow the names, so with the real
-    // names the cut-off can move by a section either way; the check names what it saw.
-    {
-      const REAL = 10, wp = await page(b, 1920, 1080);
-      let drop = 0;
-      const trim = j => { if (drop && Array.isArray(j.plugins)) j.plugins = j.plugins.slice(0, Math.max(0, j.plugins.length - drop)); return j; };
-      await wp.route(u => /\/home$/.test(new URL(u).pathname), settle(async r => { const res = await r.fetch();
-        const body = (await res.text()).replace(/(const INIT = )(\{.*?\})(;<\/script>)/s, (m, a, j, z) => a + JSON.stringify(trim(JSON.parse(j))).replace(/<\//g, '<\\/') + z);
-        const headers = {...res.headers()}; delete headers['content-length'];
-        await r.fulfill({status: res.status(), headers, body}); }));
-      await wp.route('**/api/state*', settle(async r => { const res = await r.fetch(); await r.fulfill({response: res, json: trim(await res.json())}); }));
-      const pills = async () => { await wp.goto(BASE + 'home'); await settled(wp); await wp.evaluate(() => document.fonts.ready); await wp.waitForTimeout(300);
-        return wp.locator('#realms .realm').count(); };
-      for (drop = 0; await pills() > REAL + 1 && drop < 40; drop++);
-      const bar = await wp.evaluate(() => { const ps = [...document.querySelectorAll('#realms .realm')], s = document.querySelector('#realms .realm.link'), r = document.querySelector('.realms');
-        return {n: ps.length, word: s?.querySelector('b')?.textContent, over: s?.classList.contains('over'), shown: !!s?.offsetWidth, bare: r.classList.contains('bare'), compact: r.classList.contains('compact'),
-          afterZeus: !!s && s.previousElementSibling?.dataset.id === 'throne',
-          folded: ps.filter(e => e.classList.contains('over')).map(e => e.querySelector('b')?.textContent)}; });
-      check(bar.n === REAL + 1 && bar.word === 'Studio Test' && bar.afterZeus && bar.shown && !bar.over,
-        `1920, ${bar.n} pills (${REAL} sections and the studio): Studio Test is on the top bar itself right after Zeus${bar.afterZeus ? '' : ' (NOT after Zeus)'}, not folded into More (weather ${bar.bare ? 'off the strip' : 'on the strip'}, second lines ${bar.compact ? 'hidden' : 'shown'}${bar.folded.length ? ', in More: ' + bar.folded.join(', ') : ''})`);
-      await shot(wp, 'nav-1920-bar');
-      check(wp.errors.length === 0, `1920 trimmed: no page errors ${wp.errors.join(' | ')}`);
-      await wp.close();
     }
 
     // ---- calm: the phone's Today when nothing needs him, and a 375 px phone ----

@@ -12,7 +12,7 @@ async function fixture(p, calm) {
     if (!(j.media || []).length && !(j.links || []).length) Object.assign(j, OPEN);
     if (calm) { (j.jobs || []).forEach(x => { if (x.state === 'failed') x.state = 'running'; delete x.works; }); (j.watch || []).forEach(w => { if (w.works === false) w.works = true; }); j.alerts = []; j.needs = []; }
     await r.fulfill({response: res, json: j}); }));
-  if (calm) await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
+  if (calm) await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: '', ...(/mnemosyne-wall/.test(r.request().url()) ? {line: null} : {})}}); }));
 }
 // ten things that happened, newest first, for "What happened lately"
 const EVENTS = {since: new Date(Date.now() - 864e5).toISOString(), events: Array.from({length: 10}, (_, i) => ({at: new Date(Date.now() - (i + 1) * 6e5).toISOString(), level: 'good', title: `Event ${i + 1}`}))};

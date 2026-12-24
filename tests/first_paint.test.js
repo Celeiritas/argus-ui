@@ -44,7 +44,7 @@ async function press(b, w, h, bar) {
   await p.evaluate(() => { drawn.tabs = drawn.realms = null; drawNav(); });
   check(await on() === 'mentor', `${w}: and stays marked when the bar is drawn again (${await on()})`);
   if (bar === '#tabs') { await atRest(p, '#tabbar');
-    check(await p.evaluate(() => { const c = s => { const r = document.querySelector(s).getBoundingClientRect(); return r.left + r.width / 2; }; return Math.abs(c('.tabmark') - c('#tabs [data-id=mentor]')); }) < 2, `${w}: the marker went with it`); }
+    check(await p.locator('#tabs [data-id=mentor]').evaluate(e => getComputedStyle(e, '::before').backgroundColor) === 'rgb(43, 181, 160)', `${w}: the teal line went with it`); }
   await p.locator(`${bar} [data-id=mentor]`).focus(); await p.waitForTimeout(5200); await p.evaluate(() => refresh()); await p.waitForTimeout(300);
   check(await on() === 'home', `${w}: its page did not come: Today is marked again, as a screen reader heard all along (${await on()})`);
   check(await p.evaluate(() => document.activeElement.dataset.id) === 'mentor', `${w}: and the keyboard is where it was`);
@@ -52,11 +52,11 @@ async function press(b, w, h, bar) {
   await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
   check(await on() === 'home', `${w}: back on the page the browser kept, Today is marked again (${await on()})`);
   await go({ctrlKey: true}); check(await on() === 'home', `${w}: opened in a new tab, this page keeps its mark`);
-  // a place that is on the strip only because you are on it: folded away when the strip was measured during the press, it comes back with its mark
-  if (bar === '#realms') { await p.setViewportSize({width: 900, height: 900}); await p.goto(BASE + 'mail'); await p.waitForTimeout(1500);
-    const there = () => p.locator('#realms [data-id=mail]').isVisible(), before = await there(); await go(); await p.evaluate(() => fitRealms()); const during = await there();
+  // a place that is on a narrow strip only because you are on it: folded away when the strip was measured during the press, it comes back with its mark
+  if (bar === '#realms') { await p.setViewportSize({width: 900, height: 900}); await p.goto(BASE + 'olympus'); await p.waitForTimeout(1500);
+    const there = () => p.locator('#realms [data-id=olympus]').isVisible(), before = await there(); await go(); await p.evaluate(() => fitRealms()); const during = await there();
     await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
-    check(before && !during && await there() && await on() === 'mail', `${w}: the place you are on is in sight again (${before}, ${during}, ${await there()}, ${await on()})`); }
+    check(before && !during && await there() && await on() === 'olympus', `${w}: the place you are on is in sight again (${before}, ${during}, ${await there()}, ${await on()})`); }
   if (bar === '#tabs') { await p.goto(BASE + 'mail'); await p.waitForTimeout(1500); await go(); const lit = await on(); await p.waitForTimeout(5200);
     check(lit === 'mentor' && await p.locator('#tabs .on').count() === 1 && await p.locator('#tabs .more.on').count() === 1, `${w}: on a place inside More, More is marked again`); }
   check(p.errors.length === 0, `${w}: no page errors ${p.errors.join(' | ')}`);

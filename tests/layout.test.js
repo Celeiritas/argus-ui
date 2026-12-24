@@ -40,7 +40,7 @@ run(async b => {
   const d = await page(b, 1920, 1080); await d.goto(BASE + 'home'); await settled(d); await d.waitForTimeout(300);
   const dbar = await box(d, '.realms'), dn = await box(d, '.home .needs'), dp = await box(d, '.home .news'), dm = await box(d, 'main');
   check(dbar.y === 0 && dbar.w >= 1900, '16:9: the sections bar stays across the top');
-  check(dp.y > dn.y && Math.abs(dn.x - dm.x - 16) < 2, '16:9: Today lines up with the page edge (no second gutter), the sections\' lines under the rows');
+  check(dp.y > dn.y && Math.abs(dn.x - (dm.x + dm.w / 2 - dn.w / 2)) < 2, '16:9: Today stands in the middle of the page (4.86.0), the sections\' lines under the rows');
   await d.goto(BASE + 'argus'); await d.locator('.card').first().waitFor();
   check((await box(d, '.argus')).w <= 1080 * 0.22 + 1, '16:9: Argus is at most about a fifth of the height');
   await shot(d, 'layout-1920-home');
@@ -74,9 +74,9 @@ run(async b => {
       const t = await strip(lp);
       check(!t.over.includes(last) && await lp.locator(`#realms a.realm.on[data-id="${last}"]`).isVisible() && t.row && t.inside && t.clear, `${w} x ${h}: on a place that folds elsewhere (${last}), its pill stays on the strip, marked current`);
     }
-    if (w === 1024) check(await lp.locator('#realms').getByRole('link', {name: /^Argus(?![a-z])/}).count() === 1
+    if (w === 1024) check(await lp.locator('#realms').getByRole('link', {name: /^Mnemosyne$/}).count() === 1
       && (!s.compact || await lp.locator('#realms .realm small').evaluateAll(es => es.every(e => getComputedStyle(e).clipPath !== 'none'))),
-      `1024: the Argus pill is named by the god alone (4.45.0); a second line (a link's, a coming one's) hidden here is still read out (compact: ${s.compact})`);
+      `1024: Mnemosyne's pill is named by the god alone (4.45.0); a second line (a link's, a coming one's) hidden here is still read out (compact: ${s.compact})`);
     await shot(lp, `layout-${w}-home`);
     check(lp.errors.length === 0, `${w} x ${h}: no page errors ` + lp.errors.join(' | '));
     await lp.close();
@@ -86,55 +86,24 @@ run(async b => {
   // 1920 x 1080, after the review of the first draft of 4.44.0: Today says the weather once (under the name; the strip's goes
   // there), and the strip keeps one shape from page to page (More naming the open page made it wider on Phone alerts alone,
   // and every second line went)
-  // How many sections fit beside the weather (review of 4.53.0, M1) is checked by count, never by leaving a section out by
-  // name. The strip's pills are counted; to reach a count, plugins are left out from the end of the page's list (whatever
-  // their names) in the state inlined in the page (server/argus_ui.py: `const INIT = {...};`) and in api/state.
-  // REAL = the pills a real host has today: Today, Argus, Mentor, Zeus, Mnemosyne, Olympus, Controllers, Spartamelee,
-  // Ariad-Node (the live sections, ops notes of 2026-11-13) and Mealie (4.53.0). At REAL the weather must stay on the strip.
-  // REAL + 1 is the next section (Chiron is planned) and is only noted, not checked: in CI (run 44039628065, 2026-11-17)
-  // the fixture's 11 pills hide the weather on Watch and Phone alerts, because fitRealms() hides second lines and the
-  // weather first, as written. OPEN QUESTION for the owner: when an 11th section joins, may the weather leave the strip
-  // at 1920 px, or should the strip shrink something else first? Pill widths follow the names, so with real names the
-  // cut-off can move by a section either way; the "note" line says what each run saw.
+  // The bar holds the same places whatever a host has installed (4.86.0), so there is room for the weather beside them.
   {
-    const REAL = 10;
-    const wp = await page(b, 1920, 1080);
-    let drop = 0;
-    const trim = j => { if (drop && Array.isArray(j.plugins)) j.plugins = j.plugins.slice(0, Math.max(0, j.plugins.length - drop)); return j; };
+    const wp = await page(b, 1920, 1080), shape = {}, wx = {};
     await wp.route('**/api/sky', r => r.fulfill({json: {sky: 'rain', desc: 'Light rain', is_day: true, temp: 48, unit: 'F', precip: 1, clouds: 90, wind: 10,
       south: false, at: Math.floor(Date.now() / 1000), source: 'Open-Meteo'}}));
-    await wp.route(u => /\/(home|argus|phone)$/.test(new URL(u).pathname), async r => { const res = await r.fetch();
-      const body = (await res.text()).replace(/(const INIT = )(\{.*?\})(;<\/script>)/s, (m, a, j, z) => a + JSON.stringify(trim(JSON.parse(j))).replace(/<\//g, '<\\/') + z);
-      const headers = {...res.headers()}; delete headers['content-length'];
-      await r.fulfill({status: res.status(), headers, body}); });
-    await wp.route('**/api/state', async r => { const res = await r.fetch(); await r.fulfill({response: res, json: trim(await res.json())}); });
-    const pills = async () => { await wp.goto(BASE + 'home'); await settled(wp); return wp.locator('#realms .realm').count(); };
-    const look = async () => {          // the three pages at the current count: the weather, and the strip's shape
-      const shape = {}, wx = {};
-      for (const where of ['home', 'argus', 'phone']) {
-        await wp.goto(BASE + where); if (where === 'home') await settled(wp);
-        await wp.waitForFunction(() => document.getElementById('wxText').textContent.trim(), null, {timeout: 5000}).catch(() => {});
-        if (where === 'home') await wp.locator('#sub', {hasText: 'Light rain'}).waitFor({timeout: 3000}).catch(() => {});
-        await wp.waitForTimeout(300);
-        const s = await strip(wp);
-        wx[where] = await wp.evaluate(() => [document.getElementById('wxText').offsetWidth > 0, /Light rain/.test(document.getElementById('sub').textContent)]);
-        const xs = await wp.evaluate(() => [...document.querySelectorAll('#realms .realm')].filter(e => e.offsetWidth).map(e => Math.round(e.getBoundingClientRect().left)));
-        shape[where] = {compact: s.compact, over: s.over.join(' '), xs: xs.join(' ')};
-      }
-      return {shape, wx, same: ['argus', 'phone'].every(k => JSON.stringify(shape[k]) === JSON.stringify(shape.home))};
-    };
-    for (const n of [REAL + 1, REAL]) {
-      for (drop = 0; await pills() > n && drop < 40; drop++);
-      const got = await wp.locator('#realms .realm').count(), {shape, wx, same} = await look();
-      if (n > REAL) {
-        console.log(`  note 1920 x 1080, ${got} sections (one more than a real host today): the weather is on the strip on Watch: ${wx.argus[0]}, on Phone alerts: ${wx.phone[0]}; second lines ${shape.argus.compact ? 'hidden' : 'shown'} (open question for the owner when false)`);
-        continue;
-      }
-      check(got === n, `1920 x 1080: the strip holds ${n} sections for this check (${got}, ${drop} of the fixture's plugins left out from the end)`);
-      check(!wx.home[0] && wx.home[1], `1920 x 1080, ${n} sections: Today says the weather once, under the name (on the strip: ${wx.home[0]}, under the name: ${wx.home[1]})`);
-      for (const where of ['argus', 'phone']) check(wx[where][0], `1920 x 1080, ${n} sections: on ${where} the weather is on the strip (${wx[where][0]})`);
-      check(same && !shape.home.compact, `1920 x 1080, ${n} sections: the strip has one shape on Today, Argus and Phone alerts, second lines shown (${JSON.stringify(shape)})`);
+    for (const where of ['home', 'argus', 'phone']) {
+      await wp.goto(BASE + where); if (where === 'home') await settled(wp);
+      await wp.waitForFunction(() => document.getElementById('wxText').textContent.trim(), null, {timeout: 5000}).catch(() => {});
+      if (where === 'home') await wp.locator('#sub', {hasText: 'Light rain'}).waitFor({timeout: 3000}).catch(() => {});
+      await wp.waitForTimeout(300);
+      const s = await strip(wp);
+      wx[where] = await wp.evaluate(() => [document.getElementById('wxText').offsetWidth > 0, /Light rain/.test(document.getElementById('sub').textContent)]);
+      const xs = await wp.evaluate(() => [...document.querySelectorAll('#realms .realm')].filter(e => e.offsetWidth).map(e => Math.round(e.getBoundingClientRect().left)));
+      shape[where] = {compact: s.compact, over: s.over.join(' '), xs: xs.join(' ')};
     }
+    check(!wx.home[0] && wx.home[1], `1920 x 1080: Today says the weather once, under the name (on the strip: ${wx.home[0]}, under the name: ${wx.home[1]})`);
+    for (const where of ['argus', 'phone']) check(wx[where][0], `1920 x 1080: on ${where} the weather is on the strip (${wx[where][0]})`);
+    check(['argus', 'phone'].every(k => JSON.stringify(shape[k]) === JSON.stringify(shape.home)) && !shape.home.compact && !shape.home.over, `1920 x 1080: the strip has one shape on Today, Argus and Phone alerts, every place in sight (${JSON.stringify(shape)})`);
     await wp.close();
   }
 
@@ -157,12 +126,13 @@ run(async b => {
     }
     await q.close();
   }
-  // the phone bar's More names the open place in full: "Phone alerts" was cut to "Phone ale…" at 360 px (review of 4.44.0)
+  // the phone's bar has one shape on every page (4.86.0): the name of an open place inside More is read out, not drawn
   for (const [w, h] of [[360, 800], [375, 812]]) {
-    const q = await page(b, w, h); await q.goto(BASE + 'phone'); await q.locator('#tabs .more.on small').waitFor();
-    await q.evaluate(() => document.fonts.ready);
-    const fit = await q.evaluate(() => { const e = document.querySelector('#tabs .more.on small'); return {text: e.textContent, need: e.scrollWidth, has: e.clientWidth}; });
-    check(fit.text === 'Phone alerts' && fit.need <= fit.has, `${w} x ${h}: the phone bar's More says "${fit.text}" in full (${fit.need} px of text in ${fit.has} px)`);
+    const q = await page(b, w, h), xs = [];
+    for (const at of ['home', 'phone', 'argus']) { await q.goto(BASE + at); await q.locator('#tabs .more').waitFor(); await q.evaluate(() => document.fonts.ready);
+      xs.push(await q.evaluate(() => [...document.querySelectorAll('#tabs .tab')].map(e => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)}+${Math.round(r.width)}`; }).join(' ')));
+      if (at === 'phone') check(/Phone alerts is open/.test(await q.locator('#tabs .more.on').textContent()), `${w} x ${h}: on Phone alerts, More is the current one and a screen reader hears the name`); }
+    check(new Set(xs).size === 1, `${w} x ${h}: the phone's bar has one shape on every page (${xs[0]})`);
     await q.close();
   }
 

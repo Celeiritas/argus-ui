@@ -17,10 +17,11 @@ const settled = p => p.waitForFunction(() => { const h = document.querySelector(
 // every section quiet but two long lines; no failed task, no failed check and no alert
 // (own: each section keeps its own line, only quiet; need: Chiron asks for him, so the server's band stands on its own)
 async function quiet(p, own = false, need = false) {
-  if (own) await p.route('**/api/*/status', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
+  if (own) await p.route('**/api/*/status', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: '', ...(/mnemosyne-wall/.test(r.request().url()) ? {line: null} : {})}}); }));
   else {
     await p.route('**/api/*/status', r => r.fulfill({json: {line: 'All quiet', needs: false, action: ''}}));
     await p.route('**/api/demo-server/status', r => r.fulfill({json: {line: LONG, needs: false, action: ''}}));
+    await p.route('**/api/mnemosyne-wall/status', r => r.fulfill({json: {line: null}}));   // the fixtures have a section more than a host with this much to say
     await p.route('**/api/chiron/status', r => r.fulfill({json: need ? {line: '1 workout skipped', needs: true, action: 'Plan a workout'} : {line: WORD, needs: false, action: ''}}));
   }
   await p.route('**/api/state', settle(async r => { const res = await r.fetch(), j = await res.json();
@@ -135,20 +136,14 @@ run(async b => {
     check(hrefs.length >= 8 && !under.length, `360 x 800: on each of ${hrefs.length} pages the last thing scrolls clear of the bottom bar${under.length ? ' (under it: ' + under.join(', ') + ')' : ''}`);
     await pb.close();
 
-    // 6. the strip's count keeps clear of its pill's label ("1" touched the A of Approvals), with two digits too
+    // 6. the strip's one count keeps clear of its pill's label (6 px or more), with two digits too, and never widens the pill
     for (const [w, h] of [[915, 412], [1920, 1080]]) {
       const q = await page(b, w, h); await q.goto(BASE); await settled(q); await q.evaluate(() => document.fonts.ready);
-      const gaps = await q.evaluate(() => { const gap = e => { const d = e.querySelector('.dot'), l = e.querySelector('b'); return d && d.offsetWidth && l && l.offsetWidth ? [l.textContent, d.textContent, Math.round(l.getBoundingClientRect().left - d.getBoundingClientRect().right), Math.round(d.getBoundingClientRect().left - e.getBoundingClientRect().left)] : null; };
-        const one = [...document.querySelectorAll('#realms .realm')].map(gap).filter(Boolean), d = document.querySelector('#realms .realm[data-id="throne"] .dot');
-        if (d) d.textContent = '12'; return [one, gap(d.closest('.realm'))]; });
-      check(gaps[0].length >= 2 && gaps[0].every(x => x[2] >= 6), `${w} x ${h}: each count on the strip keeps 6 px or more from its label (${gaps[0].map(x => `${x[0]} "${x[1]}" ${x[2]} px`).join(', ')})`);
-      check(gaps[1] && gaps[1][2] >= 6, `${w} x ${h}: and a two-digit count too (${gaps[1] && gaps[1][2]} px)`);
-      const ones = gaps[0].filter(x => x[1].length === 1);
-      check(ones.length >= 1 && ones.every(x => x[3] >= 26), `${w} x ${h}: a one-digit count covers no more of its icon than before (starts ${ones.map(x => x[3]).join(', ')} px into the pill)`);
-      // the room is made by moving the label, never by widening the pill: a count that comes or goes must not reshape the strip
-      const widths = await q.evaluate(() => { const e = document.querySelector('#realms .realm[data-id="throne"]'), d = e.querySelector('.dot'), was = d.textContent;
-        const a = e.getBoundingClientRect().width; d.textContent = ''; const z = e.getBoundingClientRect().width; d.textContent = was; return [Math.round(a * 10) / 10, Math.round(z * 10) / 10]; });
-      check(widths[0] === widths[1], `${w} x ${h}: a pill is as wide with a count as without one (${widths[0]} / ${widths[1]} px)`);
+      const got = await q.evaluate(() => { const e = document.querySelector('#realms .realm[data-id=home]'), d = e.querySelector('.dot'), l = e.querySelector('b'), r = x => x.getBoundingClientRect(), was = d.textContent;
+        const of = n => { d.textContent = n; return [n, Math.round(r(l).left - r(d).right), Math.round(r(d).left - r(e).left), Math.round(r(e).width * 10) / 10]; }, out = [of('3'), of('12'), of('')]; d.textContent = was; return out; });
+      check(got[0][1] >= 6 && got[1][1] >= 6, `${w} x ${h}: the count on Today keeps 6 px or more from its label, two digits too (${got[0][1]}, ${got[1][1]} px)`);
+      check(got[0][2] >= 24, `${w} x ${h}: a one-digit count leaves the mark in sight (starts ${got[0][2]} px into the pill)`);
+      check(new Set(got.map(x => x[3])).size === 1, `${w} x ${h}: a pill is as wide with a count as without one (${got.map(x => x[3]).join(' / ')} px)`);
       if (w === 915) await shot(q, 'today-915-strip');
       await q.close();
     }

@@ -205,7 +205,7 @@ run(async b => {
     // Today with trouble: the same three lines and the same fix, one row per broken thing
     const td = await page(b, 412, 915); await td.goto(BASE + '?night=1'); await td.locator('.need[data-key="check-jellyfin"]').waitFor({timeout: 10000}).catch(() => {});
     const tr = (await td.locator('.need[data-key="check-jellyfin"]').textContent()).replace(/\s+/g, ' ');
-    check(/Jellyfin runs, but cannot read its drive/.test(tr) && /You: Hold the button/.test(tr) && await td.locator('.need[data-key="check-jellyfin"] button.fixbtn.hold').count() === 1, 'Today: the same block, with its fix button');
+    check(/Jellyfin runs, but cannot read its drive/.test(tr) && !/Argus:|You:/.test(tr) && await td.locator('.need[data-key="check-jellyfin"] button.fixbtn.hold').count() === 1, 'Today: what is wrong, with its fix button; what Argus did and what to do stays on his page (4.86.0)');
     check(await td.locator('.sat').count() === 0, 'Today has no satellite eye (it is Argus\'s)');
     await td.waitForTimeout(400); await shot(td, 'W-today-trouble-412-night'); await td.close();
     // a learner never sees any of it

@@ -1,0 +1,1 @@
+{ "id": "ariad-node", "kind": "server", "name": "Ariad-Node", "subtitle": "Your projects and how they connect", "version": "0.0.1-test", "server": "plugin.py", "page": "page.js", "order": 90 }

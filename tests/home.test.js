@@ -8,7 +8,7 @@ run(async b => {
   const p = await page(b);
   await p.goto(BASE); await p.waitForTimeout(800);
   const pill = p.locator('#realms a.realm').first();
-  check(await pill.textContent() === 'Today' && await pill.getAttribute('aria-current') === 'page', 'LeafyGrove opens on Today, the first place in the bar');
+  check(await pill.locator('b').textContent() === 'Today' && await pill.getAttribute('aria-current') === 'page', 'LeafyGrove opens on Today, the first place in the bar');
   check(await p.locator('.card').count() === 0 && await p.locator('.home').count() === 1, 'the bare address is Today, not Watch');
   check(await p.locator('.title h1').textContent() === 'LeafyGrove' && await p.title() === 'Today · LeafyGrove', 'the page is called LeafyGrove');
   check(/^Good (morning|afternoon|evening|night) · (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/.test(await p.locator('#sub').textContent()), 'under the name: a greeting by the time of day, and the date');
@@ -22,11 +22,11 @@ run(async b => {
   await need('deploy waiting').waitFor({timeout: 5000});
   const n = await p.locator('.needlist .need').count();
   check((await p.locator('#needs-h').textContent()).trim() === `${n} things need you`, `one line says the state in words ("${(await p.locator('#needs-h').textContent()).trim()}")`);
-  const task = p.locator('.need[data-key^="task-"]');           // one row per broken thing (4.40.0): what, since, what Argus did, what you can do
+  const task = p.locator('.need[data-key^="task-"]');           // one row per broken thing (4.40.0): what, since when, one line more
   const t1 = (await p.locator('.need').first().textContent()).replace(/\s+/g, ' ');
   check(/rename failed/.test(t1) && await p.locator('.need').first().locator('a.go').textContent() === 'Open Argus', 'the failed thing comes first, with "Open Argus" (the god\'s name, 4.45.0): ' + t1);
-  check(await task.first().locator('small').textContent().then(t => /^Hermes · Argus · /.test(t)), 'its who line: "Hermes · Argus", the god whose task it is on Argus\'s page');
-  check(/Argus: Does not restart a failed task by himself\./.test(t1) && /Next try by itself: [^.]+\./.test(t1) && /You: Wait for the next try, or read its log on its card, then press Run to try again now\./.test(t1), 'in plain words: when it is tried again, what Argus did and what you can do');
+  check(await task.first().locator('small').textContent().then(t => /^Hermes · last ran /.test(t)), 'its who line: "Hermes", the god whose task it is (4.86.0)');
+  check(/Next try by itself: [^.]+\./.test(t1) && !/Argus:|You:/.test(t1), 'in plain words: when it is tried again; what Argus did and what you can do is on his page (4.86.0)');
   check(/\/argus\/argus$/.test(await task.first().locator('a.go').getAttribute('href')), 'and the button goes to Watch');
   check(await need('deploy waiting').locator('a.go').textContent() === 'Review app 9.9.9' && await need('deploy waiting').locator('small').textContent() === 'Zeus', 'a section that needs you: its line, its god\'s name and only that (Zeus), its verb-first button');
   // one line for each section with news (4.54.0, no tiles at any width): a server plugin's status line, by its god's name, to its section
@@ -97,16 +97,16 @@ run(async b => {
   await p.evaluate(() => refresh()); await p.waitForTimeout(700);
   const al = need('Janus could not verify');
   check(await al.count() === 1 && await al.locator('a.go').textContent() === 'Open Demo Server' && /rename failed/.test(await p.locator('.need').first().textContent()), 'an alert gets a row, with its link as the button, after the failed task');
-  check(/^Zeus · Argus/.test(await al.locator('small').textContent()), 'an alert row says who by the gods\' names (Zeus · Argus)');
+  check(/^Zeus( · since|$)/.test(await al.locator('small').textContent()), 'an alert row says who by the god\'s name (Zeus)');
   fs.writeFileSync(path.join(AL, 'hermes.json'), JSON.stringify({job: 'hermes-sort', level: 'alert', message: 'A delivery waits in quarantine'}));
   await p.evaluate(() => refresh()); await need('waits in quarantine').waitFor({timeout: 5000}).catch(() => {});
   const hl = need('waits in quarantine');
-  check(/^Hermes · Argus/.test(await hl.locator('small').textContent()) && await hl.locator('a.go').textContent() === 'Open Argus' && /\/argus\/hermes$/.test(await hl.locator('a.go').getAttribute('href')), 'an alert without a link: "Open Argus", which shows that agent\'s tasks');
-  // one number: the line counts what the bar counts (every task in trouble, every alert, each section that needs you)
+  check(/^Hermes( · since|$)/.test(await hl.locator('small').textContent()) && await hl.locator('a.go').textContent() === 'Open Argus' && /\/argus\/hermes$/.test(await hl.locator('a.go').getAttribute('href')), 'an alert without a link: "Open Argus", which shows that agent\'s tasks');
+  // one number: the line counts what the bar's one number counts (every task in trouble, every alert, each section that needs you)
   const sums = async () => p.evaluate(() => { drawNav(); const line = parseInt(document.getElementById('needs-h').textContent, 10);
     const bar = [...document.querySelectorAll('#realms .realm:not(.over) .dot, #realmMore:not([hidden]) .dot')].reduce((t, d) => t + (parseInt(d.textContent, 10) || 1), 0); return [line, bar]; });   // a folded pill's count is in More's
   let [line, bar] = await sums();
-  check(line === bar && line >= 4, `the line on Today equals the sum of the counts on the bar (${line} = ${bar})`);
+  check(line === bar && line >= 4, `the line on Today equals the number on the bar (${line} = ${bar})`);
   await p.evaluate(row => { S.jobs.slice(0, 3).filter(j => j.state !== 'failed').forEach(j => { j.state = 'failed'; S.needs.push({...row, id: 'task-' + j.job, title: `${j.name} failed`}); }); home.show(); }, needRow()); await p.waitForTimeout(300);
   [line, bar] = await sums();
   const nf = await p.evaluate(() => S.jobs.filter(j => j.state === 'failed').length);

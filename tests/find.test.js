@@ -7,13 +7,12 @@ const PROJECTS = {ok: true, active: [...Array(7)].map((_, i) => ({id: `kite-${i}
   archive: [{id: 'old-lamp', name: 'Old lamp', status: 'archived', next_step: ''}]};
 const PAGES = {pages: [{id: 'words', title: 'Word list', blurb: 'Old words and where they come from.'}]};
 const TITLES = {configured: true, total: 12, sources: [...Array(12)].map((_, i) => ({id: `t${i}`, title: `Kites and wind, part ${i}: a long title that is shown whole, however long it is`, collection: 'Weather'}))};
-// Ariad-Node is not one of this repository's sections: the page is given one, and its answers and the library's come from here
+// Ariad-Node is not one of this repository's sections: tests/plugin-fixtures has a stand-in, and its answers and the library's come from here
 async function open(b, at = '', w, h) {
   const p = await page(b, w, h);
   await p.route('**/api/ariad-node/pages', r => json(r, PAGES)); await p.route('**/api/ariad-node/tracker/all', r => json(r, PROJECTS));
   await p.route('**/api/memory/library/catalog?title=*', r => json(r, /title=kite/i.test(r.request().url()) ? TITLES : /title=x$/.test(r.request().url()) ? {configured: true, total: 1, sources: [{id: 'x', title: 'Vitamin X', collection: 'Food'}]} : {configured: true, total: 0, sources: []}));
   await p.goto(BASE + at); await p.waitForTimeout(1200);
-  await p.evaluate(() => { PLUGINS.push({id: 'ariad-node', kind: 'server', name: 'Ariad-Node', subtitle: 'Your projects and how they connect', icon: ''}); });
   return p;
 }
 const box = p => p.locator('#find'), rows = p => p.locator('#findList [role=option]').evaluateAll(es => es.map(e => ({word: e.querySelector('b').textContent, line: e.querySelector('small')?.textContent || '', href: new URL(e.href).pathname.replace(/^\/argus/, '') + new URL(e.href).search, on: e.getAttribute('aria-selected') === 'true'})));

@@ -13,7 +13,7 @@ const TIMES = {
   'library-eink': 13, 'library-home': 5, 'library-reader': 13, 'library-ui': 15, lumina: 146, mail: 25, mealie: 25, memory: 54,
   'mentor-ai': 6, 'mentor-today': 55, mentor: 67, mnemosyne: 20, modes: 32, nav: 56, navigation: 23, needs: 8, olympus: 46, 'own-origin': 6,
   people: 28, 'phone-alerts': 179, 'phone-first': 13, plugins: 22, quiet: 21, salience: 96, silence: 105, 'today-edit': 59,
-  'today-layout': 61, wallpaper: 267, watch: 17, works: 11,
+  'today-layout': 61, 'today-look': 50, wallpaper: 267, watch: 17, works: 11,
 };
 const NEW = 30;
 const names = fs.readdirSync(__dirname).filter(f => f.endsWith('.test.js')).map(f => f.slice(0, -'.test.js'.length)).sort();

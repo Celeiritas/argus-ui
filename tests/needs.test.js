@@ -1,5 +1,5 @@
 // One true list of needs (docs/home.md "One list of needs"): for one saved state (tests/fixtures/needs.json) the number on Today,
-// the numbers on the bar, Argus's page and the 08:00 summary are the same, and a row says what is wrong in plain words.
+// the number on the bar, Argus's page and the 08:00 summary are the same, and a row says what is wrong in plain words.
 // Real page files and a made-up state, no server: what the server sends for it comes from server/needs.py and server/summary.py.
 const {page, check, noOverflow, shot, run} = require('./lib.js');
 const fs = require('fs'), path = require('path'), {execFileSync} = require('child_process');
@@ -40,13 +40,13 @@ run(async b => {
     check(keys.join() === made.rows.map(r => r.id).join(), `${w}: the same rows in the same order (${keys.join(', ')})`);
     const marks = w > 600 ? p.locator('#realms .realm:not(.over) .dot, #realmMore .dot') : p.locator('#tabs .tabcount');
     const bar = (await Promise.all((await marks.all()).map(number))).reduce((a, c) => a + c, 0);
-    check(bar === 10, `${w}: the numbers on the bar come to the same (${bar})`);
-    check((await number(p.locator('#alarmN'))) === made.broken.reduce((t, r) => t + r.n, 0), `${w}: Argus counts the broken ones among them`);
+    check(bar === 10, `${w}: the number on the bar is the same (${bar})`);
+    check(await p.locator('#alarm').isVisible() && await p.locator('#alarmN').textContent() === '', `${w}: Argus rings on Today without a second number (4.86.0)`);
     const posters = p.locator('.need[data-key=task-hermes-posters]'), said = await posters.innerText();
     check(/Film posters failed/.test(said) && /Films play without them\. Next try by itself: Sun 4:00 AM\./.test(said) && !/hermes-posters/.test(said), `${w}: a failed task in its plain name, with its next try: ${said.replace(/\s+/g, ' ')}`);
     const bars = await Promise.all(['task-hermes-posters', 'task-hermes-sort'].map(k => colour(p, `.need[data-key=${k}]`, 'boxShadow')));
     check(/243, 206, 122/.test(bars[0]) && /244, 143, 162/.test(bars[1]), `${w}: yellow for the one that tries again, red for the one that does not (${bars.join(' | ')})`);
-    check(/^No word from your PC's backup for 16 days\.$/.test((await p.locator('.need[data-key=needs-memory] .nb > p').first().evaluate(e => e.lastChild.textContent)).trim()), `${w}: the backup's row leads with what is wrong`);
+    check(/^No word from your PC's backup for 16 days$/.test((await p.locator('.need[data-key=needs-memory] .nb > p').first().evaluate(e => e.lastChild.textContent)).trim()), `${w}: the backup's row leads with what is wrong`);
     check(await noOverflow(p), `${w}: no sideways scroll`); await shot(p, `needs-${w}-today`);
 
     await p.goto('http://fixture.test/argus/argus'); await p.locator('.tblock').first().waitFor();
