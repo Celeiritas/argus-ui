@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.81.0 — 2026-12-24
+
+Old news never looks new, second round: what a review of 4.79.0 found. When news is old is now decided by one rule, for the server's state and for each section.
+
+- **A page in the background chimes again** when a task fails. It asks for the state alone, about once a minute, and draws nothing until it is seen. Since 4.79.0 it asked nothing and stayed quiet.
+- **A page you come back to says at once that its news is old**, before it asks: *What you see is from 9:41 PM. Asking again…* It waited a second and a half, and until then showed old news as new. The same after a computer slept with the page open.
+- **A slow section never hides what another just said.** Each answer is drawn as it comes, and a section that hangs no longer holds back the next question to the others. A section's old line says from when it is.
+- **Every button that sends is off while the server is silent**, also Mentor's, the library bin's and Undo in a message, which stays for when the server is back. They carry one mark, `data-sends`; it replaces a list of selectors, and plugins can use it (docs/leafy-plugin.md). The mode button stays off when it is drawn again.
+- **An empty answer is no answer**, from a section or from the server. An empty one from a section stopped all questions to the sections until the page was reloaded.
+- **The weather is not asked for by a page nobody sees**; it is asked for when the page is seen again.
+- Tests: `tests/silence.test.js` gains the chime in the background, the return after three hours, one slow section, an empty answer, the buttons, the next day's words, and a plugin's page while the server is silent.
+
 ## 4.80.0 — 2026-12-24
 
 One true list of what needs you. The morning message could say *Nothing waits for you* while Today listed four things: each counted for itself, and the message never looked at failed tasks or at the sections.

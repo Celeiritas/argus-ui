@@ -318,26 +318,29 @@ the file on the host; never commit it (a real path or name there is the host's, 
 no longer used.
 
 ## When the server does not answer (4.79.0)
-Old news never looks new. `live` in `web/js/core.js` holds when the server last gave its state (`since`), whether what shows is
-from then (`old`) and whether the server answers (`ok`).
-- **A miss** is no answer to `api/state` within 8 seconds, an error status, or something that is not JSON. After one miss the page
+Old news never looks new. `live` in `web/js/core.js` holds from when the state is (`since`: when it was asked for), whether what
+shows is from then (`old`) and whether the server answers (`ok`). One rule says when news is old, the state's and each section's:
+after 20 seconds (`isOld()`).
+- **A miss** is no answer to `api/state` within 8 seconds, an error status, or something that is not a JSON object. After one miss the page
   asks again a second later and says nothing: one lost or slow request is not an outage.
 - **The second miss in a row**, 32 seconds after the last good answer at the latest: one line under the bar says *<name> does not
   answer. What you see is from 9:41 PM.*, on every page, also while a press still waits for its answer; it stays at the top of a
   scrolled page. The page keeps what it has. The green marks go grey (`html.old`), the heading here speaks of then (*Nothing needed
-  you at 9:41 PM*), and so do More's lines. The buttons that send (`SENDERS`) are off: they keep their place and keyboard focus
-  (`aria-disabled`), and a press says why nothing was sent. (Undo in a message still tries, and says when it could not.) The next
-  good answer takes all of it back.
+  you at 9:41 PM*), and so do More's lines. The buttons that send are off: they keep their place and keyboard focus
+  (`aria-disabled`), and a press says why nothing was sent; Undo in a message stays for when the server is back. The next good
+  answer takes all of it back. Each such button is marked `data-sends` where it is made (`holdConfirm` marks its own): Pause and
+  Run, Mark as known, Undo, Mentor's and the library bin's too. A new button that sends needs the mark, nothing else.
 - **A refusal** (403 and the like) is told as one, in the server's own words: *<name> refused this page: ...*
 - **One section is silent** while the server answers (its status broke, or never came): its row or line stays and says *Zeus did
   not answer. Last said at 9:41 PM: 1 deploy waiting*, without the last part when this page never heard from it. It has a line
   even when Edit Today hides it, since the heading counts it (*2 parts did not answer*). A quiet section is not counted: it never needs him.
   A section that refuses (403, 404) has nothing to say and is not silent.
-  A section whose answer is over 20 seconds old and whose next one takes more than 1.5 seconds says *Last said at 9:41 PM: ...*
-  until it comes, and the heading then says *Asking every section…*, not *Nothing needs you*.
-- **A page nobody sees** (another tab, a locked phone) asks nothing, and so plays no chime. It asks at once when it is seen again.
-  When no answer comes within 1.5 seconds, the line says *What you see is from 9:41 PM. Asking again…*, and the marks and the
-  heading are those of old news; the buttons stay on until two misses.
+  Each answer is drawn as it comes, so a slow section never hides what the others just said. A section whose answer is old says
+  *Last said at 9:41 PM: ...* until the next one comes, and the heading then says *Asking every section…*, not *Nothing needs you*.
+- **A page nobody sees** (another tab, a minimized window) asks for the state alone, about once a minute, and draws nothing: Argus
+  still counts, and chimes when something newly fails. The weather waits too. Seen again, the page draws what it heard and asks at
+  once. When nothing was heard for over 20 seconds (a locked phone runs no page at all), the line says so at once: *What you see is
+  from 9:41 PM. Asking again…*, and the marks and the heading are those of old news; the buttons stay on until two misses.
 - **On the server** a section's status is asked one call at a time: the next one waits 6 seconds at most (`STATUS_WAIT`), then
   answers `failed`. A section that hangs so keeps one thread, not one more every 15 seconds.
 
