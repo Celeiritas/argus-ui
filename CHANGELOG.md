@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.86.0 — 2026-12-24
+
+A calmer Today, as the owner approved it on a drawing (docs/home.md "The look").
+
+- **The bars in a new order.** A phone: Today, Ariad-Node, Mnemosyne, Mentor, More. A computer: Today, Ariad-Node, Mnemosyne, Mentor, Argus, Zeus, a studio of your own, Olympus, More, with Search and Mute sounds at the right; the rail of an ultrawide has the same order. Every other section, Daedalus and Spartamelee too, is in More. Old addresses and bookmarks work as before.
+- **Today stands in the middle** of the page, its header on the same edges.
+- **One number**, on Today: everything that needs you, the same as the heading and the morning message. Argus, Zeus and More have none.
+- **Shorter rows**: what is wrong in bold, one line more, one button. What Argus did and what you can do is on his page; a restart on its way, or one that did not help, is still said here. The backups' button says *See backups*.
+- **A teal line where you are**, on both bars and the rail. It does not slide.
+- **Nothing changes size or place under the pointer or a finger**: the marks on the bar no longer lift, and the Desktop / Game switch keeps its width while you hold it.
+- **Easier to read**: no word under 14 px on Today and the bars, and no name on the phone's bar is ever cut, also with the words set at 200 %.
+- **The pale patches on the mountain are gone** behind every page; Olympus itself keeps its snow.
+- Tests: `tests/today-look.test.js` (positions, sizes, movement on hover and press, the number against the server's list, old addresses, a learner, and every word on the live sky and ten wallpapers), with one made-up evening in `tests/look.js`; a stand-in for Ariad-Node in `tests/plugin-fixtures/`.
+
 ## 4.85.0 — 2026-12-24
 
 One Search for everything: what is this, and where is it?

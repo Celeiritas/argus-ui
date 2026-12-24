@@ -4,6 +4,17 @@ Today answers **"does anything need me, and where do I go?"** in a few seconds, 
 opens on: the bare address `<base>/`, and `<base>/home`, its old address, which keeps working. It is about *you*. Watch
 (Argus's section, `<base>/argus`) is about *the machines*: "is every task running?".
 
+## The look (4.86.0)
+The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, detail on click.
+- **Today is one column in the middle** of the page, 880 px at most (`--col`), with its header, its name and Argus on the same edges.
+- **One number**: on Today, on the bar and in the heading, and it is the server's list ("One list of needs", below). No other
+  place on a bar or in More has one, and Argus's bell on Today rings without a number.
+- **Where you are** is a teal line: under the place on a computer's bar, over it on a phone's, at the left edge on an ultrawide's rail.
+- **Nothing changes size or place** when it is hovered or pressed, on Today and the bars: only colours change, and the mode switch
+  keeps its width while it is held (`short`, [fx.md](fx.md)).
+- **No word under 14 px** on Today and the bars, no name on a bar cut, every word 4.5:1 or better on every wallpaper.
+- `tests/today-look.test.js` measures all of it from 195 to 2560 px wide, on one made-up evening (`tests/look.js`).
+
 ## What it shows, top to bottom
 1. **The header**: the page's name, LeafyGrove, and under it a greeting by the viewer's clock, the date and the weather
    ("Good evening · Friday, October 23 · Light rain · 48°F"). On a narrow phone it wraps onto a second line rather than being
@@ -19,14 +30,15 @@ opens on: the bare address `<base>/`, and `<base>/home`, its old address, which 
    learner sees "The realm is quiet." under it when nothing needs her. *2 parts did not answer* is added when sections are
    silent or Argus could not look at something, and *Nothing needs you* never shows then ("When the server does not answer", below).
    It is the heading of the list:
-3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from (the god's name and only
-   that, e.g. *Zeus*; for a task or an alert, whose it is and where: *Hermes · Argus*, 4.45.0), one sentence, and one
-   verb-first button that goes there:
+3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from and since when (the god's name
+   and only that: *Zeus*, *Mnemosyne · since December 15*), what is wrong as its title (16 px, 600, no full stop), what else
+   there is to know in lines of 14 px, and one verb-first button that goes there (`go` in `WORDS` where "Open <name>" says too little:
+   *See backups*). What Argus did and what you can do are on his page, not here (4.86.0); a restart on its way, one that did not help
+   and what Argus could not look at are still said:
    - **one row per broken thing on Argus** (4.40.0, see "Trouble first" below): a program that runs but cannot do its job,
-     a check with no task card of its own (a media program, a drive), a failed task, each with the same three plain lines as on
-     Argus's page and, when checks.json declares a fix, the same press-and-hold button (**Restart Jellyfin**) beside **Open
+     a check with no task card of its own (a media program, a drive), a failed task and, when checks.json declares a fix, the same press-and-hold button (**Restart Jellyfin**) beside **Open
      Argus**. A failed task's row also has **Mark as known** (the owner's; "Quiet", below)
-   - every `alert`-level alert (docs/alerts.md) that is not about one of those: whose it is ("Hermes · Argus"), its message,
+   - every `alert`-level alert (docs/alerts.md) that is not about one of those: whose it is ("Hermes"), its message,
      and "Open <section>" when it links to one, else "Open Argus" (Argus's page showing that agent's tasks)
    - every server plugin whose status says it needs you: its line → its `action` ("Review argus-ui 4.15.0"); never a quiet one
 
@@ -46,11 +58,11 @@ reading column at every width (at most 880 px), so a computer reads the same as 
 
 **What needs you, in order of what it costs to leave it** (4.54.0, `needRank()` in `web/js/home.js`, a stable sort): what
 broke and every alert first, then Mnemosyne (data: a backup with no copy outside the home), then Zeus (a deploy waiting for a
-yes), then everything else (a skipped workout, a meal). Within a rank the bar's order. A row's text is its first sentence at
-16 px and the rest under it at 14 px (`.ndetail`, visual review item 5), so a long backup line is quick to scan.
+yes), then everything else (a skipped workout, a meal). Within a rank the bar's order. A row's title is its text's first sentence,
+the rest stands under it (`.ndetail`, visual review item 5), so a long backup line is quick to scan.
 
 ## One list of needs (4.80.0)
-What needs the owner is decided and counted in one place, `server/needs.py`. Today's number and rows, the numbers on the bar,
+What needs the owner is decided and counted in one place, `server/needs.py`. Today's number and rows, the number on the bar,
 Argus's badge and page and the 08:00 summary ([phone-alerts.md](phone-alerts.md)) all read it, so they never disagree.
 - **A row** is `{id, level, title, detail, place, n, also}`: what is wrong in one plain sentence, one more or none, the section
   to open, and how many things it stands for (a drive that is gone also counts the programs that went with it).
@@ -111,17 +123,18 @@ Crossing the width (turning a tablet, narrowing a window) draws the page again.
 
 ## One way to each place (4.54.0)
 The owner's decisions (2026-11-16) replace *Sections or Open* (4.45.0): **the bars go places, Today says what needs you.**
-- **Sections** are on the bars: the phone's bottom bar has Today, Argus, Mentor, Zeus and More; the computer's top bar has
-  every section that fits. A section's news is one line on Today (above); there are no tiles.
+- **Sections** are on the bars, in the owner's order (4.86.0, `BAR` in `web/js/core.js`): a phone's bottom bar has Today, Ariad-Node,
+  Mnemosyne, Mentor and More; a computer's top bar has Today, Ariad-Node, Mnemosyne, Mentor, Argus, Zeus, a section that opens
+  elsewhere, Olympus and More, as far as they fit. Every other section is in More at every width. A section's news is one line on Today (above); there are no tiles.
 - **A section that opens elsewhere** (a studio on the same machine, served by its own program) is a section like the others,
   set in `links.json` with `"section": true` ("Links to other pages", below). On the computer it is a pill on the top bar,
   right after Zeus, with the opens-elsewhere mark (`LINK_MARK`) and read out as "…, opens another page"; on a narrow strip it
-  stays on the bar while the later sections fold into More. On a phone it is the last row of More's sections. It never takes the bar's "you are here" (it leaves
+  folds into More after Olympus. On a phone it is the last row of More's sections. It never takes the bar's "you are here" (it leaves
   LeafyGrove). Its name is `links.json`'s `name` (or the owner's name for it in Edit Today); the repository never holds it.
 - **More**, top to bottom (`#moreSheet`, `drawMore()` in `web/js/core.js`), after **Search** (below), its first row:
-  1. the sections the bar leaves out (a phone: every one but Today, Argus, Mentor and Zeus; a computer: the pills folded off
-     the strip), each with its mark, its name, its live line (12 px; `placeLine()`: "All 6 tasks well · 1 known", a status
-     line, a version) and its count when it needs you (gold; red on Argus);
+  1. the sections the bar leaves out (a phone: every one but Today, Ariad-Node, Mnemosyne and Mentor; a computer: the pills
+     folded off the strip, then those that are never on it), each with its mark, its name and its live line (12 px; `placeLine()`:
+     "All 6 tasks well · 1 known", a status line, a version);
   2. **Media**: Jellyfin and Audiobookshelf (`media.json`; never on the top bar; a section of their own, like Mealie, is not
      repeated here);
   3. **Other pages**: the `links.json` entries that are not sections;
@@ -175,7 +188,7 @@ The `mealie` address also links each recipe in the Mealie section to its page in
 
 ## A section's card: status v2
 `GET api/<id>/status` → `{"line": "…", "needs": true, "action": "Study 5 due cards"}`. `line` is required for anything to show;
-`needs` (only `true` counts) puts the plugin in the rows and gives it a mark in the bar; `action` is the button's label,
+`needs` (only `true` counts) puts the plugin in the rows and in the number on Today; `action` is the button's label,
 verb-first, at most 32 characters, and defaults to "Open <name>"; the server cuts a longer `action` (32) or `line` (160)
 after the last whole word, with "…" (`clip()`, 4.45.0; before, it cut inside a word). LeafyGrove passes on only these fields, `count`,
 `failed` and `news` (docs/leafy-plugin.md) and never errors: `{"line": null}` when a plugin has nothing, with `"failed": true`
@@ -187,8 +200,8 @@ owner, the server answers for a quiet section (Mentor, "Quiet" below) with its l
 
 ## Finding your way (4.36.0)
 One list of places, in this order, drawn three ways (`sections()` and `drawNav()` in `web/js/core.js`):
-**Today, Argus, Mentor, Zeus (the Throne plugin), Mnemosyne (the Memory plugin), Olympus, Controllers, Spartamelee,
-Ariad-Node**, any other plugin, then the links to other pages and anything "coming later".
+**Today, Ariad-Node, Mnemosyne (the Memory plugin), Mentor, Argus, Zeus (the Throne plugin), a section that opens elsewhere,
+Olympus** (those are the bar's), then Controllers, Spartamelee, any other plugin, then the links to other pages and anything "coming later".
 **A section that belongs to a god is called by the god's name, and only that, everywhere** (4.45.0; the owner: "I need it as
 the ONLY title"): the bar, the strip, the More sheet, its line on Today, its page heading and the "who" line of a row. The
 name comes from the theme's agent (`WORDS` in `server/argus_ui.py`; `word_of()` there for the heading, `wordOf()` in `core.js` for
@@ -196,11 +209,11 @@ the bar and the rows), so another theme's god names it there. Sections with
 no god keep their own name (Spartamelee, Ariad-Node, the links). Buttons stay verb-first ("Open
 Argus"). Addresses and ids do not change (`/watch`, `throne`, `memory`); the plain words of before (Watch, Study, Approvals,
 Backups, Playground) are kept in `WORDS` under `found_by`, with other words for the place, and Search finds it by them.
-- **On a phone (under 600 px)**: a bar at the bottom edge, in thumb reach, with five slots: Today, Argus, Mentor, Zeus and
-  **More**. More opens a sheet from the bottom with every other place, the media, the links ("Other pages") and Settings
+- **On a phone (under 600 px)**: a bar at the bottom edge, in thumb reach, with five slots: Today, Ariad-Node, Mnemosyne, Mentor
+  and **More**. Each slot is as wide as its name, so no name is cut; words set much larger take a second row, and the page ends above it. More opens a sheet from the bottom with every other place, the media, the links ("Other pages") and Settings
   (4.54.0, "One way to each place" above);
   Escape, Close or a tap outside shuts it and gives focus back to More. While you are on a place inside More, the More slot
-  is the current one and names it. The bar keeps clear of the phone's own gesture bar (`env(safe-area-inset-bottom)`), and
+  is the current one and a screen reader hears its name (not drawn: the bar keeps one shape on every page). The bar keeps clear of the phone's own gesture bar (`env(safe-area-inset-bottom)`), and
   the page and the scene end above it, so nothing hides behind it.
 - **Wider screens**: the same places as a strip across the top (a rail down the left on an ultrawide, docs/ui-plan.md §14),
   ending in **More**, then **Search** and Mute sounds. The strip is always one row inside the screen (4.44.0): when the places do not
@@ -211,11 +224,11 @@ Backups, Playground) are kept in `WORDS` under `found_by`, with other words for 
   alerts has a way in at every width; on a place inside it, More is the current one and a screen reader hears its name (no
   second line on screen: it made More, and so the strip, change shape from page to page). The strip has one shape on every
   page at a given width.
-- **Each place**: its one name, its medallion, and a count only when something needs you: a red number on Argus (failed
-  tasks and alerts, not those marked known), a gold one on a section whose status says it needs you (its `count`, else 1; never
-  on a quiet section), summed on More. A screen reader hears "Argus, 1 needs you". Only a
+- **Each place**: its one name and its medallion. **Today** has the one count, gold, when something needs you (4.86.0, `needTotal()`):
+  failed tasks and alerts, not those marked known, and each section whose status says it needs you (its `count`, else 1; never
+  a quiet one). A screen reader hears "Today, 2 need you". Only a
   link or a coming-later place has a second, smaller line (what it is).
-  A number sits where it always did on the medallion; while one shows, the label is moved 4 px right so the number keeps 6 px
+  The number sits on the medallion's corner; while one shows, the label is moved 4 px right so the number keeps 6 px
   clear of it, two digits too (4.45.0). It is moved, not given a margin: the pill keeps its width, so a count that comes or
   goes never reshapes the strip.
 - **Medallions**: Zeus and Mnemosyne wear their own (the Throne and Memory plugins have none of their own). Today (four squares), More (three dots), Controllers,
@@ -224,8 +237,8 @@ Backups, Playground) are kept in `WORDS` under `found_by`, with other words for 
   `aria-current="page"`; focus rings show.
 - **A press answers at once** (4.82.0): the place you press is marked on the bar while its page is still on the way. When that page has
   not come after 5 seconds (you stopped it), the place you are on is marked again.
-- **Motion with meaning**: a section arrives with a 200 ms fade; when you press another section, the bar's gold marker slides
-  over from the slot you leave (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
+- **Motion with meaning**: a section arrives with a 200 ms fade; the More sheet slides up (200 ms). On the bars nothing moves
+  (4.86.0): the teal line is at the place you press at once, and only colours change under the pointer. Under reduced motion none of it moves.
 
 ## Search (4.85.0)
 One window finds everything (`web/js/find.js`), for the owner: **Ctrl K**, the button at the end of the strip, the first row of More.
@@ -406,8 +419,8 @@ question that is answered after a newer one is dropped: questions are counted, n
 - **One strong button**: only the top row's main button (its fix when it has one, else its way there) is filled in the
   bolt's gold; every other row's buttons, and **Mark as known** on any row, are outlined, the same size: snow words and a 1 px frost border on the card, the
   plain focus ring. The eye goes to one thing first.
-- Every row button and line is a plain link at least 44 px tall. On a phone the buttons go full width under their
-  sentence, with no sideways scrolling at 360 px.
+- Every row button and line is a plain link at least 44 px tall. On a phone the buttons stand under the words, on their
+  left edge (4.86.0), with no sideways scrolling at 360 px.
 - The last thing on every page scrolls clear of the phone's bottom bar (checked at 360 x 800 on every section and Phone
   alerts, `tests/today-layout.test.js`).
 - Each part sits on one quiet panel so it reads over the scene.
@@ -417,7 +430,7 @@ The owner reads this page mostly on a phone and is not a programmer. When someth
 Argus did, and what you can do**, before anything else, on Watch and on Today. `troubleItems()` in `web/js/core.js` gives each
 broken thing on the server's list ("One list of needs", above) its words and buttons, in the list's order: programs that run but
 cannot do their job (they have a fix), checks with no task card, failed tasks, then agents' alerts. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
-the groups) and as a **row** on Today, with three plain lines:
+the groups), with three plain lines, and as a shorter **row** on Today: the first of them, and its button (4.86.0):
 
 1. **What is wrong and since when**, with whose it is: *Jellyfin runs, but cannot read its drive* · *Mnemosyne · Argus · since 4:50 AM*
 2. **Argus:** what he did, or would have done (the check's `note`, docs/checks.md), without repeating his name: *Did not restart it
