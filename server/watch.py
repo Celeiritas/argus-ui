@@ -561,16 +561,17 @@ def handle(c, r, env, auto, trial, now, drive_down, settle, restarted):
         # Self-repair decides once per code of a failure, and only after that code was seen CONFIRM rounds in a row, also when
         # the check was already failing for another reason (a single odd round never restarts anything). Its event waits with it.
         if p.get('decided') == r['code'] or p['streak'][1] < CONFIRM: return r
-        p['decided'] = r['code']; p['told'] = True
+        p['decided'] = r['code']
         last = p.get('last_try')
         if isinstance(last, (int, float)) and now - last < RETRY_AFTER:
-            p['outcome'] = 'held'
+            p.update(outcome='held', told=True)
             done = 'would have restarted' if p.get('last_try_trial') else 'already restarted'
             notify.notify(notify.make('needs-yes', id_, title, f'{detail} Argus {done} {say} by itself at {clock(last)}, and it does that only once a day. Restarting {say} should fix it. Waiting for your yes.', url))
             return r
         p.update(last_try=now, last_try_trial=trial, outcome='trial' if trial else 'tried')
         save_prev()                              # the "already tried" mark and its time are on disk BEFORE anything is restarted
         if trial:
+            p['told'] = True
             notify.notify(notify.make('needs-yes', id_, title, f'{detail} Argus would have restarted {say} by itself, but it did not: for now it only notes what it would do. Waiting for your yes.', url))
             return r
         start_repair(c, r, env, settle, restarted, say, reason, url)
@@ -653,6 +654,7 @@ def told_by(kind, id_, title, body, url, o, p):
     """A repair's one event, with who asked for it: `by` 'owner' (his press on the page; `pressed`: when) or 'argus' (self-repair,
     as allowed). The daily summary words a repair by who did it, and the phone does not buzz for what his own press caused a
     moment ago (server/summary.py, server/push.py, docs/phone-alerts.md)."""
+    p['told'] = kind != 'fixed'                  # he hears here that it is broken, so also when it works again
     ev = dict(notify.make(kind, id_, title, body, url), by=o['by'])
     if o['by'] == 'owner' and isinstance(p.get('owner_try'), (int, float)): ev['pressed'] = iso(p['owner_try'])
     notify.notify(ev)
@@ -670,7 +672,7 @@ def apply_repair(o):
         return r
     if o['kind'] == 'fixed':
         for k in ('streak', 'decided', 'outcome', 'pending'): p.pop(k, None)
-        p.update(works=True, code='ok', since=o['done'], looked=o['done'], told=False, again=True)
+        p.update(works=True, code='ok', since=o['done'], looked=o['done'], again=True)
         did = f'You restarted {say} from the page at {at}, and it works now.' if mine else f'Argus restarted {say} as you allowed, and it works now.'
         told_by('fixed', id_, f'{c["title"]} was restarted and works again', f'It could not do its job ({reason}). {did}', url, o, p)
         return o['r']

@@ -446,6 +446,19 @@ class QuietWhile(Base):
         self.up['mnemosyne-backup'] = False; watch.step(e, settle=0)
         self.assertEqual((e.restarts, self.kinds()), (['player'], ['broke']), 'its one try of the day was not used up')
 
+    def test_what_nobody_was_told_of_is_not_said_to_work_again(self):
+        self.up = {'mnemosyne-backup': watch.BETWEEN}
+        self.checks(self.PLAYER, dict(JELLY, http=None, fix=dict(restart=['player'])))
+        for told in (False, True):                       # True: before, it failed another way, and that was said
+            with self.subTest(told=told):
+                watch.PREV.clear(); del self.events[:]; self.autofix('jellyfin', trial=False)
+                e = good_env(inside={'jellyfin': 'container-dead-shutdown'})
+                if told: e.is_active = lambda u: u != 'jellyfin' and self.up.get(u, True); self.rounds(e, 2, settle=0); self.assertEqual(self.kinds(), ['needs-yes'])
+                e.is_active = lambda u: self.up.get(u, True); self.rounds(e, 4, settle=0)
+                self.assertEqual((e.restarts, len(self.events)), ([], int(told)), 'its repair was called off')
+                e.inside['jellyfin'] = 'container-good'; watch.step(e, settle=0)
+                self.assertEqual(self.kinds(), ['needs-yes', 'recovered'] if told else [])
+
     def test_refusals(self):
         for bad in ('mnemosyne-backup', [], [''], ['-x'], [3], {}):
             with self.subTest(bad=bad): self.assertEqual(watch.refuse(dict(self.PLAYER, quiet_while=bad), set()), 'quiet_while needs a list of unit names')
