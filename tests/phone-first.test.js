@@ -10,7 +10,7 @@ const OPEN = {media: [{id: 'jellyfin', name: 'Jellyfin', what: 'Films', href: 'h
 async function fixture(p, calm) {
   await p.route('**/api/state*', settle(async r => { const res = await r.fetch(), j = await res.json();
     if (!(j.media || []).length && !(j.links || []).length) Object.assign(j, OPEN);
-    if (calm) { (j.jobs || []).forEach(x => { if (x.state === 'failed') x.state = 'running'; delete x.works; }); (j.watch || []).forEach(w => { if (w.works === false) w.works = true; }); j.alerts = []; }
+    if (calm) { (j.jobs || []).forEach(x => { if (x.state === 'failed') x.state = 'running'; delete x.works; }); (j.watch || []).forEach(w => { if (w.works === false) w.works = true; }); j.alerts = []; j.needs = []; }
     await r.fulfill({response: res, json: j}); }));
   if (calm) await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
 }

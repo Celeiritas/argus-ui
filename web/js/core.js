@@ -339,26 +339,13 @@ function askStatus() {
 }
 // a section's line in words: what it says, or what it said last and whether it did not answer since
 const saidBy = (s, name) => [s.silent && `${name} did not answer.`, s.line && (s.silent || s.late ? `Last said at ${clock(s.at)}: ${s.line}` : s.line)].filter(Boolean).join(' ');
-// Trouble on Watch, counted once everywhere (the bar, Argus's badge, Today's line): tasks that failed, tasks that run but do not
-// do their job (works === false, docs/checks.md), and alert-level alerts that are not already about one of those tasks.
-// Checks with no task card of their own (a media program, a drive: docs/checks.md) count too, once each: the alert the server
-// makes from such a check is that check, not a second thing.
+// What is broken is decided and counted by the server, in one list: S.needs (server/needs.py, docs/home.md "One list of needs").
+// The bar, Argus's badge and page, and Today read it; here a row gets its words for "Argus:" and "You:" and its buttons.
 const jobIs = (j, name) => !!name && (j.job === name || (!!j.base && j.base === name));
 const checksFor = j => (S?.watch || []).filter(w => jobIs(j, w.job));
 const hasCard = w => (S?.jobs || []).some(j => jobIs(j, w.job));
-// A failed task the owner marked "Known, low priority" (j.known: when; server/quiet.py) is not trouble: it stays on Watch in
-// grey, and neither it nor an alert about it counts. `known` lists those tasks (the Argus tile says "· 1 known").
 const failing = j => j.state === 'failed' || j.works === false;
-function trouble() {
-  const bad = (S?.jobs || []).filter(failing), known = bad.filter(j => j.known), tasks = bad.filter(j => !j.known);
-  const checks = (S?.watch || []).filter(w => w.works === false && w.code !== 'read-hung' && !hasCard(w));
-  const alerts = (S?.alerts || []).filter(a => a.level === 'alert' && !checks.some(w => a.file === 'watch-' + w.id) && !bad.some(j => jobIs(j, a.job)));
-  return {tasks, alerts, checks, known, n: tasks.length + alerts.length + checks.length};
-}
-// One entry per broken thing, in the page's order: a drive that is gone first (it is the cause: the programs on it are folded into
-// its block), then programs that run but do not work (they have a fix), then failed tasks, then agents' alerts. Each in three plain
-// lines: what is wrong and since when, what Argus did (or would have done), what you can do; and the one fix that checks.json
-// declares, when there is one (docs/home.md "Trouble first"). The "Argus:" line never repeats his name (the label says it).
+const sumOf = list => list.reduce((t, x) => t + x.n, 0);        // how many things: a gone drive's row stands for its programs too
 // whose a job is: its name's first word, or the agent an old first word now belongs to (theme "renamed_prefixes", 4.48.0)
 const ownerKey = job => { const k = String(job || '').split('-')[0]; return (S?.renamed || {})[k] || k; };
 const agentOf = w => { const k = ownerKey(w.job); return AGENT_KEYS.includes(k) && !SIDE.includes(k) ? k : 'argus'; };
@@ -374,10 +361,10 @@ const CAN = {'drive-missing': 'Plug the drive in again. Programs that use it may
 const DRIVE_WAIT = 'Waits for the drive: a restart would not help until it is back.';
 // the server's note after "Argus:"; the trial day's note is said the way a person says it (the program never restarts by itself)
 const noteWords = w => /^Argus would have restarted .* by itself and did not/.test(w.note || '') ? `Today he only notes what he would do: he would have restarted ${w.fix_say}.` : noArgus(w.note);
-function checkItem(w, j) {
-  const agent = j ? j.persona : agentOf(w), gone = /^drive-/.test(w.code), can = !gone && w.fix;
+function checkItem(w) {
+  const j = (S.jobs || []).find(x => jobIs(x, w.job)), agent = j ? j.persona : agentOf(w), gone = /^drive-/.test(w.code), can = !gone && w.fix;
   const say = w.drive ? (w.title_line || w.reason) : w.code === 'unit-down' ? `${w.title} is not running` : `${w.title} is running but not working`;
-  return {key: 'check-' + w.id, agent, who: onArgus(agent), what: w.title_line || `${w.title}: ${w.reason}`, when: sinceText(w.since), say,
+  return {agent, who: onArgus(agent), when: sinceText(w.since), say,
     row: w, unsure: w.unsure || '',
     did: w.fixing ? `Restarting it now${w.by === 'argus' ? ' by himself, as you allowed' : ', as you asked'}. Looks again for up to 90 seconds and tells you if it helped.`
       : w.queued ? (w.by === 'argus' ? 'His restart is being sent, as you allowed.' : 'Your restart is being sent.')
@@ -387,36 +374,28 @@ function checkItem(w, j) {
     fix: can && !w.fixing && !w.queued && role() === 'owner' ? {id: w.id, label: `Restart ${w.fix_say}`} : null, href: WATCH, known: j ? j.job : ''};
 }
 function taskItem(j) {
-  const why = j.works_reason || j.reason;
-  return {key: 'task-' + j.job, agent: j.persona, who: onArgus(j.persona), what: `${j.name} failed${why ? `: ${why}` : ''}`, say: `${j.name} failed`,
-    when: j.last && j.last !== '—' ? `last ran ${j.last}` : '', did: 'Does not restart a failed task by himself.',
-    can: `Read its log on its card, then press ${always(j) ? 'Restart' : 'Run'} to try again.`, fix: null, href: WATCH, known: j.job};
+  const go = always(j) ? 'Restart' : 'Run';
+  return {agent: j.persona, who: onArgus(j.persona), when: j.last && j.last !== '—' ? `last ran ${j.last}` : '', did: 'Does not restart a failed task by himself.',
+    can: `${j.retry ? 'Wait for the next try, or read' : 'Read'} its log on its card, then press ${go} to try again${j.retry ? ' now' : ''}.`, fix: null, href: WATCH, known: j.job};
 }
 function alertItem(a) {
   const k = ownerKey(a.job), g = S.personas.find(p => p.key === k), name = g ? g.name : k, watch = g && !SIDE.includes(k);
-  return {key: `alert-${a.file || a.job}`, agent: k, who: g ? onArgus(k) : a.job, what: a.message, say: a.message, when: sinceText(a.since), of: a.link || 'argus',
+  return {agent: k, who: g ? onArgus(k) : a.job, when: sinceText(a.since),
     did: `Passes on what ${name} raised.`, can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
     label: a.link ? `Open ${sectionName(a.link)}` : `Open ${wordOf('argus')}`, href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
 }
-// how many broken things an entry stands for: itself and the programs folded under its drive
-const weight = it => 1 + (it.folded || 0);
-function troubleItems() {
-  const {tasks, alerts, checks} = trouble(), bad = j => checksFor(j).find(w => w.works === false);
-  let list = [...tasks.filter(bad).map(j => checkItem(bad(j), j)), ...checks.map(w => checkItem(w)), ...tasks.filter(j => !bad(j)).map(taskItem), ...alerts.map(alertItem)];
-  // a drive that is gone is the cause: its block comes first, and programs whose only problem is that drive are one line under it
-  // (a second check of the same drive is folded too: one cause, one block)
-  const drives = list.filter(it => it.row && it.row.drive && it.row.mount).filter((d, i, all) => all.findIndex(x => x.row.mount === d.row.mount) === i);
-  drives.forEach(d => { d.also = []; d.folded = 0;
-    list = list.filter(it => { const w = it.row, fold = it !== d && w && w.mount === d.row.mount && /^drive-/.test(w.code);
-      if (fold) { d.folded++; if (!w.drive) d.also.push(w.title); } return !fold; }); });
-  return [...drives, ...list.filter(it => !drives.includes(it))];
-}
-const troubleLines = it => `<p class="tl"><b>Argus:</b> ${esc(it.did)}</p><p class="tl"><b>You:</b> ${esc(it.can)}</p>`
-  + (it.also && it.also.length ? `<p class="tl"><b>Also waiting for this drive:</b> ${esc(it.also.join(', '))}</p>` : '')
+// S.needs with those words: `key` and `what` are the row's id and title; the rest of a row (level, detail, place, n, also) as it came
+const troubleItems = () => S.needs.map(r => {
+  const id = r.id.slice(r.id.indexOf('-') + 1), kind = r.id.slice(0, r.id.indexOf('-'));
+  return {...r, key: r.id, what: r.title, say: r.title, ...(kind === 'check' ? checkItem(S.watch.find(w => w.id === id))
+    : kind === 'task' ? taskItem(S.jobs.find(j => j.job === id)) : alertItem(S.alerts.find(a => a.file === id)))};
+});
+const troubleLines = it => `${it.detail ? `<p class="tl">${esc(it.detail)}</p>` : ''}<p class="tl"><b>Argus:</b> ${esc(it.did)}</p><p class="tl"><b>You:</b> ${esc(it.can)}</p>`
+  + (it.also.length ? `<p class="tl"><b>Also waiting for this drive:</b> ${esc(it.also.join(', '))}</p>` : '')
   + (it.unsure ? `<p class="tl unsure">${esc(it.unsure)}</p>` : '');
 const fixButton = it => it.fix ? `<button type="button" class="fixbtn" data-fix="${esc(it.fix.id)}">${esc(it.fix.label)}</button>` : '';
 function troubleBlock(it) {
-  return `<article class="tblock" data-trouble="${esc(it.key)}" aria-labelledby="t-${esc(it.key)}"><h3 id="t-${esc(it.key)}">${esc(it.what)}</h3>
+  return `<article class="tblock ${it.level}" data-trouble="${esc(it.key)}" aria-labelledby="t-${esc(it.key)}"><h3 id="t-${esc(it.key)}">${esc(it.what)}</h3>
     <p class="tw">${esc(it.who)}${it.when ? ` · ${esc(it.when)}` : ''}</p>${troubleLines(it)}${fixButton(it)}</article>`;
 }
 // The owner's yes (POST api/watch/fix): only the fix checks.json declares for that check runs. Press and hold, like every
@@ -503,12 +482,12 @@ async function modePoll() {
   if (Date.now() >= w.until) { modeWait = null; modeStale = w.to; drawModes(); return; }
   drawModes(); modePoll.t = setTimeout(modePoll, 2000);
 }
-// what needs you in a place: a number when it is known, true when the place needs you but gives no number, 0 when nothing
+// how many things need you in a place; one that gives no number is one thing, as on Today and in the summary (server/needs.py)
 function needCount(id) {
-  if (id === 'argus') return trouble().n;
+  if (id === 'argus') return sumOf(S.needs);
   if (isQuiet(id)) return 0;                                       // Mentor: never a dot or a number (server/quiet.py)
   const s = STATUS[id], c = Math.floor(Number(s?.count));          // the server's count, if any, made a plain number first
-  return s && s.needs ? (c > 0 ? c : true) : 0;
+  return s && s.needs ? (c > 0 ? c : 1) : 0;
 }
 const icon = k => `<img src="static/icons/${esc(k)}.png" alt="">`;
 const LINK_MARK = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#2A9D8F" stroke-width="1.5"/><path d="M20 11h5v5M25 11l-8 8M23 20v4a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V14a1 1 0 0 1 1-1h4" fill="none" stroke="#A7B6C4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -546,10 +525,10 @@ function sections() {
   (S.soon || []).filter(x => !PLUGINS.some(p => p.name === x.name)).forEach((x, i) => out.push({id: `soon-${i}`, kind: 'soon', word: x.name, realm: `${x.what} · coming later`, mark: BLADES}));
   return out.map(e => ({...e, on: e.id === 'argus' ? !side : e.id === here, count: e.kind ? 0 : needCount(e.id)}));
 }
-const sumNeeds = list => { const n = list.reduce((s, e) => s + (e.count === true ? 0 : e.count), 0); return n || list.some(e => e.count === true); };
+const sumNeeds = list => list.reduce((s, e) => s + e.count, 0);
 // a count when something needs you (red for Watch's failures, gold for what waits), said to a screen reader after the name
-const badge = (n, cls, id) => n ? `<span class="${cls}"${id ? ` id="${id}"` : ''} aria-hidden="true">${n === true ? '' : n}</span>` : '';
-const needSay = n => n ? `<span class="sr">, ${n === true ? 'needs you' : `${n} need${n === 1 ? 's' : ''} you`}</span>` : '';
+const badge = (n, cls, id) => n ? `<span class="${cls}"${id ? ` id="${id}"` : ''} aria-hidden="true">${n}</span>` : '';
+const needSay = n => n ? `<span class="sr">, ${n} need${n === 1 ? 's' : ''} you</span>` : '';
 const words = e => `<b>${esc(e.word)}</b>${e.realm ? `<small>${esc(e.realm)}</small>` : ''}${e.kind === 'link' || e.kind === 'media' ? '<span class="sr">, opens another page</span>' : ''}${needSay(e.count)}`;
 // the pointer at the end of a row that takes you somewhere (Today's section lines, Watch's folded groups): one drawing, 16 px
 const CHEVRON = '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -559,7 +538,7 @@ function placeLine(e) {
   const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   if (e.kind === 'link') return e.what || '';
   if (e.id === 'argus') {
-    const tr = trouble(), f = tr.n, kn = tr.known.length, all = !tr.alerts.length && !tr.checks.length && tr.tasks.every(j => j.state === 'failed');
+    const f = e.count, kn = S.jobs.filter(j => j.known && failing(j)).length, all = S.needs.every(r => r.id.startsWith('task-'));
     return asOf(!f ? `All ${pl((S.jobs || []).length, 'task')} well${kn ? ` · ${kn} known` : ''}` : all ? `${pl(f, 'task')} failed` : `${pl(f, 'thing')} need${f === 1 ? 's' : ''} a look`);
   }
   if (e.id === 'olympus') return 'Powers, weather, seasons';
@@ -697,7 +676,7 @@ function render() {
   const list = (only ? shown.filter(p => p.key === only) : shown).map((p, i) => [p, i]).sort((a, b) => worst(a[0]) - worst(b[0]) || a[1] - b[1]).map(x => x[0]);
   // Trouble first: one block per broken thing, above the groups (docs/home.md "Trouble first"); "What happened lately" at the end
   const items = only ? troubleItems().filter(it => it.agent === only) : troubleItems();
-  const tn = items.reduce((t, it) => t + weight(it), 0);       // the programs folded under a drive count too, as on the bar
+  const tn = sumOf(items);       // the programs folded under a drive count too, as on the bar
   const top = items.length ? `<section class="trouble" aria-labelledby="trouble-h"><h2 id="trouble-h">${tn === 1 ? 'One thing needs a look' : `${tn} things need a look`}</h2>${items.map(troubleBlock).join('')}</section>` : '';
   // on a phone the three newest show, and "Show more" opens the rest (it stays open across the 15 s redraw)
   const lmore = PHONE.matches ? `<button type="button" class="latemore" aria-controls="lately" aria-expanded="${lately.all}">${lately.all ? 'Show fewer' : 'Show more'}</button>` : '';
@@ -762,6 +741,8 @@ function alertCard(a) {
    <div class="top"><div><div class="job">${esc(a.job.slice(p.length + 1))}</div><div class="unit">${esc(a.job)}</div></div><span class="pill ${a.level === 'alert' ? 'failed' : 'warn'}">${a.level === 'alert' ? 'alert' : 'warning'}</span></div>
    ${alertNote(a)}</article>`;
 }
+// what a task is called: the owner's own words for it (tasks.json, docs/home.md "Plain names for tasks"), else its name here
+const taskName = j => j.title || j.name, nameOf = job => (S.jobs || []).find(j => j.job === job)?.title || job;
 // A task's card. Words: "frozen" (Medusa's stone), Pause / Resume, and Run for a task that starts and ends, Restart for an
 // always-on one (as the server's bolt does). Pause sits apart from Run (24 px), so a thumb can't hit the wrong one.
 const always = j => typeof j.restarts === 'boolean' ? j.restarts : j.next === 'always on';   // the server says (api/state `restarts`); an older one did not
@@ -811,25 +792,26 @@ const knownWhen = j => { const d = new Date(j.known); if (!j.known || isNaN(d)) 
 function knownButton(j) {
   if (role() !== 'owner' || !failing(j)) return '';
   const busy = knownBusy.has(j.job) ? ' aria-disabled="true"' : '';       // its mark on the way: still busy after a redraw
-  return j.known ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="0"${busy} aria-label="Unmark ${esc(j.name)}: count it again">Unmark</button>`
-    : `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1"${busy} aria-label="Mark ${esc(j.name)} as known, low priority">Mark as known</button>`;
+  return j.known ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="0"${busy} aria-label="Unmark ${esc(taskName(j))}: count it again">Unmark</button>`
+    : `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1"${busy} aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>`;
 }
 function card(j) {
   const fz = j.state === 'frozen', al = alertsFor(j), lvl = al.some(a => a.level === 'alert') ? 'alerted' : al.length ? 'warned' : '';
-  const kn = !!j.known && failing(j);
+  const kn = !!j.known && failing(j), called = esc(j.title || j.job), again = j.retry && !kn && j.works !== false;     // again: it failed, and its timer tries it again
+  const unit = `<div class="unit">${esc(j.job)}${j.runs > 1 ? ` · latest of ${j.runs} runs` : ''}</div>`;     // with plain words, the service's name is a detail
   const go = always(j) ? 'Restart' : 'Run', why = (j.state === 'failed' || j.works === false) && (j.works_reason || j.reason);   // why, when the server says
   // an alert on a task that otherwise looks fine: its pill says so, never a green "ok" beside a red message (4.70.0 review round 3);
   // a failed, running or frozen task keeps its own word, and its label adds the alert
   const aw = lvl && !kn ? (lvl === 'alerted' ? 'alert' : 'warning') : '', pw = aw && !fz && /^(ok|never)$/.test(j.state) ? aw : '';
-  return `<article class="card ${fz ? 'frozen' : ''} ${kn ? 'known' : lvl}${j.works === false ? ' notworking' : ''}" data-job="${esc(j.job)}" data-state="${j.state}" data-canfreeze="${j.canfreeze}" data-canrun="${j.canrun !== false}" aria-label="${esc(j.job)}, ${fz ? 'frozen (paused)' : j.state}${aw ? `, ${aw}` : ''}${kn ? ', known, low priority' : ''}">
-   <div class="top"><div><div class="job">${esc(j.name)}</div><div class="unit">${esc(j.job)}${j.runs > 1 ? ` · latest of ${j.runs} runs` : ''}</div></div><span class="pill ${kn ? 'known' : pw ? (pw === 'alert' ? 'failed' : 'warn') : j.state}">${fz ? 'frozen' : pw || j.state}</span></div>
+  return `<article class="card ${fz ? 'frozen' : ''} ${kn ? 'known' : lvl}${j.works === false ? ' notworking' : ''}${again ? ' again' : ''}" data-job="${esc(j.job)}" data-state="${j.state}" data-canfreeze="${j.canfreeze}" data-canrun="${j.canrun !== false}" aria-label="${called}, ${fz ? 'frozen (paused)' : j.state}${aw ? `, ${aw}` : ''}${kn ? ', known, low priority' : ''}">
+   <div class="top"><div><div class="job">${esc(taskName(j))}</div>${j.title ? '' : unit}</div><span class="pill ${kn ? 'known' : pw ? (pw === 'alert' ? 'failed' : 'warn') : again ? 'warn' : j.state}">${fz ? 'frozen' : pw || j.state}</span></div>
    ${kn ? `<p class="knownline">Known, low priority · marked ${esc(knownWhen(j))}</p>` : ''}
    ${why ? `<p class="why"><b>${j.works === false && j.state !== 'failed' ? 'Running, but not working' : 'Why'}:</b> ${esc(why)}</p>` : worksLine(j)}
    <dl><dt>Last</dt><dd title="${esc(j.last)}">${esc(j.last)}</dd><dt>Mem</dt><dd>${j.mem}</dd><dt>Next</dt><dd title="${esc(j.next)}">${esc(j.next)}</dd><dt>Wrote</dt><dd>${j.wrote}</dd>${fz ? `<dt>Frozen</dt><dd class="wide">since ${esc(j.frozen_at)}</dd>` : ''}</dl>
-   ${j.notes ? `<p class="notes">${esc(j.notes)}</p>` : ''}${al.map(alertNote).join('')}
-   <div class="actions"><details data-log="${esc(j.job)}"><summary>Show log</summary><pre>Loading…</pre></details>
-    ${j.canfreeze ? `<button type="button" data-act="${fz ? 'thaw' : 'freeze'}" aria-label="${fz ? 'Resume' : 'Pause'} ${esc(j.job)}">${fz ? 'Resume' : 'Pause'}</button>` : ''}
-    ${j.canrun === false ? '' : `<button type="button" data-act="bolt" ${fz ? 'disabled' : ''} aria-label="${go} ${esc(j.job)}${fz ? ' (resume it first)' : ''}">${go}</button>`}${knownButton(j)}</div></article>`;
+   ${j.about || j.notes ? `<p class="notes">${esc(j.about || j.notes)}</p>` : ''}${al.map(alertNote).join('')}
+   <div class="actions"><details data-log="${esc(j.job)}"><summary>${j.title ? 'Details' : 'Show log'}</summary>${j.title ? unit : ''}<pre>Loading…</pre></details>
+    ${j.canfreeze ? `<button type="button" data-act="${fz ? 'thaw' : 'freeze'}" aria-label="${fz ? 'Resume' : 'Pause'} ${called}">${fz ? 'Resume' : 'Pause'}</button>` : ''}
+    ${j.canrun === false ? '' : `<button type="button" data-act="bolt" ${fz ? 'disabled' : ''} aria-label="${go} ${called}${fz ? ' (resume it first)' : ''}">${go}</button>`}${knownButton(j)}</div></article>`;
 }
 function markStone(c) { c.dataset.state = 'frozen'; const p = $('.pill', c); if (p) { p.className = 'pill frozen'; p.textContent = 'frozen'; } }
 function addStone(c) {
@@ -914,7 +896,7 @@ async function markKnown(job, on, name = job, undo = false) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-known]'); if (!b || armed) return;     // a power in hand: the click casts it (below)
   const j = (S?.jobs || []).find(x => x.job === b.dataset.known);
-  markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known);
+  markKnown(b.dataset.known, b.dataset.on !== '0', j ? taskName(j) : b.dataset.known);
 });
 async function post(what, job) { const r = await fetch(url('api/' + what), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job})}); return r.json(); }
 async function loadLog(d) { try { const j = await askServer('api/log/' + encodeURIComponent(d.dataset.log)); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
@@ -945,17 +927,15 @@ const look = (() => {
   }
   let lastBad = null;
   function retarget() {
-    // a failed or not-working task, or an agent's alert file at level "alert" (docs/alerts.md): he glares and counts them (trouble()).
+    // a failed or not-working task, or an agent's alert file at level "alert" (docs/alerts.md): he glares and counts them (S.needs).
     // A learner does not get him at all: no badge, no words about the owner's tasks, no chime, no way into Watch.
     const owner = role() === 'owner'; A.hidden = !owner; A.tabIndex = owner && side ? 0 : -1;
     if (!owner) { A.removeAttribute('aria-label'); alarmed = false; lastBad = null; return; }
-    const {tasks: bad, alerts: up, checks: ck, n} = trouble();
+    const bad = S.needs, n = sumOf(bad);
     target = $(".tblock") || $('.card[data-state="failed"]:not(.known)') || $('.card.alerted') || $('.card.notworking:not(.known)');   // a known failure is not looked at
     alarmed = n > 0; A.classList.toggle('glare', alarmed); A.classList.toggle('calm', !n);
     $('#alarm').hidden = !n; $('#alarmN').textContent = n > 1 ? n : '';
-    const fl = bad.filter(j => j.state === 'failed'), nw = bad.filter(j => j.state !== 'failed');
-    const say = n ? [fl.length && `${fl.length} task${fl.length === 1 ? '' : 's'} failed: ${fl.map(j => j.job).join(', ')}`, nw.length && `${nw.length} running but not working: ${nw.map(j => j.job).join(', ')}`,
-      ck.length && `${ck.length} not working: ${ck.map(w => w.title).join(", ")}`, up.length && `${up.length} alert${up.length === 1 ? '' : 's'}: ${up.map(a => `${a.job}, ${a.message}`).join('; ')}`].filter(Boolean).join('. ') : 'all tasks well';
+    const say = n ? `${n} thing${n === 1 ? ' needs' : 's need'} a look: ${bad.map(r => r.title).join('; ')}` : 'all tasks well';
     A.setAttribute('aria-label', side ? `Argus: ${asOf(say)}. Open Argus` : `Argus, the watchman: ${asOf(say)}`);
     if (lastBad !== null && n > lastBad) alarmChime();               // a short alarm only when something newly fails
     lastBad = n;
@@ -1082,7 +1062,7 @@ const satellite = (() => {
       return;
     }
     const now = new Set(blocks.map(b => b.dataset.trouble)), k = first.dataset.trouble, it = items.find(i => i.key === k);
-    const total = items.reduce((t, i) => t + weight(i), 0), more = total - 1;
+    const total = sumOf(items), more = total - 1;
     first.classList.add('eyed');
     const sat = document.createElement('span'); sat.className = 'sat'; sat.setAttribute('aria-hidden', 'true');
     sat.innerHTML = eye() + (more ? `<span class="satn">${more} more</span>` : '');

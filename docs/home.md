@@ -14,8 +14,8 @@ opens on: the bare address `<base>/`, and `<base>/home`, its old address, which 
    · 1 offline · 2 can't tell*, 4.51.0), each count with a dot in its status's colour; the line opens Argus's Devices panel on
    Watch ([devices.md](devices.md)).
 2. **One line that says the state in words**: *Nothing needs you*, *1 thing needs you*, *3 things need you*, or *Asking every
-   section…* while the sections are still answering. It counts what the bar counts: every task in trouble, every alert, and
-   each section that needs you (its `count`, else one), never a quiet section or a task marked known ("Quiet", below). A
+   section…* while the sections are still answering. It is the number of the bar and of the 08:00 summary ("One list of
+   needs", below), never a quiet section or a task marked known ("Quiet", below). A
    learner sees "The realm is quiet." under it when nothing needs her. *2 parts did not answer* is added when sections are
    silent, and *Nothing needs you* never shows then ("When the server does not answer", below).
    It is the heading of the list:
@@ -47,6 +47,31 @@ reading column at every width (at most 880 px), so a computer reads the same as 
 broke and every alert first, then Mnemosyne (data: a backup with no copy outside the home), then Zeus (a deploy waiting for a
 yes), then everything else (a skipped workout, a meal). Within a rank the bar's order. A row's text is its first sentence at
 16 px and the rest under it at 14 px (`.ndetail`, visual review item 5), so a long backup line is quick to scan.
+
+## One list of needs (4.80.0)
+What needs the owner is decided and counted in one place, `server/needs.py`. Today's number and rows, the numbers on the bar,
+Argus's badge and page and the 08:00 summary ([phone-alerts.md](phone-alerts.md)) all read it, so they never disagree.
+- **A row** is `{id, level, title, detail, place, n, also}`: what is wrong in one plain sentence, one more or none, the section
+  to open, and how many things it stands for (a drive that is gone also counts the programs that went with it).
+- **The broken things** come with `api/state` as `needs`: a failed task, a program that runs but does not do its job, an alert,
+  once each. The page adds the sections that say they need him as each one answers; a section without a `count` is one thing.
+  The summary asks every section itself. Not on the list: a task marked known, a quiet section, a warning, a test read that hangs.
+- **Red or yellow.** A failed task whose timer runs it again is `warn`: a yellow bar on Today, a yellow card on Argus's page,
+  below what is red, with *Next try by itself: Sun 4:00 AM.* It still counts, since a weekly job that failed is a week away from
+  its next try. Everything else that broke is `alert`, red: it does not mend by itself.
+- **The order** is the one above (`cost()` there, `needRank()` in the page).
+
+## Plain names for tasks (4.80.0)
+A task's name on the host ("hermes-posters") says little. `~/.config/argus-ui/tasks.json` (or `ARGUS_TASKS`), read on every
+refresh, gives a task the owner's own words:
+```json
+{"hermes-posters": {"title": "Film posters", "about": "Films play without them."}}
+```
+`title` (40 characters) is its name on its card, on Today (*Film posters failed*), in the summary and in the server's line
+(*busy with Film posters*); `about` (160) is one sentence under it, best the one that says what a failure means. The service's
+own name is then under **Details** on its card, with the log. Both are optional. No file, a broken one or a task that is not in it:
+its own name, as before. For a transient job the key is its base name (`zeus-deploy`). Keep the file on the host: the repository holds no
+real names.
 
 ## On a phone (4.52.0)
 Below 600 px wide (the width where the bottom bar shows, `PHONE` in `core.js`) Today and Watch are drawn in the owner's order
@@ -106,7 +131,8 @@ One line above the list, in a band of its own across Today (not a row of the lis
 (`now_line()` in `server/argus_ui.py`) from what it already knows, never a guess. One colon, after the name:
 - **`<name>: calm`**: nothing below is true.
 - **`<name>: busy with Hermes media and Zeus deploy`**: a task's run is in progress, a timer's run or one run of a transient
-  job (a deploy). A service that is always on is not "busy". With the watch restarting a program: *restarting Jellyfin*. More
+  job (a deploy, a oneshot, a job started with `systemd-run`; until 4.80.0 the last two counted as always on). A service that
+  is always on is not "busy". With the watch restarting a program: *restarting Jellyfin*. More
   than three: the first three *and 2 more*. A run is named as Watch names its task (agent and task name).
 - **`<name>: a game is running, the local AI is paused`**: Medusa's game guard says a game runs (its record
   `~/.local/state/medusa-gameguard/frozen-by-me.json` lists what it paused, or its alert file is there; docs/memory.md). The
@@ -180,8 +206,8 @@ Backups, Playground) are kept in `WORDS` as `was`, for the search the next build
   second line on screen: it made More, and so the strip, change shape from page to page). The strip has one shape on every
   page at a given width.
 - **Each place**: its one name, its medallion, and a count only when something needs you: a red number on Argus (failed
-  tasks and alerts, not those marked known), a gold mark on a section whose status says it needs you (a number once the
-  server passes a `count`; never on a quiet section), summed on More. A screen reader hears "Argus, 1 needs you". Only a
+  tasks and alerts, not those marked known), a gold one on a section whose status says it needs you (its `count`, else 1; never
+  on a quiet section), summed on More. A screen reader hears "Argus, 1 needs you". Only a
   link or a coming-later place has a second, smaller line (what it is).
   A number sits where it always did on the medallion; while one shows, the label is moved 4 px right so the number keeps 6 px
   clear of it, two digits too (4.45.0). It is moved, not given a margin: the pill keeps its width, so a count that comes or
@@ -253,7 +279,7 @@ same as Cancel.
   A locked switch is disabled but keeps its name and state in words, so a screen reader still says what it is; Zeus's has a
   line under it, tied with `aria-describedby`: *Zeus asks for your yes before deploys and merges, so he always reminds you.*
   **Mnemosyne's** switch has one line under it, tied to it with `aria-describedby`: *Off also leaves the backup line out of
-  the daily summary.* (`backups_line()` in `server/argus_ui.py` is empty while `memory` is quiet.)
+  the daily summary.* (The summary does not ask a quiet section: `statuses()` in `server/argus_ui.py`.)
   Argus has no switch: a failed task always counts (*Mark as known* is the way to set one aside).
 - **Reset to default** fills the lists with the default; Done keeps it (the file then holds only `{"v": 1}`).
 - **Keyboard**: every move is a button; after a move the keyboard stays on the same button of the same row (or on the other one
@@ -331,9 +357,10 @@ from then (`old`) and whether the server answers (`ok`).
 
 ## Trouble first (4.40.0)
 The owner reads this page mostly on a phone and is not a programmer. When something is wrong, the page says **what is wrong, what
-Argus did, and what you can do**, before anything else, on Watch and on Today. `troubleItems()` in `web/js/core.js` makes one entry
-per broken thing, in this order: programs that run but cannot do their job (they have a fix), checks with no task card, failed
-tasks, then agents' alerts. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
+Argus did, and what you can do**, before anything else, on Watch and on Today. `troubleItems()` in `web/js/core.js` gives each
+broken thing on the server's list ("One list of needs", above) its words and buttons, in the list's order: programs that run but
+cannot do their job (they have a fix), checks with no task card, failed tasks, agents' alerts, then failed tasks that try again by
+themselves. Each entry is drawn as a **block** on Watch (`troubleBlock()`, in a "2 things need a look" panel above
 the groups) and as a **row** on Today, with three plain lines:
 
 1. **What is wrong and since when**, with whose it is: *Jellyfin runs, but cannot read its drive* · *Mnemosyne · Argus · since 4:50 AM*

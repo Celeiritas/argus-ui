@@ -79,8 +79,8 @@ function liftOff(name) { const T = TOOLS[name], h = T.home.getBoundingClientRect
 /* ---------- Medusa: green stone gaze (freeze) / green fire (thaw) ---------- */
 async function medusaCast(c, act, fromDrag) {
   if (busy) return;
-  const job = c.dataset.job;
-  if (act === 'freeze' && isRunning(c) && !(await confirmInterrupt('freeze', job))) { if (fromDrag) sendHome('medusa'); return; }
+  const job = c.dataset.job, called = nameOf(job);
+  if (act === 'freeze' && isRunning(c) && !(await confirmInterrupt('freeze', called))) { if (fromDrag) sendHome('medusa'); return; }
   busy = true; strikes++;
   const M = TOOLS.medusa.el, r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = Math.max(70, r.top - 14);
   if (!fromDrag) liftOff('medusa');
@@ -90,9 +90,9 @@ async function medusaCast(c, act, fromDrag) {
   if (act === 'freeze') await petrify(c, x, y); else await crumble(c, x, y);
   const res = await req;
   look.react(res.ok ? 'nod' : 'wince');
-  if (!res.ok) toast(failText(act, job, res.msg));
-  else if (act === 'freeze') toast(SAY.freeze.ok(job), {label: 'Undo', fn: () => { const cc = $(`.card[data-job="${CSS.escape(job)}"]`); if (cc) medusaCast(cc, 'thaw'); }});
-  else toast(SAY.thaw.ok(job));
+  if (!res.ok) toast(failText(act, called, res.msg));
+  else if (act === 'freeze') toast(SAY.freeze.ok(called), {label: 'Undo', fn: () => { const cc = $(`.card[data-job="${CSS.escape(job)}"]`); if (cc) medusaCast(cc, 'thaw'); }});
+  else toast(SAY.thaw.ok(called));
   busy = false; sendHome('medusa'); refresh();
 }
 async function petrify(c, x, y) {
@@ -234,9 +234,9 @@ function wash(t) {
 }
 async function zeusStrike(c, fromDrag) {
   if (busy) return;
-  const job = c.dataset.job;
+  const job = c.dataset.job, called = nameOf(job);
   const held = fromDrag ? shot : null; if (held) shot = null;
-  if (isRunning(c) && !(await confirmInterrupt('bolt', job))) { fizzle(held); return; }
+  if (isRunning(c) && !(await confirmInterrupt('bolt', called))) { fizzle(held); return; }
   busy = true; strikes++;
   const B = held || newShot(...homeOf('bolt')), r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   await flyTo(B, x, Math.max(50, r.top - 30), 56, 150);
@@ -249,6 +249,6 @@ async function zeusStrike(c, fromDrag) {
     zap.animate([{opacity: 0}, {opacity: .45, offset: .15}, {opacity: 0}], {duration: 900, easing: 'ease-out'}).onfinish = () => zap.remove();
   }
   const res = await req; await wait(RM.matches ? 0 : 900);
-  look.react(res.ok ? 'nod' : 'wince'); toast(res.ok ? SAY.bolt.ok(job, res.msg) : failText('bolt', job, res.msg));
+  look.react(res.ok ? 'nod' : 'wince'); toast(res.ok ? SAY.bolt.ok(called, res.msg) : failText('bolt', called, res.msg));
   B.remove(); busy = false; setTimeout(refresh, 1200);
 }

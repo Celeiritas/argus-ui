@@ -9,7 +9,7 @@ const seen = async (p, sel, ms) => p.locator(sel).first().waitFor({timeout: ms})
 const json = (route, body) => route.fulfill({json: body});
 // a page whose sections all have nothing to ask, so Today is calm
 async function calm(p) {
-  await p.route('**/api/state', async r => { const j = await (await r.fetch()).json(); Object.assign(j, {alerts: [], watch: [], jobs: j.jobs.filter(x => x.state !== 'failed')}); await json(r, j); });
+  await p.route('**/api/state', async r => { const j = await (await r.fetch()).json(); Object.assign(j, {alerts: [], watch: [], needs: [], jobs: j.jobs.filter(x => x.state !== 'failed')}); await json(r, j); });
   await p.route('**/api/*/status', r => json(r, {line: 'All fine here', needs: false}));
 }
 const SILENT = /^The server does not answer\. What you see is from \d{1,2}:\d\d [AP]M\.$/, ASKING = /^What you see is from \d{1,2}:\d\d [AP]M\. Asking again…$/;

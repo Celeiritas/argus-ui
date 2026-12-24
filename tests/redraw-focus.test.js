@@ -15,7 +15,7 @@ const focus = p => p.evaluate(() => { const a = document.activeElement;
   return {tag: a?.tagName, id: a?.id || '', known: a?.dataset?.known || '', act: a?.dataset?.act || '', href: a?.getAttribute?.('href') || '',
     job: a?.closest?.('.card')?.dataset.job || '', body: !a || a === document.body, busy: a?.getAttribute?.('aria-disabled') || ''}; });
 const quiet = async p => {                    // the realm otherwise quiet: no alerts or checks left from earlier tests
-  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; await r.fulfill({json: j}); }));
+  await p.route('**/api/state*', settle(async r => { const res = await r.fetch(); const j = await res.json(); j.alerts = []; j.watch = []; j.needs = j.needs.filter(n => n.id.startsWith('task-')); await r.fulfill({json: j}); }));
   await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
 };
 const settled = p => p.waitForFunction(() => { const h = document.querySelector('#main .home'); return h && !/Checking…|Asking every section/.test(h.textContent); }, null, {timeout: 8000}).catch(() => {});

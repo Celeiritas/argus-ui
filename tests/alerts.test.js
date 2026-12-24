@@ -51,7 +51,7 @@ run(async b => {
     const link = hs.locator('.alert-msg a');
     check(await link.textContent() === 'Open Olympus' && /\/olympus$/.test(await link.getAttribute('href')), 'alert: the card links to the section');
     check((await link.boundingBox()).height >= 44, 'alert: the link keeps a 44 px hit area');
-    check(/1 alert: hermes-sort, 1 delivery quarantined/.test(await p.locator('#argus').getAttribute('aria-label')), 'alert: Argus\'s label says what is wrong');
+    check(/need(s)? a look: .*1 delivery quarantined/.test(await p.locator('#argus').getAttribute('aria-label')), 'alert: Argus\'s label says what is wrong');
     await shot(p, 'alerts');
 
     fs.unlinkSync(path.join(AL, 'hermes.json'));

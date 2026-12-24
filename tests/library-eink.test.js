@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert/stric
 const root = path.resolve(__dirname, '..');
 const built = path.join(root, 'dist', `argus-ui-${fs.readFileSync(path.join(root,'VERSION'),'utf8').trim()}-leafy-realm`, 'static');
 const theme = JSON.parse(fs.readFileSync(path.join(root,'themes/leafy-realm/theme.json')));
-const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now:'Server: calm',now_name:'Server',
+const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],needs:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now:'Server: calm',now_name:'Server',
   plugins:[{id:'memory',name:'Memory',kind:'server',agent:true,subtitle:'Library and backups',page:'plugins/memory/page.js',style:'plugins/memory/page.css'}]};
 const source = {id:'a'.repeat(64),revision:'b'.repeat(64),title:'Synthetic long book',kind:'book',collection:'Research',health:'ready',authorship:'Fixture author',source_version:'1',extraction_version:'1',indexed_at:'2026-11-23',original:'',diagnostic:''};
 const backup = {summary:'Backups are fresh.',attention:false,folder:'fixtures',found:true,last:null,job:null,count:0,total_h:'0 B',copies:[],snapshots:[],shelf:7,note:'',why_not:''};

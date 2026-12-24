@@ -108,6 +108,13 @@ if [ -z "$1" ] || [ "$1" = today ] || [ "$1" = home ]; then
   echo "== today model"
   $PYTHON "$R/tests/today_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 fi
+# the one list of what needs him (4.80.0, server/needs.py): what counts, the 08:00 summary, and the built package installed and
+# started; no browser (tests/needs_test.py). The page beside the summary: tests/needs.test.js
+if [ -z "$1" ] || [ "$1" = needs ]; then
+  echo "== needs"
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/needs_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK" <<<"$out" || true; else echo "$out"; fail=1; fi
+fi
 # what keeps quiet (4.45.0, server/quiet.py): Mentor never needs him, and a failed task marked "Known, low priority" leaves
 # Today, the phone and the daily summary until it works again or fails another way; no browser (tests/quiet_test.py)
 if [ -z "$1" ] || [ "$1" = today ] || [ "$1" = home ] || [ "$1" = quiet ] || [ "$1" = push ]; then

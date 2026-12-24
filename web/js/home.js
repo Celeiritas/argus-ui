@@ -35,21 +35,21 @@ const home = (() => {
   }
   // what it costs to leave a row (the owner, 2026-11-16: a backup with no off-site copy above workouts): what broke on Watch first,
   // then Mnemosyne (your data), then Zeus (an approval waits), then everything else; the same rank keeps its own order
-  const needRank = n => n.level === 'alert' ? 0 : n.of === 'memory' ? 1 : n.of === 'throne' ? 2 : 3;
+  const needRank = n => n.level !== 'needs' ? 0 : n.of === 'memory' ? 1 : n.of === 'throne' ? 2 : 3;
   // the things to do: one row per broken thing on Watch (troubleItems() in core.js: what is wrong and since when, what Argus
   // did, what you can do, and the declared fix as a hold button), then each section that says it needs you. `of`: the place it
-  // belongs to; `n`: how many things the row stands for, so the line above counts what the bar counts (trouble() in core.js).
+  // belongs to; `n`: how many things the row stands for, so the line above counts what the bar counts (S.needs, made by server/needs.py).
   function needs() {
-    const out = troubleItems().map(it => ({key: it.key, of: it.of || 'argus', n: weight(it), mark: icon(AGENT_KEYS.includes(it.agent) ? it.agent : 'argus'), level: 'alert',
+    const out = troubleItems().map(it => ({key: it.key, of: it.place, n: it.n, mark: icon(AGENT_KEYS.includes(it.agent) ? it.agent : 'argus'), level: it.level,
       who: it.who, text: it.what, item: it, label: it.label || `Open ${wordOf('argus')}`, href: it.href}));
-    PLUGINS.forEach(p => { const s = STATUS[p.id], c = needCount(p.id); if (s && s.needs && !isQuiet(p.id)) out.push({key: `needs-${p.id}`, of: p.id, n: c === true ? 1 : c,
+    PLUGINS.forEach(p => { const s = STATUS[p.id], n = needCount(p.id); if (n) out.push({key: `needs-${p.id}`, of: p.id, n,
       mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: saidBy(s, wordOf(p.id, p.name)), label: !s.silent && s.action || `Open ${wordOf(p.id, p.name)}`, href: url(p.id)}); });
     return visible(out.map((n, i) => ({...n, id: n.of, at: i}))).sort((a, b) => needRank(a) - needRank(b) || a.at - b.at);
   }
   // a failed task's row: "Mark as known" (the owner's; core.js markKnown) beside the way to Argus, so a failure he already
   // knows about leaves Today without opening Argus
   const knownBtn = it => { const j = it?.known && (S.jobs || []).find(x => x.job === it.known);
-    return j && role() === 'owner' ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(j.name)} as known, low priority">Mark as known</button>` : ''; };
+    return j && role() === 'owner' ? `<button type="button" class="knownbtn" data-known="${esc(j.job)}" data-on="1" aria-label="Mark ${esc(taskName(j))} as known, low priority">Mark as known</button>` : ''; };
   // a row's words: the first sentence at reading size, the rest under it a size smaller (visual review 2026-11-17: a four-line
   // backup row pushed its button down a phone's screen); a row of one sentence stays as it is
   const lead = t => { const s = String(t || ''), m = s.match(/^(.+?[.!?])\s+(\S[\s\S]*)$/); return m ? [m[1], m[2]] : [s, '']; };

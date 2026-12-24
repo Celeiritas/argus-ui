@@ -147,23 +147,19 @@ to the device.
 
 `server/summary.py`, its own small thread. Once a day at `ARGUS_SUMMARY_AT` (local time, default `08:00`) it makes ONE
 `summary` event (it goes to the events file like every event, and buzzes the phones that want it). Its title is for a
-tired person, its body at most three short sentences, from the events of the last 24 hours and Argus's checks as they are
-now:
+tired person, its body a few short sentences. What needs you comes first, from the same list as Today's
+([home.md](home.md), "One list of needs"), so the message and the page say the same number; then the events of the last 24 hours:
 
 | A day like this | Title | Body |
 |---|---|---|
 | nothing happened | Yesterday: everything worked | Argus checked 3 things all day, and nothing stopped working. Nothing waits for you. |
 | a repair you allowed | Yesterday: 1 thing stopped working, Argus fixed it | Argus restarted Media player as you allowed, and it works now. Nothing waits for you. |
 | a restart you did from the page | Yesterday: 1 thing stopped working, you fixed it | You restarted Media player from the page, and it works now. Nothing waits for you. |
-| something waits | 1 thing is waiting for your yes | Media player needs a restart, and Argus waits for your yes. |
+| something needs you | 2 things need you | Media player runs, but cannot read its drive. No word from your PC's backup for 16 days. |
 
-**One backups line, only when backups need a look** (4.43.0). The body then ends with one more line from the Memory page
-(plugin 1.2.0, `docs/memory.md`), by two of the rules behind its **Needs you**: *Backups: the server has no snapshot
-yet.* (only when its weekly brain job exists; also when that job's first try failed), *Backups: your PC's last backup
-was 9 days ago.* (more than 8 days), or both in one sentence. Other reasons for Needs you (an old snapshot, a failed
-run that left older ones) add no line. It is the same summary message: no extra buzz and no new kind. When backups are fine there is no line. Without
-the Memory plugin, or when it fails, the summary goes out without the line and the server's log says so once (until
-LeafyGrove restarts).
+It names the first three, and *And 4 more on Today.* It asks every section that is not quiet, all at once, for at most 12 seconds.
+*Nothing waits for you* is there only when the list is empty **and** every part answered; otherwise *1 part did not answer, so
+something may wait for you.* The backups have no line of their own any more (4.43.0 to 4.79.0): they are on the list like the rest.
 
 The date of the last summary is saved before the message is made, so a restart never sends a second one. If the server
 was off at the set time, the summary goes out when it is back only within 4 hours after that time; later, that day has
@@ -229,8 +225,8 @@ learner and untrusted requests, no address or key in any answer, mode 600 on Lin
 address keeps one record, another person's or an unknown id keeps both with the same answer, a learner cannot retire the
 owner's, no `replaces` works as before; `only_if_known`: the worker keeps the name and switches, and adds nothing after
 Remove, after the server dropped a dead address, or for an unknown or another person's id (one answer for all three);
-the summary's backups line: fine, no snapshot, the PC 8 and 9 days old, the
-plugin missing or failing, logged once, no extra buzz). `tests/phone-alerts.test.js` (the
+what needs him first in the summary; `tests/needs_test.py` has the list itself, a silent section and a quiet one).
+`tests/phone-alerts.test.js` (the
 page's states, one call per switch, 44 px, 360 px, computed contrast, a learner has no way in, the test buzz decrypted as
 a phone would; the service worker in Chromium: a push message delivered with Chromium's own hook shows a notification and
 a tap opens the right place; a new address: Turn on sends `replaces` and leaves one record, Turn off clears the kept id,

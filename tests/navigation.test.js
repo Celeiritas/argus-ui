@@ -27,7 +27,7 @@ async function open(b, w, h, calm) {
     await p.route('**/api/*/status*', settle(async r => { const res = await r.fetch(); let j = {}; try { j = await res.json(); } catch (e) {} await r.fulfill({json: {...j, needs: false, action: ''}}); }));
     await p.route('**/api/state*', settle(async r => { const res = await r.fetch(), j = await res.json();
       (j.jobs || []).forEach(x => { if (x.state === 'failed') x.state = 'running'; delete x.works; }); (j.watch || []).forEach(x => { if (x.works === false) x.works = true; });
-      j.alerts = []; await r.fulfill({response: res, json: j}); }));
+      j.alerts = []; j.needs = []; await r.fulfill({response: res, json: j}); }));
   } else {
     await p.route('**/api/memory/status*', r => r.fulfill({json: {line: 'The server has no copy outside your home yet. Your PC backed up last night.', needs: true, action: 'Check backups'}}));
     await p.route('**/api/chiron/status*', r => r.fulfill({json: {line: '1 workout skipped', needs: true, action: 'Plan a workout'}}));

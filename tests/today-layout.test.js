@@ -25,7 +25,7 @@ async function quiet(p, own = false, need = false) {
   }
   await p.route('**/api/state', settle(async r => { const res = await r.fetch(), j = await res.json();
     (j.jobs || []).forEach(x => { if (x.state === 'failed') x.state = 'running'; delete x.works; }); (j.watch || []).forEach(w => { if (w.works === false) w.works = true; });
-    j.alerts = []; await r.fulfill({response: res, json: j}); }));
+    j.alerts = []; j.needs = []; await r.fulfill({response: res, json: j}); }));
 }
 async function today(b, w, h, own = false, need = false) {
   const p = await page(b, w, h); await quiet(p, own, need); await p.goto(BASE);
