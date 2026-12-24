@@ -206,8 +206,8 @@ def plugin_ctx(pid, d):
 def plugin_jobs(prefix=''):
     """ctx.jobs(prefix): the tasks Watch shows (state, last, next, frozen ...) whose unit starts with prefix, so a server
     plugin reads what LeafyGrove already collects instead of running systemctl itself (Memory reads mnemosyne-*)."""
-    fz = frozen()
-    return collapse([info(u, fz) for u in units() if u.startswith(str(prefix))])
+    fz, seen = frozen(), tasks()
+    return collapse([info(u, fz, seen) for u in seen if u.startswith(str(prefix))])
 
 @contextlib.contextmanager
 def alone(pid):
@@ -559,11 +559,34 @@ def started(ts):
 def has_timer(u):
     return props(u + '.timer', 'LoadState').get('LoadState') == 'loaded'
 
-def info(u, fz):
-    p = props(u + '.service', 'Result', 'ActiveState', 'ExecMainExitTimestamp', 'ExecMainStartTimestamp',
-              'MemoryPeak', 'IOWriteBytes', 'Description', 'Type', 'ExecMainStatus', 'UnitFileState', 'SubState')
-    timer = has_timer(u)
-    t = props(u + '.timer', 'NextElapseUSecRealtime', 'NextElapseUSecMonotonic') if timer else {}
+TASK_PROPS = ('Id', 'LoadState', 'Result', 'ActiveState', 'SubState', 'ExecMainExitTimestamp', 'ExecMainStartTimestamp', 'ExecMainStatus', 'MemoryPeak',
+              'IOWriteBytes', 'Description', 'Type', 'UnitFileState', 'NextElapseUSecRealtime', 'NextElapseUSecMonotonic')
+
+def read_tasks():
+    """{task: (its service's properties, its timer's)} as systemd has them now: the list of tasks, then one call for all of them."""
+    us = units(); names = [f'{u}.{kind}' for u in us for kind in ('service', 'timer')]
+    shown = modes.parse_show(sc('show', *names, '-p', ','.join(TASK_PROPS), check=True), names) if us else {}
+    return {u: (shown.get(u + '.service', {}), shown.get(u + '.timer', {})) for u in us}
+
+TASKS_CACHE = float(os.environ.get('ARGUS_TASKS_CACHE') or 5)     # seconds: as long as a page takes to open and its sections to answer
+
+class Seen:
+    """The last read_tasks(). A new `turn` begins whenever something here may have changed a task (forget_tasks), and what was
+    read in an earlier one, or was still being read when it ended, is never used again."""
+    lock, turn, kept = threading.Lock(), object(), (None, 0, {})     # kept: the turn it was read in, when, and what
+
+def forget_tasks(): Seen.turn = object()
+
+def tasks():
+    """read_tasks(), at most TASKS_CACHE seconds old. One reader at a time: who asks meanwhile gets its answer."""
+    with Seen.lock:
+        turn, at, seen = Seen.kept
+        if turn is not Seen.turn or not 0 <= time.monotonic() - at < TASKS_CACHE:
+            turn, at = Seen.turn, time.monotonic(); seen = read_tasks(); Seen.kept = turn, at, seen
+        return seen
+
+def info(u, fz, seen):
+    p, t = seen[u]; timer = t.get('LoadState') == 'loaded'
     if u in fz: state = 'frozen'
     elif p.get('ActiveState') in ('active', 'activating', 'reloading'): state = 'running'
     elif p.get('ActiveState') == 'failed' or p.get('Result') not in ('success', '', None): state = 'failed'
@@ -575,7 +598,7 @@ def info(u, fz):
     # oneshot that stays "active" after its work (RemainAfterExit) has ended
     once = p.get('SubState') != 'exited' and (base or p.get('Type') == 'oneshot' or p.get('UnitFileState') == 'transient')
     persona, prefix = owner_of(u)
-    due = when(next_run(t))
+    due = when(next_run(t)) if timer else ''
     if u in fz: nxt = 'paused by Medusa'
     elif timer: nxt = due or 'paused'
     else: nxt = 'always on' if state == 'running' and not once else 'manual'
@@ -704,7 +727,8 @@ def watch_restart(u):
     # the same restart the bolt uses (never for a frozen task), one at a time with the powers. LOCK is held only for this
     # one systemctl call (20 s limit); watch.py waits for the program to come back outside it, so the power buttons never wait on that.
     if u in frozen(): return False, 'frozen'
-    with LOCK: return sc_ok('restart', '--no-block', u + '.service')
+    with LOCK: done = sc_ok('restart', '--no-block', u + '.service')
+    forget_tasks(); return done
 
 def watch_env():
     # the watch's own reading of `systemctl is-active`: activating / reloading / deactivating are "cannot tell yet" (watch.unit_state);
@@ -725,9 +749,9 @@ def marks_now():
     are looked up again first, so one that works again or fails another way is not kept quiet. No marks: no systemctl call."""
     marks = quiet.load()
     if not marks: return {}
-    fz, ws = frozen(), watch.snapshot(WATCH_INTERVAL or 60)
-    us =[u for u in units() if u in marks or any(u.startswith(k + '-') for k in marks)]   # a transient task's runs too
-    return quiet.reconcile(watch.attach(collapse([info(u, fz) for u in us]), ws), ws)
+    fz, ws, seen = frozen(), watch.snapshot(WATCH_INTERVAL or 60), read_tasks()       # read now, never from memory: it decides whether he hears of a failure
+    us = [u for u in seen if u in marks or any(u.startswith(k + '-') for k in marks)]   # a transient task's runs too
+    return quiet.reconcile(watch.attach(collapse([info(u, fz, seen) for u in us]), ws), ws)
 
 KNOWN_EVERY = max(5, int(os.environ.get('ARGUS_KNOWN_EVERY') or 60))   # seconds between looks at the marked tasks
 
@@ -745,9 +769,9 @@ def hushed_now():
     return lambda e: quiet.hushed(e, ws, marks)
 
 def state(reach=None):
-    fz = frozen()
+    fz, seen = frozen(), tasks()
     ws = watch.snapshot(WATCH_INTERVAL or 60)
-    jobs, words = known_marks(watch.attach(collapse([info(u, fz) for u in units()]), ws), ws), task_words()
+    jobs, words = known_marks(watch.attach(collapse([info(u, fz, seen) for u in seen]), ws), ws), task_words()
     for j in jobs: j.update({'title': '', 'about': '', **words.get(quiet.key(j), {})})
     ps = plugins()
     name = server_name()                  # once: now starts with exactly this, and now_name lets the page colour it (4.45.0)
@@ -963,6 +987,7 @@ class H(BaseHTTPRequestHandler):
         super().end_headers()
 
     def out(self, body, ctype='text/html; charset=utf-8', code=200, cache='no-store', headers=None):
+        if self.command == 'POST': forget_tasks()     # before its answer goes out: whatever it did, the next question sees it
         b = body if isinstance(body, bytes) else body.encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(b)))
@@ -1210,9 +1235,10 @@ class H(BaseHTTPRequestHandler):
         # (Undo, Unmark). The owner's (need()). Not a power: it changes what reminds him, never what runs (quiet.py).
         u, on = str(body.get('job', '')), body.get('on')
         if not isinstance(on, bool): return self.deny(400, 'Say on (true) or off (false).')
-        if u not in units(): return self.deny(400, 'unknown task')
+        seen = read_tasks()                              # read now, never from memory: the mark keeps how it failed
+        if u not in seen: return self.deny(400, 'unknown task')
         ws = watch.snapshot(WATCH_INTERVAL or 60)
-        j = watch.attach(collapse([info(u, frozen())]), ws)[0]
+        j = watch.attach(collapse([info(u, frozen(), seen)]), ws)[0]
         if not on:
             quiet.unmark(quiet.key(j))
             return self.out(json.dumps({'ok': True, 'msg': 'It counts again: it shows under what needs you while it fails.'}), 'application/json')

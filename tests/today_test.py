@@ -45,7 +45,7 @@ def wrapper():
 
 os.environ.update(HOME=HOME, USERPROFILE=HOME, ARGUS_STATIC=STATIC, ARGUS_ALERTS=ALERTS, ARGUS_REGISTRY=REG, ARGUS_WATCH='0',
                   ARGUS_PLUGINS=os.path.join(TMP, 'plugins'), ARGUS_BUNDLED=os.path.join(TMP, 'bundled'), ARGUS_LINKS=os.path.join(TMP, 'links.json'),
-                  ARGUS_MEDIA=MEDIA, LEAFY_REALM=REALM, ARGUS_GAMEGUARD=GUARD, ARGUS_SYSTEMCTL=wrapper(), ARGUS_EVENTS=os.path.join(TMP, 'events.jsonl'))
+                  ARGUS_MEDIA=MEDIA, LEAFY_REALM=REALM, ARGUS_GAMEGUARD=GUARD, ARGUS_SYSTEMCTL=wrapper(), ARGUS_TASKS_CACHE='0', ARGUS_EVENTS=os.path.join(TMP, 'events.jsonl'))
 for k in ('ARGUS_PEOPLE', 'ARGUS_WEATHER'): os.environ.pop(k, None)
 _spec = importlib.util.spec_from_file_location('argus_ui_today_test', os.path.join(R, 'server', 'argus_ui.py'))
 a = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(a)

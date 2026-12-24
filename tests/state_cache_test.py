@@ -1,0 +1,97 @@
+"""One reading of all the tasks, kept for a few seconds and never past an action (4.82.0, server/argus_ui.py tasks()), without a browser:
+
+    python3 tests/state_cache_test.py -v        (tests/run.sh runs it under "== one reading")
+
+  * a state asks systemctl once for all the tasks and once for the mode, however many tasks there are
+  * whoever asks within TASKS_CACHE seconds, a section too, gets that reading; after it, a new one
+  * after every POST, and after a restart by Argus himself, the next state is read again; also when a reading was on its way
+  * what decides whether he hears of a failure (the known marks) is never read from memory; a failed reading is not kept
+The server runs in this process; systemctl is a stand-in that counts. Nothing outside a temporary folder is touched."""
+import http.client, importlib.util, json, os, shutil, tempfile, threading, types, unittest
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix='argus-state-cache-test-')
+def path(*p): return os.path.join(TMP, *p)
+os.makedirs(path('static')); shutil.copy(os.path.join(R, 'themes', 'leafy-realm', 'theme.json'), path('static'))
+os.environ.update(HOME=TMP, USERPROFILE=TMP, ARGUS_STATIC=path('static'), ARGUS_WATCH='0', ARGUS_PLUGINS=path('plugins'), ARGUS_BUNDLED=path('bundled'),
+                  ARGUS_REGISTRY=path('agents'), ARGUS_KNOWN=path('known.json'), ARGUS_TODAY=path('today.json'), ARGUS_EVENTS=path('events.jsonl'),
+                  ARGUS_MODES=os.path.join(R, 'tests', 'fixtures', 'modes.json'))
+for k in ('ARGUS_TASKS_CACHE', 'ARGUS_PEOPLE'): os.environ.pop(k, None)
+_spec = importlib.util.spec_from_file_location('argus_ui_state_cache_test', os.path.join(R, 'server', 'argus_ui.py'))
+a = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(a)
+a.SERVER_PLUGINS['demo'] = types.SimpleNamespace(post=lambda path, body, ctx: (200, {'ok': True}))      # a section whose POST deploys something
+a.PLUGIN_LOCKS['demo'], a.PLUGIN_DIR['demo'], a.PLUGIN_BODY['demo'] = threading.Lock(), path('plugins', 'demo'), a.MAX_BODY
+
+def tearDownModule(): shutil.rmtree(TMP, ignore_errors=True)
+WELL = {'Result': 'success', 'ActiveState': 'inactive', 'ExecMainStatus': '0', 'ExecMainStartTimestamp': 'Sun 2026-12-20 04:00:00 MST'}
+BAD = dict(WELL, Result='exit-code', ActiveState='failed', ExecMainStatus='1')
+
+
+class OneReading(unittest.TestCase):
+    def setUp(self):
+        self.units = {f'hermes-{n}': dict(WELL) for n in range(12)}; self.asked, self.wait = [], None
+        for name, stand_in in (('sc', self.sc), ('sc_ok', lambda *args: (True, ''))): self.addCleanup(setattr, a, name, getattr(a, name)); setattr(a, name, stand_in)
+        for f in ('known.json', 'today.json'):
+            if os.path.exists(path(f)): os.remove(path(f))
+        self.srv = a.Server(('127.0.0.1', 0), a.H); threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close); self.addCleanup(self.srv.shutdown); a.forget_tasks(); a.modes.clear_cache()
+
+    def sc(self, verb, *args, check=False):
+        self.asked.append((verb, *args))
+        if verb == 'list-unit-files': return ''.join(f'{u}.service enabled\n' for u in self.units)
+        if verb != 'show': return ''
+        said = '\n'.join(f'Id={u}\n' + ''.join(f'{k}={v}\n' for k, v in self.units.get(u.removesuffix('.service'), {}).items()) for u in args[:args.index('-p')])
+        if self.wait and 'hermes-0.service' in args: began, go = self.wait; self.wait = None; began.set(); go.wait(10)      # a slow answer: what it read is what was true before
+        return said
+
+    def ask(self, verb, address, body=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.srv.server_address[1], timeout=20)
+        c.request(verb, address, body and json.dumps(body), {'Host': 'localhost', **({'Content-Type': 'application/json'} if body else {})})
+        r = c.getresponse(); out = r.status, json.loads(r.read()); c.close(); return out
+    def job(self, name='hermes-0'): return next(j['state'] for j in self.ask('GET', '/api/state')[1]['jobs'] if j['job'] == name)
+
+    def test_one_call_for_all_the_tasks_and_one_for_the_mode(self):
+        self.job()
+        self.assertEqual([x[0] for x in self.asked], ['list-unit-files', 'show', 'show'], 'the names, all the tasks, the mode')
+        self.assertEqual(len([x for x in self.asked[1] if x.endswith('.service')]), 12)
+        self.asked.clear(); self.job(); self.assertEqual(len(a.plugin_jobs('hermes-')), 12)
+        self.assertEqual(self.asked, [], 'a page that opens and its sections ask once')
+
+    def test_it_is_read_again_once_it_is_old(self):
+        self.assertEqual(self.job(), 'ok'); self.units['hermes-0'] = BAD
+        self.assertEqual(self.job(), 'ok'); self.assertLessEqual(a.TASKS_CACHE, 10)
+        a.Seen.kept = (a.Seen.kept[0], a.Seen.kept[1] - a.TASKS_CACHE, a.Seen.kept[2])
+        self.assertEqual(self.job(), 'failed')
+
+    def test_every_post_ends_it(self):
+        for address, body in (('api/run', {'job': 'hermes-1'}), ('api/freeze', {'job': 'hermes-1'}), ('api/thaw', {'job': 'hermes-1'}), ('api/known', {'job': 'hermes-1', 'on': False}),
+                              ('api/today', {'reset': True}), ('api/mode', {'to': 'game'}), ('api/watch/fix', {'id': 'media'}), ('api/demo/deploy', {'go': True})):
+            with self.subTest(address):
+                self.units['hermes-0'] = WELL; a.forget_tasks(); self.assertEqual(self.job(), 'ok')
+                self.units['hermes-0'] = BAD; self.assertEqual(self.job(), 'ok', 'from memory'); self.ask('POST', '/' + address, body)
+                self.assertEqual(self.job(), 'failed')
+
+    def test_a_restart_by_argus_himself_ends_it(self):
+        self.job(); self.units['hermes-0'] = BAD; a.watch_restart('hermes-0'); self.assertEqual(self.job(), 'failed')
+
+    def test_a_reading_under_way_when_something_is_done_is_not_kept(self):
+        self.wait = began, go = threading.Event(), threading.Event(); seen = []
+        t = threading.Thread(target=lambda: seen.append(self.job())); t.start(); self.assertTrue(began.wait(10))
+        self.units['hermes-0'] = BAD; self.ask('POST', '/api/today', {'reset': True}); go.set(); t.join(10)
+        self.assertEqual((seen, self.job()), (['ok'], 'failed'))
+
+    def test_the_known_marks_look_for_themselves(self):
+        self.units['hermes-0'] = BAD; self.assertTrue(self.ask('POST', '/api/known', {'job': 'hermes-0', 'on': True})[1]['ok']); self.assertEqual(self.job(), 'failed')
+        self.units['hermes-0'] = WELL; self.assertEqual(a.marks_now(), {}, 'it ran well since: the next failure buzzes')
+
+    def test_a_mark_keeps_how_it_failed_now(self):
+        self.units['hermes-0'] = BAD; self.job(); self.units['hermes-0'] = dict(BAD, ExecMainStatus='2')
+        self.ask('POST', '/api/known', {'job': 'hermes-0', 'on': True}); self.assertIn('hermes-0', a.marks_now())
+
+    def test_a_failed_reading_is_not_kept(self):
+        real = a.read_tasks; self.addCleanup(setattr, a, 'read_tasks', real)
+        def broken(): raise OSError('systemctl')
+        a.read_tasks = broken; self.assertEqual(self.ask('GET', '/api/state')[0], 500); a.read_tasks = real; self.assertEqual(self.job(), 'ok')
+
+
+if __name__ == '__main__': unittest.main()

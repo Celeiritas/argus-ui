@@ -16,7 +16,7 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix='argus-needs-test-')
 STATIC, TASKS = os.path.join(TMP, 'static'), os.path.join(TMP, 'tasks.json')
 os.makedirs(STATIC); shutil.copy(os.path.join(R, 'themes', 'leafy-realm', 'theme.json'), STATIC)
-os.environ.update(HOME=TMP, USERPROFILE=TMP, ARGUS_STATIC=STATIC, ARGUS_WATCH='0', ARGUS_TASKS=TASKS, ARGUS_EVENTS=os.path.join(TMP, 'events.jsonl'),
+os.environ.update(HOME=TMP, USERPROFILE=TMP, ARGUS_STATIC=STATIC, ARGUS_WATCH='0', ARGUS_TASKS=TASKS, ARGUS_TASKS_CACHE='0', ARGUS_EVENTS=os.path.join(TMP, 'events.jsonl'),
                   ARGUS_PLUGINS=os.path.join(TMP, 'plugins'), ARGUS_BUNDLED=os.path.join(TMP, 'bundled'), ARGUS_SUMMARY_STATE=os.path.join(TMP, 'summary.json'))
 _spec = importlib.util.spec_from_file_location('argus_ui_needs_test', os.path.join(R, 'server', 'argus_ui.py'))
 a = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(a)
@@ -71,9 +71,10 @@ class Tasks(unittest.TestCase):
 
     def sc(self, verb, *args, check=False):
         if verb == 'list-unit-files': return ''.join(f'{u}.service enabled\n' for u in self.units)
-        name, _, kind = args[0].rpartition('.')
-        u = self.units.get(name, {}); d = u.get('timer', {}) if kind == 'timer' else u
-        return ''.join(f'{k}={d[k]}\n' for k in args[2].split(',') if k in d) if verb == 'show' else ''
+        def block(unit):
+            name, _, kind = unit.rpartition('.'); u = self.units.get(name, {}); d = u.get('timer', {}) if kind == 'timer' else u
+            return ''.join(f'{k}={d[k]}\n' for k in args[-1].split(',') if k in d)
+        return '\n'.join(f'Id={unit}\n' + block(unit) for unit in args[:-2]) if verb == 'show' else ''
 
     def job(self, name): return next(j for j in a.state()['jobs'] if j['job'] == name)
 

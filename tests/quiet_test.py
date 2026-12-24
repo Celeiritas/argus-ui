@@ -53,7 +53,7 @@ def wrapper():
 os.environ.update(HOME=HOME, USERPROFILE=HOME, ARGUS_STATIC=STATIC, ARGUS_ALERTS=os.path.join(TMP, 'alerts'), ARGUS_REGISTRY=REG,
                   ARGUS_WATCH='0', ARGUS_DEV='1', ARGUS_PLUGINS=os.path.join(TMP, 'plugins'), ARGUS_BUNDLED=os.path.join(TMP, 'bundled'),
                   ARGUS_LINKS=os.path.join(TMP, 'links.json'), ARGUS_MEDIA=os.path.join(TMP, 'media.json'), LEAFY_REALM=os.path.join(TMP, 'realm.json'),
-                  ARGUS_GAMEGUARD=os.path.join(TMP, 'guard.json'), ARGUS_SYSTEMCTL=wrapper(), ARGUS_KNOWN=KNOWN,
+                  ARGUS_GAMEGUARD=os.path.join(TMP, 'guard.json'), ARGUS_SYSTEMCTL=wrapper(), ARGUS_TASKS_CACHE='0', ARGUS_KNOWN=KNOWN,
                   ARGUS_EVENTS=os.path.join(STATE, 'events.jsonl'), ARGUS_SUMMARY_STATE=os.path.join(STATE, 'summary.json'),
                   ARGUS_PUSH_DEVICES=os.path.join(STATE, 'push-devices.json'), ARGUS_PUSH_KEY=os.path.join(STATE, 'push-key.pem'))
 for k in ('ARGUS_PEOPLE', 'ARGUS_WEATHER', 'ARGUS_SUMMARY', 'ARGUS_SUMMARY_AT'): os.environ.pop(k, None)

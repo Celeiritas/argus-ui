@@ -9,19 +9,16 @@ cmd=a[0]
 props=[p for i,x in enumerate(a) if x=='-p' and i+1<len(a) for p in a[i+1].split(',')]
 if cmd=='list-unit-files':
   for n in U: print(n+'.service enabled enabled')
-elif cmd=='show' and 'Id' in props:   # several units at once, only the asked properties (server/modes.py): one block each, blank line between
+elif cmd=='show':   # one unit or several, the asked properties of each: one block each, a blank line between
   us=[x for i,x in enumerate(a[1:],1) if not x.startswith('-') and a[i-1]!='-p']
-  # a timestamp written as "now" is this moment on the monotonic clock, in microseconds as systemd gives it (tests/modes.test.js)
-  val=lambda u,k: (lambda v: str(int(time.monotonic()*1e6)) if v=='now' else str(v))(U.get(u.rsplit('.',1)[0],{}).get(k,'inactive' if k=='ActiveState' else ''))
-  print('\n\n'.join('\n'.join(f'{k}='+(u if k=='Id' else val(u,k)) for k in props) for u in us))
-elif cmd=='show':
-  unit=a[1]; base,kind=unit.rsplit('.',1); u=U.get(base)
-  if not u: print('LoadState=not-found'); sys.exit()
-  if kind=='timer':
-    if not u.get('timer'): print('LoadState=not-found'); sys.exit()
-    print('LoadState=loaded'); print('NextElapseUSecRealtime=Sun 2026-10-25 04:00:00 MDT' if u.get('timer_on') else 'NextElapseUSecRealtime='); print('ActiveState='+('active' if u.get('timer_on') else 'inactive'))
-  else:
-    for k in ['Result','ActiveState','ExecMainExitTimestamp','ExecMainStartTimestamp','MemoryPeak','IOWriteBytes','Description','Type','ExecMainStatus']: print(f'{k}={u.get(k,"")}')
+  def value(unit,k):
+    base,kind=unit.rsplit('.',1) if '.' in unit else (unit,'service'); u=U.get(base,{}); there=bool(u.get('timer')) if kind=='timer' else base in U
+    if k=='Id': return unit
+    if k=='LoadState': return 'loaded' if there else 'not-found'
+    if kind=='timer': return ('active' if u.get('timer_on') else 'inactive') if k=='ActiveState' else 'Sun 2026-10-25 04:00:00 MDT' if k=='NextElapseUSecRealtime' and u.get('timer_on') else ''
+    v=u.get(k,'inactive' if k=='ActiveState' else '')
+    return str(int(time.monotonic()*1e6)) if v=='now' else str(v)   # "now": this moment on the monotonic clock, in microseconds as systemd gives it (tests/modes.test.js)
+  print('\n\n'.join('\n'.join(f'{k}={value(u,k)}' for k in props) for u in us))
 elif cmd=='is-enabled':
   base,kind=a[1].rsplit('.',1); u=U[base]; print('enabled' if u.get(kind+'_en') else 'disabled')
 elif cmd=='is-active':

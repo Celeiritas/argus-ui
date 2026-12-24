@@ -62,7 +62,7 @@ class Frozen(unittest.TestCase):
                 self.assertEqual(fz, {})
                 self.assertIn('cannot use', err)
                 self.assertEqual(self.quiet(a.frozen)[1], '', 'the same file is logged only once')
-                self.assertIs(a.info(TASK, fz)['state'] == 'frozen', False)
+                self.assertIs(a.info(TASK, fz, a.read_tasks())['state'] == 'frozen', False)
 
     def test_freeze_thaw_and_run_refuse_and_keep_the_file(self):
         for text in BROKEN:
