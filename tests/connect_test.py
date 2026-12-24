@@ -1,10 +1,11 @@
 """Every request gets an answer (4.78.0), without a browser: a burst of new connections waits in line instead of being turned
-away, a nested address points the page's files at LeafyGrove's own address, and a file nobody has is a 404, never the page.
+away, a nested address points the page's files at LeafyGrove's own address, a file nobody has is a 404, never the page, and a
+section that breaks says so in its status (4.79.0).
 
     python3 tests/connect_test.py -v        (tests/run.sh runs it under "== connections"; runs on Windows too)
 
 The server runs in this process on a free port with the real page and theme; nothing outside a temporary folder is touched."""
-import http.client, importlib.util, os, re, shutil, socket, tempfile, threading, unittest
+import contextlib, http.client, importlib.util, io, json, os, re, shutil, socket, tempfile, threading, types, unittest
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin
 
@@ -84,5 +85,20 @@ class Addresses(unittest.TestCase):
             with self.subTest(p=p):
                 code, ctype, body = self.get(p)
                 self.assertEqual((code, ctype), (200, 'text/html; charset=utf-8')); self.assertIn('<title>LeafyGrove</title>', body)
+
+    def test_a_section_that_breaks_is_not_one_with_nothing_to_say(self):
+        def boom(): raise RuntimeError('a plugin bug')
+        none, broke = {'line': None, 'needs': False, 'action': ''}, {'line': None, 'needs': False, 'action': '', 'failed': True}
+        fine = {'line': 'All fine', 'needs': False, 'action': ''}
+        a.PLUGIN_DIR['part'] = TMP; self.addCleanup(a.PLUGIN_DIR.pop, 'part'); self.addCleanup(a.SERVER_PLUGINS.pop, 'part', None)
+        for what, get, want in (('it raises', boom, broke), ('its answer is not (status, obj)', lambda: 'x', broke), ('it answers 500', lambda: (500, {'line': 'x'}), broke),
+                                ('it says so itself', lambda: (200, {'line': 'x', 'needs': True, 'failed': True}), broke),
+                                ('it has no status', lambda: (404, {'ok': False}), none), ('it has no line', lambda: (200, {'line': None}), none),
+                                ('it is fine', lambda: (200, {'line': 'All fine', 'failed': 'no', 'news': 1}), fine),
+                                ('it has a line and no news', lambda: (200, {'line': 'All fine', 'news': False}), {**fine, 'news': False})):
+            with self.subTest(what):
+                a.SERVER_PLUGINS['part'] = types.SimpleNamespace(get=lambda path, query, ctx: get())
+                with contextlib.redirect_stderr(io.StringIO()): code, _, body = self.get('/argus/api/part/status')
+                self.assertEqual((code, json.loads(body)), (200, want))
 
 if __name__ == '__main__': unittest.main()

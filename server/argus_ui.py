@@ -1038,9 +1038,15 @@ class H(BaseHTTPRequestHandler):
                 if path != 'status': return self.deny(500, 'plugin error')
         if verb == 'get' and path == 'status':        # reserved: Home's line (+ needs, a verb-first action), or null; never an error
             d = r[1] if r and 200 <= r[0] < 300 and isinstance(r[1], dict) else {}
+            # it raised, answered 500 or says so itself: "failed", so the page keeps what it last said instead of taking it for
+            # a section with nothing to say (4.79.0)
+            failed = callable(fn) and not r or bool(r) and r[0] >= 500 or d.get('failed') is True
+            if failed: d = {}
             line, act, n = d.get('line'), d.get('action'), d.get('count')
             out = {'line': clip(line, 160) if line else None, 'needs': bool(line) and d.get('needs') is True, 'action': clip(act, 32) if line and act else ''}   # cut at a word (4.45.0)
             if line and isinstance(n, int) and not isinstance(n, bool) and n >= 0: out['count'] = min(n, 9999)   # how many wait (the bar shows "2")
+            if failed: out['failed'] = True
+            if line and d.get('news') is False: out['news'] = False      # its line is nothing new (docs/leafy-plugin.md)
             if self.who['role'] == 'owner' and quiet.is_quiet(pid):   # a quiet section keeps its line, never needs him (quiet.py)
                 out.update(needs=False, action=''); out.pop('count', None)
             return self.out(json.dumps(out), 'application/json')
