@@ -33,8 +33,8 @@ function say(msg, back = false) {
 const noteText = () => $('#say').firstChild?.nodeValue || '';             // the message alone, without its link or button
 
 // ---- e-ink: decided before the first paint, for every page alike (web/js/eink.js; ?eink=1 turns it on for this page)
-const eink = document.documentElement.classList.contains('eink');
-const still = eink || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ink = eink.on();
+const still = ink || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---- places: this browser's rows {id, revision, cfi, fraction, at, pending?, seen?} by book, the newest 50
 const placesKey = 'mnemosyne-book-places-v1';
@@ -133,7 +133,7 @@ function onKey(e) {
 }
 
 const CONTENT_CSS = `
-  html { color-scheme: ${eink ? 'light' : 'light dark'}; }
+  html { color-scheme: ${ink ? 'light' : 'light dark'}; }
   p, li, blockquote, dd { line-height: 1.5; widows: 2; orphans: 2; }
   pre { white-space: pre-wrap !important; }
   img, svg, video { max-width: 100%; height: auto; }`;
@@ -183,9 +183,9 @@ async function open() {
   $('#title').textContent = title || libraryTitle; document.title = `${title || libraryTitle} · Mnemosyne`;
   const r = view.renderer;
   r.setAttribute('flow', 'paginated'); r.setAttribute('max-column-count', '1'); r.setAttribute('margin', '24px'); r.setAttribute('gap', '6%');
-  if (eink) r.setAttribute('max-block-size', '4000px');              // a tall e-ink screen: the page fills it, no empty bands
+  if (ink) r.setAttribute('max-block-size', '4000px');              // a tall e-ink screen: the page fills it, no empty bands
   if (!still) r.setAttribute('animated', '');
-  r.setStyles?.(CONTENT_CSS + (eink ? EINK_CSS : ''));
+  r.setStyles?.(CONTENT_CSS + (ink ? EINK_CSS : ''));
 
   // where to start: this book at this revision, the newer of this browser's row and the server's
   const lists = await places;

@@ -35,6 +35,8 @@ const unreadable = p => p.evaluate(() => {
   return [...bad];
 });
 const moving = p => p.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').map(a => `${a.animationName || a.transitionProperty || 'animate()'} on ${a.effect.target?.id || a.effect.target?.className || a.effect.target?.tagName}`));
+// what a mark around or behind something says in numbers: its contrast against the white page
+const onWhite = rgb => { const l = rgb.match(/[\d.]+/g).slice(0, 3).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return 1.05 / (.2126 * l[0] + .7152 * l[1] + .0722 * l[2] + .05); };
 const eyes = p => p.evaluate(() => [...document.querySelectorAll('#argus .iris')].map(e => e.getAttribute('transform')).join());
 
 // ---- found by itself, before the first paint
@@ -68,8 +70,22 @@ async function hands(b) {
     check(await p.locator('.need').count() > 0 && (await unreadable(p)).length === 0, `what needs him is as readable ${(await unreadable(p)).slice(0, 6).join(' | ')}`); await shot(p, 'eink-needs');
     const at0 = await eyes(p); await p.mouse.move(60, 1300); await p.waitForTimeout(400); await p.mouse.move(900, 200); await p.waitForTimeout(400);
     check(await eyes(p) === at0, "Argus's eyes do not follow a finger");
+    // the green mode switch, held for a moment and let go: nothing is sent
+    const held = p.locator('#modePill .hold'); await held.hover(); await p.mouse.down(); await p.waitForTimeout(500);
+    check(/^Hold… 3$/.test(await held.innerText()) && !await held.locator('.hold-ring').isVisible(), `a button to hold counts in words, with no gap for the ring that is not drawn ("${await held.innerText()}")`); await p.mouse.up();
     await p.goto(BASE + 'argus'); await p.locator('.tblock').first().waitFor(); await atRest(p); await p.waitForTimeout(600);
     check((await unreadable(p)).length === 0 && (await moving(p)).length === 0, `and on Argus's page ${[...await unreadable(p), ...await moving(p)].slice(0, 6).join(' | ')}`); await shot(p, 'eink-trouble');
+    // the button that leads back to the trouble lies over the cards while the page is scrolled
+    const back = p.locator('#satEdge'); let shows = false;
+    for (let y = 300; y <= 1500 && !shows; y += 150) { await p.evaluate(y => scrollTo(0, y), y); await p.waitForTimeout(250); shows = await back.isVisible(); }
+    check(shows && await back.evaluate(e => getComputedStyle(e).backgroundColor) === 'rgb(255, 255, 255)', `"See what needs a look" covers what it lies over (${shows ? await back.evaluate(e => getComputedStyle(e).backgroundColor) : 'it never showed'})`);
+    await shot(p, 'eink-back'); await p.evaluate(() => scrollTo(0, 0));
+    // a power in his hand: the next tap on a card uses it, so the page must say so for as long as it lasts
+    await p.locator('#medusaHome').click(); const tool = p.locator('#medusaHome[aria-pressed=true]'); await tool.waitFor();
+    const ring = await tool.evaluate(e => { const s = getComputedStyle(e), h = getComputedStyle(e.querySelector('.hint')); return {width: parseFloat(s.outlineWidth), colour: s.outlineColor, words: h.color, under: h.backgroundColor}; });
+    check(ring.width >= 2 && onWhite(ring.colour) >= 3, `a power in hand has a ring he can see (${ring.width}px ${ring.colour}, ${onWhite(ring.colour).toFixed(1)}:1)`);
+    check(ring.words === 'rgb(255, 255, 255)' && ring.under === 'rgb(0, 0, 0)', `and its name is white on black, like all that is chosen (${ring.words} on ${ring.under})`);
+    check((await unreadable(p)).length === 0, `with every word readable ${(await unreadable(p)).slice(0, 6).join(' | ')}`); await shot(p, 'eink-armed'); await p.keyboard.press('Escape');
     await p.locator('#realmMore').click(); await p.locator('#moreSheet').waitFor(); await atRest(p);
     check((await unreadable(p)).length === 0, `More too ${(await unreadable(p)).slice(0, 6).join(' | ')}`); await shot(p, 'eink-more');
     check(p.errors.length === 0, `no page errors ${p.errors.join(' | ')}`); await p.context().close();
@@ -93,6 +109,10 @@ async function choose(b, w, h) {
   check(!await isOn(old), `${w}: a choice made in the Library before still counts, also on a Boox`);
   await old.evaluate(() => eink.save({eink: 'on'})); check(await old.evaluate(() => JSON.parse(localStorage.getItem('mnemosyne-reading-settings-v1')).vibrate) === true, `${w}: and the vibration beside it is kept`);
   await old.context().close();
+  // a link with ?eink=1 holds for its page only, also when something else is kept there
+  const link = await open(b, 'memory?eink=1', {userAgent: ua('Pixel 8'), w, h}); check(await isOn(link), `${w}: a link can ask for the mode`);
+  await link.evaluate(() => eink.save({vibrate: true})); check(await isOn(link), `${w}: keeping the vibration there leaves the page as it is`);
+  await link.goto(BASE + 'mail'); check(!await isOn(link) && await link.evaluate(() => eink.settings().vibrate), `${w}: the next page has the vibration and the usual colours`); await link.context().close();
 }
 
 run(async b => {

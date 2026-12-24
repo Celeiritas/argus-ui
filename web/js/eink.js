@@ -8,11 +8,11 @@ const eink = (() => {
   const boox = ua => /\b(?:BOOX|Onyx)\b/i.test(ua) || /\b(?:NoteAir|NoteMax|Tab ?Ultra|Go ?10\.3|Palma|Poke ?\d|Nova ?(?:Air|Pro|\d)|Leaf ?\d)/.test(ua);
   const found = () => matchMedia('(update: slow)').matches || matchMedia('(monochrome)').matches || boox(navigator.userAgent);
   const root = document.documentElement, on = () => root.classList.contains('eink');
-  // what holds for this page only: a link with ?eink=1 (a reader opened from a page in e-ink mode), or what the browser could not keep
+  // what holds on this page: a link with ?eink=1 (a reader opened from a page in e-ink mode), then what was changed here, kept or not
   let here = /[?&]eink=1(&|$)/.test(location.search) ? {eink: 'on'} : {};
+  function kept() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (_) { return null; /* no storage here */ } }
   function settings() {
-    let kept; try { kept = JSON.parse(localStorage.getItem(KEY)); } catch (_) { /* no storage here */ }
-    const s = {...kept, ...here};
+    const s = {...kept(), ...here};
     return {eink: MODES.includes(s.eink) ? s.eink : 'auto', vibrate: s.vibrate === true};
   }
   function apply() {
@@ -21,9 +21,9 @@ const eink = (() => {
   }
   // save({eink: 'on'}) or save({vibrate: true}) -> whether the browser keeps it
   function save(change) {
-    const s = {...settings(), ...change}; let kept = true;
-    try { localStorage.setItem(KEY, JSON.stringify(s)); here = {}; } catch (_) { here = s; kept = false; }
-    apply(); return kept;
+    let ok = true; here = {...here, ...change};
+    try { localStorage.setItem(KEY, JSON.stringify({...kept(), ...change})); } catch (_) { ok = false; }
+    apply(); return ok;
   }
   apply();
   return {on, found, settings, save};

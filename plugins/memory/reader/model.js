@@ -61,8 +61,8 @@ function say(msg, link = '') {
 }
 
 // ---- e-ink: decided before the first paint, for every page alike (web/js/eink.js; ?eink=1 turns it on for this page)
-const eink = document.documentElement.classList.contains('eink');
-const still = eink || matchMedia('(prefers-reduced-motion: reduce)').matches;     // nothing here moves on its own either way
+const ink = eink.on();
+const still = ink || matchMedia('(prefers-reduced-motion: reduce)').matches;     // nothing here moves on its own either way
 $('#back').href = libraryLink;
 
 // ---- references: only inside the one stored file ---------------------------------------------------------------
@@ -677,7 +677,7 @@ function requestRender() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && dirty) requestRender(); });
 
 function makeRenderer() {
-  try { renderer = new THREE.WebGLRenderer({canvas, antialias: !eink, powerPreference: 'low-power'}); }
+  try { renderer = new THREE.WebGLRenderer({canvas, antialias: !ink, powerPreference: 'low-power'}); }
   catch (_) { renderer = null; }
   if (!renderer) return false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -717,15 +717,15 @@ function resize() {
 
 function show(parsed) {
   scene = new THREE.Scene();
-  const dark = !eink && matchMedia('(prefers-color-scheme: dark)').matches;
-  scene.background = new THREE.Color(eink ? 0xffffff : dark ? 0x262421 : 0xe9e4da);
+  const dark = !ink && matchMedia('(prefers-color-scheme: dark)').matches;
+  scene.background = new THREE.Color(ink ? 0xffffff : dark ? 0x262421 : 0xe9e4da);
   camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
   root = parsed.root; scene.add(root); lights();
   controls = new OrbitControls(camera, canvas);
   controls.enableDamping = false; controls.autoRotate = false; controls.screenSpacePanning = true;
   // e-ink: one still picture at the end of a drag; elsewhere every change is drawn (once per frame at most)
-  controls.addEventListener('change', () => { if (!eink) requestRender(); });
-  controls.addEventListener('end', () => { if (eink) requestRender(); });
+  controls.addEventListener('change', () => { if (!ink) requestRender(); });
+  controls.addEventListener('end', () => { if (ink) requestRender(); });
   fit();
   ro = new ResizeObserver(resize); ro.observe(canvas); resize();
 }
@@ -925,7 +925,7 @@ async function keptList() {
     const m = document.createElement('span'); m.className = 'kept-meta'; m.textContent = [LABEL[r.format], size(r.bytes), r.at && `kept ${when(r.at)}`].filter(Boolean).join(' · ');
     what.append(t, m);
     const open = document.createElement('a'); open.className = 'button'; open.textContent = 'Open';
-    open.href = 'model.html?' + new URLSearchParams({id: r.id, revision: r.revision, format: r.format, title: r.title, ...(eink ? {eink: '1'} : {})});
+    open.href = 'model.html?' + new URLSearchParams({id: r.id, revision: r.revision, format: r.format, title: r.title, ...(ink ? {eink: '1'} : {})});
     open.setAttribute('aria-label', `Open ${r.title}`);
     const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove'; remove.setAttribute('aria-label', `Remove ${r.title} from this device`);
     remove.addEventListener('click', async () => { await forget(r.url); $('#kept-h').focus?.(); });
@@ -981,7 +981,7 @@ async function download(url) {
     got += part.value.byteLength;
     if (got > MAX_FILE) { ctl.abort(); throw tooBig(got); }
     chunks.push(part.value);
-    const step = total ? Math.floor(got / total * (eink ? 10 : 100)) : 0;            // e-ink: a new line every tenth, not every chunk
+    const step = total ? Math.floor(got / total * (ink ? 10 : 100)) : 0;            // e-ink: a new line every tenth, not every chunk
     if (step !== shown) { shown = step; loading(`Downloading ${size(got)} of ${total ? size(total) : 'the model'}`, got, total); }
   }
   const out = new Uint8Array(got); let at = 0;
@@ -1005,7 +1005,7 @@ const slotsOf = r => { const out = []; r?.traverse(o => { if (o.isMesh && Array.
 window.mnemosyneModel = {                     // for tests and the curious: what the previewer shows, read-only
   get ready() { return ready; },
   state: () => ({camera: camera ? camera.position.toArray() : null, target: controls ? controls.target.toArray() : null, frames,
-    counts: model.counts, wireframe, plainLight, eink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
+    counts: model.counts, wireframe, plainLight, eink: ink, still, webgl: Boolean(renderer), disposed, fromDevice: model.fromDevice, kept: model.kept,
     swapped: model.textures.filter(e => e.swapped).map(e => e.label), textures: model.textures.map(e => e.label),
     missing: [...(model.refs?.missing || [])], refused: [...(model.refs?.refused || [])], unsupported: [...(model.refs?.unsupported || [])],
     gpu: renderer ? {...renderer.info.memory} : lastGpu, worker: model.worker, slots: slotsOf(root)}),
