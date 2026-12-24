@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.83.0 — 2026-12-24
+
+One e-ink switch for every page. On a Boox only the Library was black on white; every other page was a dark sky that moves, with words of 12 and 14 px.
+
+- **The whole of LeafyGrove in e-ink mode** (docs/eink.md): black on white, 2 px lines, words of 16 and 18 px, no scene, nothing moves. The place you are on is white on black. A Boox gets it by itself, before anything is painted; a phone never does.
+- **One switch, under More, Settings**: Automatic, On or Off, kept on each device. It took the place of the Library's own, and a choice made there still counts.
+- **One test for an e-ink screen** (`web/js/eink.js`). There were three copies: the Library, the book reader and the model viewer. Mnemosyne's Library is told in its address.
+- **Olympus rests in e-ink mode** and its page says so: it is a moving picture.
+- **What Argus could not look at is never good news.** The morning message took two reasons for no answer; a container that lets nobody in, or a check that could not run, still passed for *Nothing waits for you*. Now every unknown counts, but a check that rests on purpose.
+- **When `systemctl` fails, the pages still open.** Since 4.80.0 every page was an error then. Now Today, the bar and the message say *Argus could not read the tasks on this server.*
+- **"Works again" only for what you were told had stopped**, also when a backup called Argus's own repair off.
+- Tests: `tests/eink.test.js` (every section here as a Boox, the switch, the phones that must not get it).
+
 ## 4.82.0 — 2026-12-24
 
 The right page from the first moment. A section opened as Today, with the wrong name and layout, and jumped into place when its scripts had run; and the server asked `systemctl` three times for each task before it sent anything.
