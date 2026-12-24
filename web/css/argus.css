@@ -54,6 +54,12 @@ header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:va
 nav.chips{max-width:var(--wide);margin:var(--s2) auto 0;padding:0 var(--s4);display:flex;gap:var(--s1);flex-wrap:wrap}
 nav.chips a{display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit);min-width:var(--hit);text-decoration:none;font-size:var(--fs-sec);font-weight:600;color:var(--powder);padding:0 var(--s3);border-radius:99px;border:1px solid transparent;transition:border-color var(--t2),background-color var(--t2)}
 nav.chips a:hover,nav.chips a.on{color:var(--snow);border-color:var(--line);background:var(--card)}
+/* the server does not answer (core.js heard()): one line under the bar, in sight on a scrolled page, over what is old; the
+   green marks go grey, and Argus's two tools lose their colour (the other buttons that send: below, with the busy ones) */
+.silence{position:sticky;top:0;z-index:30;margin:0;padding:var(--s2) var(--gutter);background:var(--card);border-bottom:1px solid var(--run);color:var(--snow);font-size:var(--fs-sec);line-height:1.5}
+.silence[hidden]{display:none}
+html.silent{--ok:var(--frost);--server-name:var(--server-words);--mode-desktop:var(--dev-offline);--mode-desktop-edge:var(--edge)}
+html.silent .tool[aria-disabled=true]{filter:grayscale(1);cursor:default}
 /* the owner's one line when the people file cannot be used (core.js render(), docs/people.md): 14 px, wraps at 360 px */
 .people-problem{max-width:var(--wide);margin:var(--s2) auto 0;padding:var(--s2) var(--s3);border-left:3px solid var(--run);background:var(--card);
  color:var(--snow);font-size:var(--fs-sec);line-height:1.5;overflow-wrap:anywhere;width:calc(100% - 2 * var(--s4))}
@@ -90,8 +96,8 @@ dl .wide{grid-column:2/5}
 button{font:inherit;font-size:var(--fs-sec);font-weight:600;color:var(--snow);background:transparent;border:1px solid var(--line);border-radius:8px;padding:0 var(--s3);cursor:pointer;min-height:var(--hit);min-width:var(--hit);position:relative;transition:border-color var(--t2)}   /* 44 px to the thumb, and it looks it */
 button:hover{border-color:var(--powder)}button:focus-visible,a:focus-visible,summary:focus-visible,#main h1:focus-visible,#main h2:focus-visible,#main:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
 button[disabled]{opacity:.45;cursor:default}
-/* busy, not disabled: it keeps keyboard focus, and its focus ring stays at full strength (no opacity: round-5 review S5) */
-.knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"]{color:var(--frost);border-color:var(--frost);border-style:dashed;cursor:progress}
+/* busy, or off while the server does not answer, never disabled: it keeps keyboard focus, and its focus ring stays at full strength (no opacity: round-5 review S5) */
+.knownbtn[aria-disabled="true"],.need .nacts .knownbtn[aria-disabled="true"],#toastAct[aria-disabled="true"],html.silent button[aria-disabled="true"]:not(.tool),html.silent .need .nacts button[aria-disabled="true"]{background:transparent;color:var(--frost);border-color:var(--frost);border-style:dashed;cursor:progress}
 :where(#main) h3:focus-visible{outline:2px solid var(--powder);outline-offset:2px}   /* a heading focus lands on (landing(), keepFocus); :where() leaves e-ink its own ring */
 /* a redraw that keeps focus on a control must not scroll the page: scroll anchoring moved it 41px a redraw on a phone (round-5
    M1). Off for good, not only while #main is written (a block that settles a frame later crept again: round-5 review 4 M1),

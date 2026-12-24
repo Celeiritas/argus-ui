@@ -240,6 +240,39 @@ function confirmInterrupt(act, job) {
 }
 const isRunning = c => c.dataset.state === 'running';
 
+/* ---------- is what the page shows still true? (docs/home.md "When the server does not answer") ---------- */
+// The server's JSON at a path. No answer within 12 s, an error status and a page that is not JSON all throw (`status`: which one).
+async function askServer(path) {
+  const r = await fetch(url(path), {cache: 'no-store', ...(AbortSignal.timeout ? {signal: AbortSignal.timeout(12000)} : {})});
+  if (!r.ok) throw Object.assign(new Error(`${path} answered ${r.status}`), {status: r.status});
+  return r.json();
+}
+// `since`: when the server last gave its state. `ok` is false from the first miss more than 20 s after that: the second miss in
+// a row (refresh() asks every 15 s), or the first on a page nobody saw for a while. Then one line under the bar says so, html.silent
+// greys the green marks (argus.css) and the buttons that send are off. A server plugin has it as api.live and hears "leafy-live".
+const live = {ok: true, since: Date.now()};
+const clock = t => new Date(t).toDateString() === new Date().toDateString() ? since(t) : exact(t);
+const asOf = s => live.ok || !s ? s : `${s} · at ${clock(live.since)}`;
+const silence = () => `${S.now_name || 'The server'} has not answered since ${clock(live.since)}`;
+function heard(answer) {
+  if (answer) live.since = Date.now();
+  const ok = answer || Date.now() - live.since < 20000;
+  if (ok === live.ok) return;
+  live.ok = ok; document.documentElement.classList.toggle('silent', !ok);
+  if (!ok && armed) disarm();                                 // a power in hand goes home
+  const line = $('#silence'), y = scrollY, h = line.offsetHeight;
+  line.hidden = ok; line.textContent = ok ? '' : `${silence()}. What you see is from then.`;
+  if (y) scrollTo(scrollX, y + line.offsetHeight - h);        // what the reader looks at stays where it was
+  sendersLook(); document.dispatchEvent(new Event('leafy-live'));
+}
+// The buttons that send. Off, never disabled: a button keeps its place and keyboard focus, and a press says why nothing was sent.
+const SENDERS = 'button:is([data-act],[data-known],[data-ed=done],.phone [data-do],.phone [data-kind],.hold,body:not(.play) .tool)';
+const sendersLook = () => $$(SENDERS).forEach(b => live.ok ? b.removeAttribute('aria-disabled') : b.setAttribute('aria-disabled', 'true'));
+['pointerdown', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, e => {
+  if (live.ok || !e.target.closest(SENDERS) || (ev === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault(); e.stopPropagation(); if (ev !== 'pointerdown') toast(`${silence()}, so nothing was sent.`);
+}, true));
+
 /* ---------- sections: one order for the phone's bottom bar, its More sheet and the wide screen's strip ---------- */
 // A section that belongs to a god is called by the god's name, and only that, everywhere: the bar, the strip, More, its tile,
 // its page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and
@@ -274,12 +307,17 @@ function visible(list, who = role()) { return who === 'owner' ? list : list.filt
 // server: the server's own check comes with sign-in. A learner who opens a place outside her list lands on Today.
 const placeOf = () => side ? here : 'argus';
 // Status v2 of every server plugin (docs/home.md): Today's rows and cards and the counts on the bar.
-const STATUS = {};                                            // id -> its last answer (undefined: still asking, null: none)
+// id -> its last answer and when it came (`at`); `silent`: it did not answer since, or broke. undefined: still asking, null: refused
+const STATUS = {};
 let statusAsk = null;
 function askStatus() {
-  return statusAsk ||= Promise.all(PLUGINS.filter(p => p.kind === 'server').map(p => fetch(url(`api/${p.id}/status`), {cache: 'no-store'})
-    .then(r => r.json()).then(j => j && j.line ? j : null).catch(() => null).then(v => { STATUS[p.id] = v; }))).then(() => { statusAsk = null; });
+  if (!live.ok) return Promise.resolve();                     // the server itself is silent: that is said once, not for each section
+  const one = id => askServer(`api/${id}/status`).then(j => j.failed ? {...STATUS[id], silent: true} : {...j, at: Date.now()},
+    e => e.status < 500 ? null : {...STATUS[id], silent: true}).then(v => { STATUS[id] = v; });
+  return statusAsk ||= Promise.all(PLUGINS.filter(p => p.kind === 'server').map(p => one(p.id))).then(() => { statusAsk = null; });
 }
+// a section's line in words: what it says, or that it did not answer and what it said last
+const saidBy = (s, name) => !s.silent ? s.line || '' : `${name} did not answer.${s.line ? ` Last said at ${clock(s.at)}: ${s.line}` : ''}`;
 // Trouble on Watch, counted once everywhere (the bar, Argus's badge, Today's line): tasks that failed, tasks that run but do not
 // do their job (works === false, docs/checks.md), and alert-level alerts that are not already about one of those tasks.
 // Checks with no task card of their own (a media program, a drive: docs/checks.md) count too, once each: the alert the server
@@ -432,7 +470,8 @@ async function askMode(to) {
 // every 2 s after a switch this page started: only the mode is read again and drawn, the rest of the page stays as it is
 async function modePoll() {
   clearTimeout(modePoll.t); const w = modeWait; if (!w) return;
-  try { const r = await fetch(url('api/state'), {cache: 'no-store'}); if (r.ok) { const j = await r.json(); if (S) S.modes = j.modes; } } catch (e) {}
+  if (document.hidden) { modePoll.t = setTimeout(modePoll, 2000); return; }   // nobody sees it: asked again, and judged, when it is seen
+  try { S.modes = (await askServer('api/state')).modes; } catch (e) {}
   if (modeWait !== w) return;                                          // another press started a new wait meanwhile
   const m = S?.modes;
   if (!m || (m.current === w.to && !m.switching)) { modeWait = null; haptic.shift(); drawModes(); return; }
@@ -500,11 +539,11 @@ function placeLine(e) {
   if (e.kind === 'link') return e.what || '';
   if (e.id === 'argus') {
     const tr = trouble(), f = tr.n, kn = tr.known.length, all = !tr.alerts.length && !tr.checks.length && tr.tasks.every(j => j.state === 'failed');
-    return !f ? `All ${pl((S.jobs || []).length, 'task')} well${kn ? ` · ${kn} known` : ''}` : all ? `${pl(f, 'task')} failed` : `${pl(f, 'thing')} need${f === 1 ? 's' : ''} a look`;
+    return asOf(!f ? `All ${pl((S.jobs || []).length, 'task')} well${kn ? ` · ${kn} known` : ''}` : all ? `${pl(f, 'task')} failed` : `${pl(f, 'thing')} need${f === 1 ? 's' : ''} a look`);
   }
   if (e.id === 'olympus') return 'Powers, weather, seasons';
   const p = PLUGINS.find(x => x.id === e.id); if (!p) return '';
-  if (p.kind === 'server') { const s = STATUS[p.id]; return s === undefined ? 'Checking…' : s ? s.line : ''; }
+  if (p.kind === 'server') { const s = STATUS[p.id]; return s === undefined ? 'Checking…' : !s ? '' : s.silent ? saidBy(s, e.word) : asOf(s.line); }
   return p.version ? `Version ${p.version}` : '';
 }
 const cur = e => e.on ? ' aria-current="page"' : '';
@@ -672,7 +711,7 @@ function render() {
     $$('.card.frozen').forEach(addStone);
     if (armed) arm(armed, true);
   }
-  if (!only) askLately();
+  if (!only && live.ok) askLately();
   look.retarget();
   // its eye goes into the trouble block just drawn. With no block, place() only checks whether all is well again, so it
   // runs on every refresh: the server's first round can end (watch_ready) with nothing else new, and nothing is drawn then
@@ -738,7 +777,7 @@ function latelyHtml(evs, sinceAt) {
 async function askLately() {
   if (Date.now() - lately.at < 10000) return; lately.at = Date.now();
   const was = lately.html;
-  try { const r = await fetch(url('api/events?limit=10'), {cache: 'no-store'}); const j = await r.json(); lately.html = latelyHtml(j.events || [], j.since); }
+  try { const j = await askServer('api/events?limit=10'); lately.html = latelyHtml(j.events || [], j.since); }
   catch (e) { lately.html = '<p class="quiet">Could not load what happened. It tries again with the next refresh.</p>'; lately.at = 0; }
   // written when it changed, compared as written (the browser writes some characters back differently): render() already
   // drew the last list, and a needless write would draw Watch again on the next refresh (fresh())
@@ -779,7 +818,20 @@ function addStone(c) {
   c.prepend(s);
 }
 const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
-async function refresh() { if (busy || holding()) return; const n = strikes; try { const r = await fetch(url('api/state'), {cache: 'no-store'}), next = await r.json(); if (busy || strikes !== n) return;   /* a strike began while the fetch was out (it may have ended already): its own refresh follows */ S = next; if (holding()) return;   /* a hold began while the fetch was out: keep the new state, the next refresh draws it */ const open = $$('details[open]').map(d => d.dataset.log); render(); open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; loadLog(d); } }); settled('main'); } catch (e) {} }   /* reopened only if it was drawn again (render() writes only a change), and that is not a change of its own */
+async function refresh() {
+  if (busy || holding() || document.hidden) return;           // a page nobody sees asks nothing; main.js asks when it is seen again
+  const n = strikes; let next = null;
+  try { next = await askServer('api/state'); } catch (e) {}   // null: no good answer
+  heard(!!next);
+  if (busy || strikes !== n) return;                          // a strike began while the fetch was out (it may have ended already): its own refresh follows
+  if (next) S = next; else if (live.ok) return;               // one miss changes nothing; from the second on the page is drawn as old
+  if (holding()) return;                                      // a hold began while the fetch was out: keep the new state, the next refresh draws it
+  const open = $$('details[open]').map(d => d.dataset.log); render();
+  // reopened only if it was drawn again (render() writes only a change), and that is not a change of its own
+  open.forEach(k => { const d = $(`details[data-log="${CSS.escape(k)}"]`); if (d) { if (!d.open) d.open = true; if (live.ok) loadLog(d); } });
+  if (!live.ok) sendersLook();
+  settled('main');
+}
 // POST api/known: mark a failed task "Known, low priority" (on) or take the mark off (Unmark, Undo). The toast offers Undo
 // right after marking, and the keyboard goes to it (the row it was on has left Today); after Undo, back to the button.
 // One request per task at a time. While it is on its way the task's button is busy, not disabled: a disabled button drops
@@ -840,7 +892,7 @@ document.addEventListener('click', e => {
   markKnown(b.dataset.known, b.dataset.on !== '0', j ? j.name : b.dataset.known);
 });
 async function post(what, job) { const r = await fetch(url('api/' + what), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job})}); return r.json(); }
-async function loadLog(d) { try { const r = await fetch(url('api/log/' + encodeURIComponent(d.dataset.log))); const j = await r.json(); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
+async function loadLog(d) { try { const j = await askServer('api/log/' + encodeURIComponent(d.dataset.log)); $('pre', d).textContent = j.log || 'Nothing logged yet.'; } catch (e) { $('pre', d).textContent = "Couldn't load the log. Close and reopen it to try again."; } }
 document.addEventListener('toggle', e => { if (e.target.matches('details[data-log]') && e.target.open) loadLog(e.target); }, true);
 document.addEventListener('click', e => {
   if (armed) { const t = sceneTarget(armed, e.clientX, e.clientY); if (t) { e.preventDefault(); const n = armed; disarm(); return sceneCast(n, t); } }
@@ -879,7 +931,7 @@ const look = (() => {
     const fl = bad.filter(j => j.state === 'failed'), nw = bad.filter(j => j.state !== 'failed');
     const say = n ? [fl.length && `${fl.length} task${fl.length === 1 ? '' : 's'} failed: ${fl.map(j => j.job).join(', ')}`, nw.length && `${nw.length} running but not working: ${nw.map(j => j.job).join(', ')}`,
       ck.length && `${ck.length} not working: ${ck.map(w => w.title).join(", ")}`, up.length && `${up.length} alert${up.length === 1 ? '' : 's'}: ${up.map(a => `${a.job}, ${a.message}`).join('; ')}`].filter(Boolean).join('. ') : 'all tasks well';
-    A.setAttribute('aria-label', side ? `Argus: ${say}. Open Argus` : `Argus, the watchman: ${say}`);
+    A.setAttribute('aria-label', side ? `Argus: ${asOf(say)}. Open Argus` : `Argus, the watchman: ${asOf(say)}`);
     if (lastBad !== null && n > lastBad) alarmChime();               // a short alarm only when something newly fails
     lastBad = n;
   }

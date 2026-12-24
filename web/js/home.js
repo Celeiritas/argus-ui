@@ -43,7 +43,7 @@ const home = (() => {
     const out = troubleItems().map(it => ({key: it.key, of: it.of || 'argus', n: weight(it), mark: icon(AGENT_KEYS.includes(it.agent) ? it.agent : 'argus'), level: 'alert',
       who: it.who, text: it.what, item: it, label: it.label || `Open ${wordOf('argus')}`, href: it.href}));
     PLUGINS.forEach(p => { const s = STATUS[p.id], c = needCount(p.id); if (s && s.needs && !isQuiet(p.id)) out.push({key: `needs-${p.id}`, of: p.id, n: c === true ? 1 : c,
-      mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: s.line, label: s.action || `Open ${wordOf(p.id, p.name)}`, href: url(p.id)}); });
+      mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: saidBy(s, wordOf(p.id, p.name)), label: !s.silent && s.action || `Open ${wordOf(p.id, p.name)}`, href: url(p.id)}); });
     return visible(out.map((n, i) => ({...n, id: n.of, at: i}))).sort((a, b) => needRank(a) - needRank(b) || a.at - b.at);
   }
   // a failed task's row: "Mark as known" (the owner's; core.js markKnown) beside the way to Argus, so a failure he already
@@ -64,9 +64,10 @@ const home = (() => {
   // above (Mentor's "6 cards due", Mnemosyne's last backup when it is fine), a link to its section ending in the chevron
   function newsLines(list) {
     const listed = new Set(list.map(n => n.of));
-    const lines = tileList().filter(e => e.shown && !listed.has(e.id) && STATUS[e.id]?.line && PLUGINS.some(p => p.id === e.id && p.kind === 'server'));
+    // a section that did not answer is there too, shown or not: the line above counts it
+    const lines = tileList().filter(e => (STATUS[e.id]?.silent || e.shown && STATUS[e.id]?.line) && !listed.has(e.id) && PLUGINS.some(p => p.id === e.id && p.kind === 'server'));
     return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 id="news-h">Sections</h2><ul class="newslist">${lines.map(e =>
-      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(STATUS[e.id].line))}</span>${needSay(e.count)}</span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
+      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(saidBy(STATUS[e.id], e.word)))}</span>${needSay(e.count)}</span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
   }
   // the server's band: its name (now_name, from the server) in the name colour, the rest in the words colour; the same text
   // as before, so a line without that name (a learner, an older server) is drawn plain
@@ -82,7 +83,11 @@ const home = (() => {
     if (location.hash === '#edit') { history.replaceState(null, '', location.pathname + location.search); if (role() === 'owner') return todayEdit.start(); }
     const list = needs(), asking = PLUGINS.some(p => p.kind === 'server' && STATUS[p.id] === undefined);
     const total = list.reduce((t, n) => t + n.n, 0);              // every failed task and every alert counts, as on the bar
-    const state = total ? `${plural(total, 'thing')} need${total === 1 ? 's' : ''} you` : asking ? 'Asking every section…' : 'Nothing needs you';
+    // sections that did not answer may need him; a quiet one never does. While the server is silent it all speaks of then
+    const silent = PLUGINS.filter(p => STATUS[p.id]?.silent && !isQuiet(p.id)).length;
+    const you = (n, one) => live.ok ? `${n} ${one ? 'needs' : 'need'} you` : `${n} needed you at ${clock(live.since)}`;
+    const state = asking && !total ? 'Asking every section…'
+      : [total && you(plural(total, 'thing'), total === 1), silent && `${plural(silent, 'part')} did not answer`].filter(Boolean).join(' · ') || you('Nothing', true);
     const keys = new Set(list.map(n => n.key));
     const now = role() === 'owner' ? (typeof S.now === 'string' && S.now) || S.modes?.name || '' : '';
     const why = role() === 'owner' && typeof S.today_problem === 'string' ? S.today_problem : '';   // today.json cannot be used
@@ -90,9 +95,9 @@ const home = (() => {
     const rows = `<ul class="needlist">${list.map((n, i) => row(n, seen && !seen.has(n.key), i === 0)).join('')}</ul>`;
     // what needs you first, in a solid card, the server's line under it; else one band for "Nothing needs you" and that line
     // the heading takes focus from a script (tabindex -1) when the row a button was on has left: core.js landing()
-    const needsPart = now && !list.length ? `<section class="needs calm" aria-labelledby="needs-h"><h2 class="state" id="needs-h" tabindex="-1">${state}</h2>${nowBand(now)}${rows}</section>`
+    const needsPart = now && !list.length && !silent ? `<section class="needs calm" aria-labelledby="needs-h"><h2 class="state" id="needs-h" tabindex="-1">${state}</h2>${nowBand(now)}${rows}</section>`
       : `<section class="needs${list.length ? ' first' : ''}" aria-labelledby="needs-h"><h2 class="state${list.length ? ' bad' : ''}" id="needs-h" tabindex="-1">${state}</h2>
-        ${now || list.length || asking ? '' : '<p class="quiet">The realm is quiet.</p>'}
+        ${now || list.length || asking || silent ? '' : '<p class="quiet">The realm is quiet.</p>'}
         ${rows}</section>${now ? nowBand(now) : ''}`;
     // rows listed while a section has not answered yet: say so under the lines (the heading says it when nothing is listed)
     const ask = asking && total ? '<p class="quiet asking">Asking every section…</p>' : '';
@@ -110,6 +115,7 @@ const home = (() => {
       ul.insertBefore(li, ul.children[i] || null);
       li.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateX(12px)'}], {duration: 200, easing: 'ease-in', fill: 'forwards'}).finished.then(() => li.remove(), () => li.remove()); });
     wireFixes();                           // the fix buttons are press-and-hold (holdConfirm), as on Watch
+    if (!live.ok) sendersLook();
     back();                                // after the leaving rows went in (inert: never a twin) and the fix buttons took their labels
     knownBusy.forEach(j => knownLook(j, true));   // a Mark as known still waiting for its answer keeps its busy look (round-5 N2)
     if (had > 0 && !list.length) look.react('content');       // Needs you just emptied: Argus gives a slow, contented blink

@@ -36,8 +36,7 @@ const devices = (() => {
     if (!fresh && Date.now() - at < 10000) return;
     busy = true; freshRun = !!fresh; at = Date.now(); if (fresh) drawPanel();
     try {
-      const opt = {cache: 'no-store'}; if (AbortSignal.timeout) opt.signal = AbortSignal.timeout(12000);
-      const r = await fetch(url('api/devices' + (fresh ? '?fresh=1' : '')), opt); if (!r.ok) throw new Error(r.status); data = await r.json(); failed = false;
+      data = await askServer('api/devices' + (fresh ? '?fresh=1' : '')); failed = false;
     }
     catch (e) { failed = true; }                                  // tried again on the next refresh (10 s on), never in a loop
     finally { busy = false; freshRun = false; at = Date.now(); }  // counted from the answer: a slow one never starts the next at once
