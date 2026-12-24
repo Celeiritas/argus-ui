@@ -220,7 +220,7 @@ async function outOfOrder(b) {
   await say(out[2], []); check(await heading(p) === 'Nothing needs you', `the newest answer first ("${await heading(p)}")`);
   await say(out[0], [needRow('task-hermes-rename', 'Hermes rename failed')]); check(await heading(p) === 'Nothing needs you', `an older answer never replaces it ("${await heading(p)}")`);
   await out[1].abort(); await p.waitForTimeout(1500); check(out.length === 3 && await p.evaluate(() => live.ok && !missed), `nor is an older question that was lost a miss (${out.length} asked)`);
-  await p.close();
+  await p.unrouteAll({behavior: 'ignoreErrors'}); await p.close();
 }
 // the device's clock is put back two hours: what shows is from a time that has not come yet, so nobody can say how old it is
 async function clockBack(b) {
@@ -231,7 +231,8 @@ async function clockBack(b) {
   await p.unroute(API); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
   check(await line(p).isHidden() && await p.evaluate(() => live.ok && Math.abs(Date.now() - live.since) < 10000), 'the next answer counts from the new time');
   await p.evaluate(() => { const now = Date.now; Date.now = () => now() - 2 * 3600000; window.told = 0; const f = window.fetch; window.fetch = (...a) => { window.told++; return f(...a); }; }); await hide(p, true); await p.evaluate(() => refresh()); await p.waitForTimeout(300);
-  check(await p.evaluate(() => window.told) > 0, 'and a page nobody sees goes on asking'); await p.close();
+  check(await p.evaluate(() => window.told) > 0, 'and a page nobody sees goes on asking');
+  await p.unrouteAll({behavior: 'ignoreErrors'}); await p.close();   // its last question may still be on the way through calm()
 }
 async function backPart(b) {
   const p = await away(b, calm); check(await heading(p) === 'Nothing needs you', 'calm before');
