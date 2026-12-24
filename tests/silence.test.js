@@ -199,6 +199,7 @@ async function backLostOne(b) {
   await p.close();
 }
 // a question asked before the sleep is answered after it, and the one asked at once does not come: that answer is as old as its question
+const answered = p => p.waitForFunction(() => !live.old, null, {timeout: 12000}).catch(() => {});   // the server's answer is in: on GitHub it can take seconds with ten pages open
 async function backLate(b) {
   const p = await page(b, 390, 844); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
   const out = []; await p.route('**/api/state', r => { out.push(r); }); await p.evaluate(() => { refresh(); }); await p.waitForTimeout(300);
@@ -207,7 +208,7 @@ async function backLate(b) {
   await out[0].continue(); await p.waitForTimeout(1500);
   check(ASKING.test(await line(p).textContent()) && await line(p).isVisible() && await p.evaluate(() => live.old), `the answer from before the sleep is old news ("${await line(p).textContent()}")`);
   check(/^\d+ things? needed you at \d{1,2}:\d\d [AP]M/.test(await heading(p)), `and the heading speaks of then ("${await heading(p)}")`);
-  await out[1].continue(); await p.waitForTimeout(1500);
+  await out[1].continue(); await answered(p);
   check(await line(p).isHidden() && /^\d+ things? needs? you/.test(await heading(p)), `the next answer is the news of now ("${await heading(p)}")`);
   await p.close();
 }
@@ -236,12 +237,12 @@ async function clockBack(b) {
 }
 async function backPart(b) {
   const p = await away(b, calm); check(await heading(p) === 'Nothing needs you', 'calm before');
-  await p.route('**/api/throne/status', hang); await hide(p, false); await p.waitForTimeout(1500);
+  await p.route('**/api/throne/status', hang); await hide(p, false); await answered(p); await p.waitForTimeout(500);
   const zeus = (await p.locator('.news .qline[data-id=throne] .qt').textContent()).replace(/\u00a0/g, ' ');
   check(await heading(p) === 'Asking every section…', `back, and one section does not answer: not "Nothing needs you" ("${await heading(p)}")`);
   check(/^Last said at \d{1,2}:\d\d [AP]M: All fine here$/.test(zeus), `and its line says from when it is ("${zeus}")`);
   check(await line(p).isHidden(), 'the server itself answers, so no line about it');
-  await p.waitForTimeout(12500);
+  await p.waitForFunction(() => /did not answer/.test(document.getElementById('needs-h').textContent), null, {timeout: 20000}).catch(() => {});
   check(await heading(p) === '1 part did not answer', `then it did not answer ("${await heading(p)}")`);
   await p.close();
 }
