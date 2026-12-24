@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.82.0 — 2026-12-24
+
+The right page from the first moment. A section opened as Today, with the wrong name and layout, and jumped into place when its scripts had run; and the server asked `systemctl` three times for each task before it sent anything.
+
+- **The server writes who a section is into the page** (docs/home.md "The first moment"): heading, the line under it, medallion, the tab's title and the layout are right before any script runs. At 1440 px the page moved by about 0.33 (layout shift) on every section but Argus's; now by less than 0.01. The names come from one table on the server; the page's own copy is gone.
+- **One question for all the tasks.** A state asks `systemctl` for the names, once for all the tasks and once for the mode, instead of three times for each task. The answer is kept for 5 seconds (`ARGUS_TASKS_CACHE`), so a page and its sections share it.
+- **An action always shows in the next state.** The kept answer is forgotten with every POST (Run, Pause, a deploy, Mark as known, the mode, Edit Today) and with a restart by Argus himself, also when a reading was on its way. Which failures stay quiet is never decided from it.
+- **A press on the bar marks the place at once**, while its page is still on the way.
+- Tests: `tests/first_paint.test.js` (every section before and after its scripts, at 1440, 390 and 2560 px, and the press), `tests/state_cache_test.py`, and the heading for each address, for a learner and behind `tailscale serve` in `tests/connect_test.py`.
+
 ## 4.81.0 — 2026-12-24
 
 Old news never looks new, second round: what a review of 4.79.0 found. When news is old is now decided by one rule, for the server's state and for each section.

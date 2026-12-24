@@ -216,8 +216,9 @@ Backups, Playground) are kept in `WORDS` as `was`, for the search the next build
   Spartamelee, Ariad-Node and the links keep plain placeholder marks until the owner chooses.
 - **Keyboard**: every slot and row is a link or button, in reading order after the page; the current one has
   `aria-current="page"`; focus rings show.
-- **Motion with meaning**: a section arrives with a 200 ms fade; arriving from another section, the bar's gold marker slides
-  over from the slot you left (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
+- **A press answers at once** (4.82.0): the place you press is marked on the bar while its page is still on the way.
+- **Motion with meaning**: a section arrives with a 200 ms fade; when you press another section, the bar's gold marker slides
+  over from the slot you leave (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
 
 ## Who sees what
 `role()` in `core.js` reads `role` from the server's state: `owner` sees every place; `learner` sees Today and Mentor only
@@ -316,6 +317,19 @@ the link a section that opens elsewhere: a pill at the end of the computer's top
 ("One way to each place", above). Any other link is a row under **Other pages** in More, with the opens-elsewhere mark. Keep
 the file on the host; never commit it (a real path or name there is the host's, not the repository's). `group` (4.45.0) is
 no longer used.
+
+## The first moment (4.82.0)
+A page is right before any script runs, so nothing jumps while it opens.
+- **The server writes who the section is** (`head()` in `server/argus_ui.py`): the heading, the line under it, the medallion, the
+  tab's title, and the classes the layout follows (`side`, `today`, `play`). The names come from one table, `WORDS`, which the page gets
+  in its state for the bar and the rows. The page itself writes only what moves: Today's greeting (the reader's clock), Argus's
+  count, and the device's name on Phone alerts; for the first and the last the line is kept free.
+- Behind `tailscale serve --set-path /argus` Argus's page arrives at the server as `/argus`; through Serve that is taken as his page.
+  Anywhere else it is Today. The page looks at its own address and has the last word on these two.
+- **One question for all the tasks** (`tasks()`): the state asks `systemctl` for the names, then once for all of them, and once for the
+  mode (docs/modes.md, its own memory of 2 seconds). It was three calls for each task. The answer is kept for 5 seconds
+  (`ARGUS_TASKS_CACHE`), so a page and its sections share it, and forgotten with every POST and with a restart by Argus himself,
+  so an action always shows in the next state. The known marks, which decide what stays quiet, never use the kept answer.
 
 ## When the server does not answer (4.79.0)
 Old news never looks new. `live` in `web/js/core.js` holds from when the state is (`since`: when it was asked for), whether what
