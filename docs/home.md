@@ -334,9 +334,12 @@ A page is right before any script runs, so nothing jumps while it opens.
 - **One question for all the tasks** (`tasks()`): the state asks `systemctl` for the names, then once for all of them, and once for the
   mode (docs/modes.md, its own memory of 2 seconds). It was three calls for each task. The answer is kept for 5 seconds
   (`ARGUS_TASKS_CACHE`), so a page and its sections share it, and forgotten with every POST and with a restart by Argus himself,
-  so an action always shows in the next state. Who asks while it is being read waits for that answer, also when it is an error: a
-  `systemctl` that hangs never makes a queue of attempts. The known marks, which decide what stays quiet, are always read anew, and
+  so an action always shows in the next state. The known marks, which decide what stays quiet, are always read anew, and
   the next state shows that same reading.
+- **A `systemctl` that hangs holds no page** (4.84.0). The tasks and the mode are each a `Reading` (`server/reading.py`): who asks
+  while it is being read waits for that answer, its error too, 5 seconds at most (`WAIT`), so nobody queues for an attempt of his
+  own and no connection is held for long. When the tasks gave no answer the mode is not asked for: it is unknown. A new question to
+  `systemctl` that a page waits for goes through a `Reading` too.
 
 ## When the server does not answer (4.79.0)
 Old news never looks new. `live` in `web/js/core.js` holds from when the state is (`since`: when it was asked for), whether what

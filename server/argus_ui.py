@@ -3,7 +3,7 @@
 #   Open it at http://<host>:8095, or anywhere on your tailnet with:  tailscale serve --bg --set-path /argus http://127.0.0.1:8095
 # Powers on the page: Medusa freezes/thaws a task (stop + pause its timer; thaw restores it), Zeus's bolt runs/restarts it.
 # Which agents exist, their names and the page title come from the theme (static/theme.json).
-import concurrent.futures, contextlib, json, os, re, socket, subprocess, sys, threading, time, mimetypes, ipaddress, importlib.util, inspect, traceback, types
+import contextlib, json, os, re, socket, subprocess, sys, threading, time, mimetypes, ipaddress, importlib.util, inspect, traceback, types
 from urllib.parse import urlsplit, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
@@ -28,6 +28,7 @@ import push, summary  # phone alerts (Web Push) and the daily summary (docs/phon
 import needs        # what needs the owner: the one list Today, the bar, Argus's page and the summary read (needs.py, docs/home.md)
 import notify       # the events file those changes go to (notify.py); api/events reads it for Watch's "What happened lately"
 import quiet        # what keeps still: quiet sections (Mentor) and tasks marked "Known, low priority" (quiet.py, docs/home.md)
+import reading      # one answer for everyone who asks: the tasks here, the mode in modes.py (reading.py)
 import modes        # Desktop / Game mode: the pill at the top and POST api/mode, set up in modes.json on the host (modes.py, docs/modes.md)
 import today        # the owner's own Today: tiles, Open's links, reminders per section; POST api/today (today.py, docs/home.md)
 import devices      # the device list on Watch and its line on Today, set up in devices.json on the host (devices.py, docs/devices.md)
@@ -584,24 +585,11 @@ def read_tasks():
 
 TASKS_CACHE = float(os.environ.get('ARGUS_TASKS_CACHE') or 5)     # seconds: as long as a page takes to open and its sections to answer
 
-class Seen:
-    """The last read_tasks(), done or under way. A new `turn` begins whenever something here may have changed a task (forget_tasks):
-    who asks from then on never gets a reading that began before it."""
-    lock, turn, last = threading.Lock(), object(), (None, 0, None)     # last: the turn it began in, when, and its Future
+TASKS_SEEN = reading.Reading(TASKS_CACHE)
 
-def forget_tasks(): Seen.turn = object()
+def forget_tasks(): TASKS_SEEN.forget()       # whenever something here may have changed a task
 
-def tasks():
-    """read_tasks(), begun at most TASKS_CACHE seconds ago. Who asks while it is under way waits for it and gets what it gives, its
-    error too: when systemctl hangs, nobody queues for an attempt of his own. An error is not kept for who asks after it."""
-    with Seen.lock:
-        turn, at, reading = Seen.last
-        mine = turn is not Seen.turn or not 0 <= time.monotonic() - at < TASKS_CACHE or (reading.done() and reading.exception())
-        if mine: reading = concurrent.futures.Future(); Seen.last = Seen.turn, time.monotonic(), reading
-    if mine:
-        try: reading.set_result(read_tasks())
-        except BaseException as e: reading.set_exception(e)
-    return reading.result()
+def tasks(): return TASKS_SEEN.get(read_tasks)
 
 def info(u, fz, seen):
     p, t = seen[u]; timer = t.get('LoadState') == 'loaded'
@@ -805,7 +793,7 @@ def state(reach=None):
                 unseen=[w['title'] for w in ws if w['works'] is None and w['code'] not in watch.ON_PURPOSE],     # what Argus has no answer about: Today and the summary count him as a part that did not answer
                 alerts=sorted(alerts(set(PKEYS) | set(PAGES) | {p['id'] for p in ps}) + unread + not_started() + watch.alert_list(ws, lambda j: bool(GODS.match(j) and ALERT_JOB.match(j))), key=lambda a: (a['since'], a['file'])))
     d['needs'] = needs.collect(d)         # what is broken; the page adds the sections that say they need him, as each answers
-    try: m = modes.probe(sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
+    try: m = modes.probe(None if unread else sc, name)        # Desktop / Game mode, only when modes.json sets it up (modes.py); a learner's state has none
     except Exception as e: m = None; print(f'argus-ui: the Desktop / Game mode could not be read: {e}', file=sys.stderr, flush=True)
     if m: d['modes'] = m
     return d

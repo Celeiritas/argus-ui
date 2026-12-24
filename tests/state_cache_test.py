@@ -8,7 +8,8 @@
   * after every POST, and after a restart by Argus himself, the next state is read again; also when a reading was on its way
   * what decides whether he hears of a failure (the known marks) is never read from memory; a failed reading is not kept
 The server runs in this process; systemctl is a stand-in that counts. Nothing outside a temporary folder is touched."""
-import http.client, importlib.util, json, os, shutil, tempfile, threading, time, types, unittest
+import http.client, importlib.util, json, os, shutil, subprocess, tempfile, threading, time, types, unittest
+from unittest import mock
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TMP = tempfile.mkdtemp(prefix='argus-state-cache-test-')
@@ -51,7 +52,7 @@ class OneReading(unittest.TestCase):
         r = c.getresponse(); out = r.status, json.loads(r.read()); c.close(); return out
     def job(self, name='hermes-0'): return next(j['state'] for j in self.ask('GET', '/api/state')[1]['jobs'] if j['job'] == name)
 
-    def grow_old(self): turn, at, reading = a.Seen.last; a.Seen.last = turn, at - a.TASKS_CACHE, reading
+    def grow_old(self): turn, at, answer = a.TASKS_SEEN.last; a.TASKS_SEEN.last = turn, at - a.TASKS_CACHE, answer
 
     def test_one_call_for_all_the_tasks_and_one_for_the_mode(self):
         self.job()
@@ -112,6 +113,23 @@ class OneReading(unittest.TestCase):
             except TimeoutError: ends.append(time.monotonic() - t0)
         ts = [threading.Thread(target=ask) for _ in range(10)]; [t.start() for t in ts]; [t.join(10) for t in ts]
         self.assertEqual((len(read), len(ends)), (1, 10)); self.assertLess(max(ends), 1.5, 'all at once, not one attempt after another')
+
+    def test_a_systemctl_that_hangs_holds_no_page(self):
+        """With modes.json set up each reader queued for a 20 s attempt of his own at the mode: a page took a minute, then none came (4.82.0)."""
+        hangs = threading.Event(); self.addCleanup(hangs.set); real = self.sc
+        for what, held in (('the tasks', lambda args: True), ('the mode', lambda args: 'fake-desktop-shell.service' in args)):
+            def sc(*args, check=False):
+                if held(args): self.asked.append(('held', *args)); hangs.wait(20); raise subprocess.TimeoutExpired('systemctl', 20)
+                return real(*args, check=check)
+            with self.subTest(what), mock.patch.object(a, 'sc', sc), mock.patch.object(a.reading, 'WAIT', 1):
+                self.asked.clear(); a.forget_tasks(); a.modes.clear_cache(); got = []; t0 = time.monotonic()
+                ts = [threading.Thread(target=lambda: got.append((self.ask('GET', '/api/state'), time.monotonic() - t0))) for _ in range(30)]
+                [t.start() for t in ts]; [t.join(40) for t in ts]
+                self.assertEqual([r[0] for r, _ in got], [200] * 30); self.assertLess(max(s for _, s in got), 6, 'all of them, long before a page gives up')
+                self.assertEqual({r[1]['modes']['current'] for r, _ in got}, {'unknown'}, 'the mode stays on the page, and nobody makes one up')
+                self.assertEqual({bool(r[1]['alerts']) for r, _ in got}, {what == 'the tasks'})
+                asked = [x for x in self.asked if x[0] == 'held']; self.assertLessEqual(len(asked), 3, 'one question for everyone who waits')
+                if what == 'the tasks': self.assertFalse([x for x in asked if 'fake-desktop-shell.service' in x], 'the mode is not asked for when the tasks gave no answer')
 
 
 if __name__ == '__main__': unittest.main()
