@@ -262,8 +262,9 @@ def offsite_copy(js, now):
         return copy('offsite', 'running', 'running', "The server's backups are being copied outside your home now.", a)
     if st == 'failed':
         return copy('offsite', 'no', 'failed', f"The last try to copy the server's backups outside your home failed{' ' + ago(t, now) if t else ''}, so look at its job under Mnemosyne on the Argus page.", a)
-    return copy('offsite', 'yes', 'done', f"The server's backups were last copied outside your home {ago(t, now)}." if t
-                else "The server's backups have been copied outside your home.", a)
+    return dict(copy('offsite', 'yes', 'done', f"The server's backups were last copied outside your home {ago(t, now)}." if t
+                     else "The server's backups have been copied outside your home.", a),
+                recent=bool(t) and st != 'frozen' and days_between(t, now) <= STALE_DAYS)
 
 def view(ctx, now=None):
     """Everything the page and Home's line show. Reads only."""
@@ -322,12 +323,13 @@ def status(v):
     too: that will not fix itself). A running first snapshot is not counted: it fixes itself. Without a brain job there is
     nothing for the owner to press, so an install without one is never stuck on Check backups (R14)."""
     j = v['job']
-    server, pc, off = (next(x['kind'] for x in v['copies'] if x['key'] == k) for k in ('server', 'pc', 'offsite'))
+    server, pc = (next(x['kind'] for x in v['copies'] if x['key'] == k) for k in ('server', 'pc'))
+    settled = (server, pc) == ('fresh', 'fresh') and any(x.get('recent') for x in v['copies']) and not (j and j['state'] == 'frozen')
     failed, pc_old = bool(j and j['state'] == 'failed'), pc == 'stale'
     look = v['stale'] or server == 'wrong' or bool(j) and server == 'none'     # the server's own backup is bigger than an old PC backup
     return {'line': today(v), 'needs': failed or look or pc_old,
             'action': 'Look at the failed backup' if failed else 'Check backups' if look else "Check the PC's backup" if pc_old else '',
-            **({'news': False} if (server, pc, off) == ('fresh', 'fresh', 'done') else {})}          # every copy is where it should be: nothing new
+            **({'news': False} if settled and not (failed or look or pc_old) else {})}          # every copy is where it should be, and lately: nothing new
 
 def places_file(ctx): return os.path.join(ctx.data_dir, places.NAME)
 

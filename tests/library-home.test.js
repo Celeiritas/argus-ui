@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert/stric
 const root = path.resolve(__dirname, '..');
 const built = path.join(root, 'dist', `argus-ui-${fs.readFileSync(path.join(root,'VERSION'),'utf8').trim()}-leafy-realm`, 'static');
 const theme = JSON.parse(fs.readFileSync(path.join(root,'themes/leafy-realm/theme.json')));
-const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],needs:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now:'Server: calm',now_name:'Server',
+const state = {title:'LeafyGrove',personas:theme.agents,jobs:[],watch:[],alerts:[],needs:[],links:[],media:[],soon:[],quiet:[],role:'owner',updated:'Now',now_name:'Server',
   plugins:[{id:'memory',name:'Memory',kind:'server',agent:true,subtitle:'Library and backups',page:'plugins/memory/page.js',style:'plugins/memory/page.css'}],
   modes:{name:'Server',current:'game',switching:null,modes:[{id:'desktop',label:'Desktop'},{id:'game',label:'Game'}]}};
 const source = {id:'a'.repeat(64),revision:'b'.repeat(64),title:'Synthetic touch study',kind:'paper',collection:'Research',health:'ready',authorship:'Fixture author',source_version:'1',extraction_version:'1',indexed_at:'2026-11-22',original:'study.pdf',diagnostic:''};

@@ -18,7 +18,7 @@ const todayEdit = (() => {
   // editing only while the lists are on the page: going to another section and back is the same as Cancel
   const on = () => { if (d && !$('#main .home.edit')) d = null; return !!d; };
   const plainWord = e => WORDS[e.id]?.name || e.own || e.id;          // a tile's name before the owner renamed it
-  const canLine = id => PLUGINS.some(p => p.id === id && p.kind === 'server');   // home.js newsLines: only these have a line
+  const canLine = id => PLUGINS.some(p => p.id === id && p.kind === 'server');   // home.js box: only these have a line
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
   const QUIET_ALWAYS = ['mentor'];         // server/quiet.py DEFAULT_QUIET: never reminds him, whatever the file says
   const QUIET_NEVER = ['throne'];          // server/quiet.py NEVER_QUIET: Zeus asks for his yes, so he always reminds (4.50.1)

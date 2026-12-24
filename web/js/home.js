@@ -77,11 +77,14 @@ const home = (() => {
   const nothingNew = e => { const s = answered(e); return !!s && e.shown && !s.silent && (!s.line || s.news === false); };
   let still = [];                          // the sections with nothing new, for the window behind the last line
   function box(list) {
-    const listed = new Set(list.map(n => n.of)), all = tileList().filter(e => e.id === 'argus' || !listed.has(e.id)), dev = devices.line();
+    // a section with a row above has no line; but one that is silent keeps its own when that row is Argus's, about something else
+    const listed = new Set(list.map(n => n.of)), own = new Set(list.map(n => n.key)), dev = devices.line();
+    const all = tileList().filter(e => e.id === 'argus' || !listed.has(e.id) || STATUS[e.id]?.silent && !own.has(`needs-${e.id}`));
     still = all.filter(nothingNew);
     const lines = all.map(e => ({...e, says: says(e)})).filter(e => e.says).map(e =>
       `<a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b> <span class="qt">${esc(keep(e.says))}</span></span>${CHEVRON}</a>`);
-    if (still.length) lines.push(`<button type="button" class="qline qmore" data-today="still" aria-haspopup="dialog"><span class="qw"><b>${plural(still.length, 'more section')}</b> <span class="qt">${esc(asOf('Nothing new'))}</span></span>${CHEVRON}</button>`);
+    const late = still.map(e => STATUS[e.id]).filter(aged).map(s => s.at);      // an answer that is late: from when it is, and the line stays where it is
+    if (still.length) lines.push(`<button type="button" class="qline qmore" data-today="still" aria-haspopup="dialog"><span class="qw"><b>${plural(still.length, 'more section')}</b> <span class="qt">${esc(late.length ? `Nothing new · at ${clock(Math.min(...late))}` : asOf('Nothing new'))}</span></span>${CHEVRON}</button>`);
     if (dev) lines.unshift(dev);
     return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 class="sr" id="news-h">${dev ? 'Devices and sections' : 'Sections'}</h2><ul class="newslist">${lines.map(l => `<li>${l}</li>`).join('')}</ul></section>` : '';
   }
@@ -89,12 +92,13 @@ const home = (() => {
   // rest in a window, so nothing on the page moves. The mode switch stands at its right (core.js drawModes)
   const together = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
   const few = xs => xs.length <= 3 ? together(xs) : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`;
-  const mode = () => (S.modes?.modes || []).find(m => m.id === S.modes.current);
+  const mode = () => (S.modes?.modes || []).find(m => m.id === S.modes.current), modeName = m => /mode$/i.test(m.label) ? m.label : `${m.label} mode`;
+  const playing = m => !!m && modeHues(S.modes.modes)[S.modes.modes.indexOf(m)] === 'game';      // the mode the pill takes for the game's
   function status() {
-    const d = S.doing || {}, m = mode();
+    const d = S.doing || {unread: true}, m = mode();
     return d.unread ? 'Its tasks could not be read' : d.game ? ['Game running', d.paused?.length && `${few(d.paused)} paused`].filter(Boolean).join(' · ')
       : d.fixing?.length ? `Restarting ${few(d.fixing)}` : d.busy?.length ? `Running ${few(d.busy)}`
-      : m?.id === 'game' ? [`${m.label} mode on`, d.guard && 'No game running'].filter(Boolean).join(' · ') : 'All quiet';
+      : playing(m) ? [`${modeName(m)} on`, d.guard && 'No game running'].filter(Boolean).join(' · ') : S.modes?.current === 'unknown' ? 'No task running' : 'All quiet';
   }
   const serverName = () => S.now_name || S.modes?.name || 'The server';
   const nowBand = () => `<div class="home-server"><h2 class="now" id="server-h"><button type="button" class="nowgo" data-today="server" aria-haspopup="dialog"><b class="nowname">${esc(serverName())}</b> <span class="nowsay">${esc(live.old ? asOf(status()) : `${status()}.`)}${CHEVRON}</span></button></h2><div id="home-mode-slot"></div></div>`;
@@ -117,7 +121,7 @@ const home = (() => {
     win.showModal(); $('#todayClose').focus(); });
   $('#todayClose').onclick = () => win.close();
   win.addEventListener('click', e => { if (e.target === win) win.close(); });
-  win.addEventListener('close', () => { if (!$('dialog[open]')) $(`#main [data-today="${opened}"]`)?.focus({preventScroll: true}); });   // the page may have been drawn again meanwhile
+  win.addEventListener('close', () => { if (!$('dialog[open]')) ($(`#main [data-today="${opened}"]`) || $('#needs-h'))?.focus({preventScroll: true}); });   // the page may have been drawn again meanwhile
   let last = '';                           // the last page drawn: an unchanged page is not redrawn (focus and running fades stay)
   function draw() {
     if (here !== 'home' || todayEdit.on()) return;           // Edit Today has the page: the 15 s refresh must not draw over it

@@ -71,7 +71,7 @@ Argus's badge and page and the 08:00 summary ([phone-alerts.md](phone-alerts.md)
   once each. The page adds the sections that say they need him as each one answers; a section without a `count` is one thing.
   The summary asks every section itself. Not on the list: a task marked known, a quiet section, a warning, a test read that hangs.
 - **When `systemctl` fails**, the pages open all the same and the list says *Argus could not read the tasks on this server.*;
-  the server's line says it too, never *calm*. The reason is in LeafyGrove's log.
+  the server's band says it too, never *All quiet*. The reason is in LeafyGrove's log.
 - **What is not there is on it too**: a check Argus refuses, a `checks.json` he cannot read, a section whose folder is left out or
   that did not start. Each says why (4.84.0).
 - **Red or yellow.** A failed task whose timer runs it again is `warn`: a yellow bar on Today, a yellow card on Argus's page,
@@ -85,8 +85,8 @@ refresh, gives a task the owner's own words:
 ```json
 {"hermes-posters": {"title": "Film posters", "about": "Films play without them."}}
 ```
-`title` (40 characters) is its name on its card, on Today (*Film posters failed*), in the summary and in the server's line
-(*busy with Film posters*); `about` (160) is one sentence under it, best the one that says what a failure means. The service's
+`title` (40 characters) is its name on its card, on Today (*Film posters failed*), in the summary and in the server's band
+(*Running Film posters.*); `about` (160) is one sentence under it, best the one that says what a failure means. The service's
 own name is then under **Details** on its card, with the log. Both are optional. No file, a broken one or a task that is not in it:
 its own name, as before. For a transient job the key is its base name (`zeus-deploy`). Keep the file on the host: the repository holds no
 real names.
@@ -151,12 +151,13 @@ A band under what needs you, for the owner only: the server's name, one status u
 - **Its tasks could not be read.** `systemctl` gave no answer. Never *All quiet* then.
 - **Game running · Local AI paused.** Medusa's game guard says a game runs (its record
   `~/.local/state/medusa-gameguard/frozen-by-me.json` lists what it paused, or its alert file is there; docs/memory.md). *Paused* is
-  said only of a task that systemd says is stopped. A task ending in `ollama` is *Local AI*, any other its agent and name.
+  said only of a task that systemd says is stopped, its timer too. A task ending in `ollama` is *Local AI*, any other its agent and name.
 - **Restarting Jellyfin.** The watch restarts a program.
 - **Running Hermes media and Zeus deploy.** A task's run is in progress, a timer's or one run of a transient job (a deploy, a
   oneshot, a job started with `systemd-run`). A service that is always on is not one. More than three: the first three *and 2 more*.
-- **Game mode on · No game running.** Without a game guard on the host nobody knows whether a game runs: *Game mode on.*
-- **All quiet.** None of these. While the server is silent it adds from when that is (*All quiet · at 9:41 PM*).
+- **Game mode on · No game running.** Without a game guard on the host, or when its record cannot be read or it failed, nobody
+  knows whether a game runs: *Game mode on.*
+- **All quiet.** None of these (*No task running.* while the mode is unknown). While the server is silent it adds from when that is (*All quiet · at 9:41 PM*).
 
 **A press on it opens the rest** in a window over the page: the mode and since when, whether a game runs, what is paused for it,
 what is on the guard's list and not confirmed, everything that runs now, and a way to Argus. Nothing on the page moves.

@@ -713,11 +713,11 @@ def server_name():
     return v[:40] or 'The server'
 
 def game_guard():
-    """(a game runs, the tasks the guard paused). Medusa's game guard writes frozen-by-me.json (what it paused) and its alert
+    """(a game runs, the tasks the guard paused, its record could be read: with none there it has nothing to say, which counts). Medusa's game guard writes frozen-by-me.json (what it paused) and its alert
     file while a game runs and clears both after (docs/memory.md); either one counts. Nothing else is taken as a game."""
-    mine = read_json(GAMEGUARD)
+    mine = read_json(GAMEGUARD); read = isinstance(mine, list)
     mine = [u for u in mine if isinstance(u, str) and u] if isinstance(mine, list) else []
-    return bool(mine) or os.path.isfile(os.path.join(ALERTS, 'medusa-gameguard.json')), mine
+    return bool(mine) or os.path.isfile(os.path.join(ALERTS, 'medusa-gameguard.json')), mine, read or not os.path.lexists(GAMEGUARD)
 
 def plain_task(persona, name):
     # a task in the line's words: Ollama is the local AI; any other by its agent and its name as Watch shows it ("Hermes media")
@@ -728,15 +728,15 @@ def plain_task(persona, name):
 def doing(jobs, ws, seen, unread=False):
     """What the server is doing now, for its band on Today and the window behind it (home.js), only from what was looked at: the game
     guard's record, the runs in progress (a timer's run or a transient job's; an always-on service is not one) and the watch's
-    restarts. `guard`: a game guard is here, so "no game" is known. `paused`: what the guard stopped and systemd says is stopped;
-    `unsure`: what it has on its list and nobody could confirm. `unread`: the tasks could not be read."""
-    game, listed = game_guard()
+    restarts. `guard`: a game guard is here, its record can be read and its own task did not fail, so "no game" is known. `paused`: what
+    the guard stopped and systemd says is stopped, its timer too (one between two runs is not paused); `unsure`: what it has on its list and nobody could confirm. `unread`: the tasks could not be read."""
+    game, listed, read = game_guard()
     titles, paused, unsure = {j.get('job'): j.get('title') for j in jobs}, [], []
     for u in dict.fromkeys(listed):
-        p = seen.get(u, ({},))[0]
-        stopped = p.get('ActiveState') in ('inactive', 'failed')
+        p, t = seen.get(u, ({}, {}))
+        stopped = p.get('ActiveState') == 'inactive' and t.get('ActiveState') != 'active'
         (paused if stopped else unsure).append(titles.get(u) or plain_task(owner_of(u)[0], u.partition('-')[2]))
-    return dict(unread=bool(unread), game=game, guard=os.path.isdir(os.path.dirname(GAMEGUARD)), paused=paused, unsure=unsure,
+    return dict(unread=bool(unread), game=game, guard=read and os.path.isdir(os.path.dirname(GAMEGUARD)) and not any(j['state'] == 'failed' and 'gameguard' in j['name'] for j in jobs), paused=paused, unsure=unsure,
                 busy=[j.get('title') or plain_task(j['persona'], j['name']) for j in jobs if j['state'] == 'running' and j['next'] != 'always on'],
                 fixing=[str(r.get('title') or r.get('id')) for r in ws if r.get('fixing') or r.get('queued')])
 

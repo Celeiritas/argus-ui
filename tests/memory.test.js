@@ -179,12 +179,16 @@ run(async b => {
       await t.goto(BASE); const card = t.locator('.news a.qline[data-id="memory"]').locator('.qt'), row = t.locator('.need', {hasText: s.today.split(/(?<=[.!?])\s+/)[0].replace(/\.$/, '')});   // a row's first sentence (4.54.0: the rest is under it)
       await (s.needs ? row : card.filter({hasText: s.today})).waitFor({timeout: 5000}).catch(() => {});
       await t.waitForFunction(() => !/Checking…|Asking every section/.test(document.querySelector('#main .home').textContent), null, {timeout: 5000}).catch(() => {});
-      if (!s.needs) check((await card.textContent()).replace(/\u00a0/g, ' ') === s.today,   /* a count keeps its word (a no-break space, 4.49.0) */
+      // every copy where it should be, and lately: nothing new, so it is in the list behind the last line (4.86.0)
+      const still = (await (await t.request.get(BASE + 'api/memory/status')).json()).news === false;
+      check(still === (s.name === 'fine'), `${s.name}: ${still ? 'nothing new' : 'news'}`);
+      if (still) { await t.locator('[data-today=still]').click(); check((await t.locator('#todayBody [data-id=memory] small').textContent()) === s.today, `${s.name}: behind the last line: ${s.today}`); await t.keyboard.press('Escape'); }
+      else if (!s.needs) check((await card.textContent()).replace(/\u00a0/g, ' ') === s.today,   /* a count keeps its word (a no-break space, 4.49.0) */
       `${s.name}: Today's line: ${await card.textContent()}`);
       check(s.needs ? await row.count() === 1 && await row.locator('a.go').textContent() === (s.action || 'Check backups') && await card.count() === 0 : await row.count() === 0,
         `${s.name}: ${s.needs ? 'Needs you shows the line with ' + (s.action || 'Check backups') + ', and no Mnemosyne line under Sections' : 'nothing in Needs you'}`);
       await t.close();
-      if (s.verdict) for (const [w, h] of [[360, 800], [412, 915], [1440, 900]]) {        // the verdict leads: in the row's first sentence, or at the start of her line
+      if (s.verdict && !still) for (const [w, h] of [[360, 800], [412, 915], [1440, 900]]) {        // the verdict leads: in the row's first sentence, or at the start of her line
         const v = await page(b, w, h), lead = s.needs ? s.verdict.replace(/\.$/, '') : s.verdict; await v.goto(BASE);   // a row's title has no full stop (4.86.0)
         const pl = s.needs ? v.locator('.need', {hasText: lead}).locator('.nb p:not(.ndetail)') : v.locator('.news a.qline[data-id="memory"]').locator('.qt');
         await pl.filter({hasText: lead}).waitFor({timeout: 5000}).catch(() => {});

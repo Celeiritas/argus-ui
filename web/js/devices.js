@@ -98,13 +98,13 @@ const devices = (() => {
   // three or more of a kind are counted. It opens the list. Only when there is a list to show. When the last ask failed, the line
   // says so instead of what may be old.
   const day = t => { const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
-    return !t || isNaN(d) ? '' : days === 1 ? ' since yesterday' : days > 1 && days < 7 ? ` since ${d.toLocaleDateString([], {weekday: 'long'})}` : ` since ${since(t, PHONE.matches ? 'short' : 'long')}`; };
+    return !t || isNaN(d) || days < 0 ? '' : days > 300 ? ` since ${d.toLocaleDateString([], {month: 'short', year: 'numeric'})}` : days === 1 ? ' since yesterday' : days > 1 && days < 7 ? ` since ${d.toLocaleDateString([], {weekday: 'long'})}` : ` since ${since(t, PHONE.matches ? 'short' : 'long')}`; };
   function line() {
     if (role() !== 'owner') return '';
     ask();
-    if (!data || data.problem || !data.devices?.length) return '';
-    const of = s => data.devices.filter(d => cls(d.status) === s), few = (s, one, many) => { const l = of(s); return l.length > 2 ? [[s, many(l.length)]] : l.map(d => [s, one(d)]); };
-    const on = counts().find(([s]) => s === 'online')?.[1];
+    if (data ? data.problem || !data.devices?.length : !failed) return '';
+    const of = s => (data?.devices || []).filter(d => cls(d.status) === s), few = (s, one, many) => { const l = of(s); return l.length > 2 ? [[s, many(l.length)]] : l.map(d => [s, one(d)]); };
+    const on = data && counts().find(([s]) => s === 'online')?.[1];
     const said = failed ? [['', 'Could not reach the server']] : [...(on ? [['online', nb(`${on} online`)]] : []),
       ...few('offline', d => `${d.name} off${day(d.last_seen)}`, n => nb(`${n} offline`)), ...few('unknown', d => `${d.name} · Status unknown`, n => nb(`${n} status unknown`))];
     return `<a class="qline devline" href="${WATCH}#devices" aria-label="${esc(`Devices: ${said.map(x => x[1]).join(', ')}. Open the list`)}"><span class="qw"><b>Devices</b>${said.map(([s, t]) => `<span class="dchip${s ? ` s-${s}` : ''}">${s ? mark(s) : ''}<span>${esc(t)}</span></span>`).join('')}</span>${CHEVRON}</a>`;

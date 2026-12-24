@@ -14,7 +14,7 @@ d = json.load(sys.stdin); rows = needs.collect(d['state'], d['statuses'])
 print(json.dumps({'broken': needs.collect(d['state']), 'rows': rows, 'summary': summary.compose([], d['state']['watch'], datetime.now().astimezone(), rows)}))`,
   path.join(root, 'server')], {input: JSON.stringify(saved), encoding: 'utf8'}));
 const plugin = (id, name) => ({id, name, kind: 'server', agent: false, subtitle: '', icon: '', page: `plugins/${id}/page.js`, style: ''});
-const state = {title: 'LeafyGrove', subtitle: 'tasks', role: 'owner', updated: 'Now', now: 'Server: calm', now_name: 'Server', renamed: {}, links: [], media: [], soon: [], quiet: ['mentor'],
+const state = {title: 'LeafyGrove', subtitle: 'tasks', role: 'owner', updated: 'Now', now_name: 'Server', renamed: {}, links: [], media: [], soon: [], quiet: ['mentor'],
   plugins: [plugin('mail', 'Mail'), plugin('throne', 'The Throne'), plugin('memory', 'Memory'), plugin('mealie', 'Mealie')],
   ...saved.state, personas: JSON.parse(read('themes', 'leafy-realm', 'theme.json')).agents, needs: made.broken};
 async function serve(p) {

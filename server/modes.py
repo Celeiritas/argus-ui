@@ -36,8 +36,8 @@ BUSY = ('activating', 'active', 'reloading')   # a switch_unit in one of these: 
 # the one show call asks for these. InactiveEnterTimestampMonotonic: when the unit last stopped (inactive or failed), on
 # CLOCK_MONOTONIC, the clock time.monotonic() reads on Linux; it tells a failure of this switch from an old one, and lets a
 # restarted Argus see a switch that ended a moment ago.
-# ActiveEnterTimestampMonotonic: since when it runs, so since when the host is in that mode.
-PROPS = ('Id', 'ActiveState', 'SubState', 'InactiveEnterTimestampMonotonic', 'ActiveEnterTimestampMonotonic')
+# ActiveEnterTimestamp: since when it runs, so since when the host is in that mode (by the wall clock: the other one stops while it sleeps).
+PROPS = ('Id', 'ActiveState', 'SubState', 'InactiveEnterTimestampMonotonic', 'ActiveEnterTimestamp')
 
 _cfg_lock = threading.Lock()
 _cfg = {'key': None, 'modes': None}
@@ -139,11 +139,17 @@ def busy(d):
     return d.get('ActiveState') in BUSY and not (d.get('ActiveState') == 'active' and d.get('SubState') == 'exited')
 
 
-def ended(d, prop='InactiveEnterTimestampMonotonic'):
-    """When the unit last stopped (went inactive or failed), or what else `prop` says, in time.monotonic() seconds; None if it has not since boot."""
-    try: us = int(d.get(prop) or 0)
+def ended(d):
+    """When the unit last stopped (went inactive or failed), in time.monotonic() seconds; None if it has not since boot."""
+    try: us = int(d.get('InactiveEnterTimestampMonotonic') or 0)
     except (TypeError, ValueError): return None
     return us / 1e6 if us > 0 else None
+
+
+def entered(d):
+    """Since when the unit runs, as an ISO time; None when systemd does not say ("Thu 2026-12-24 09:05:12 MST", the host's own time)."""
+    try: return datetime.strptime(' '.join(d['ActiveEnterTimestamp'].split()[1:3]), '%Y-%m-%d %H:%M:%S').astimezone().isoformat(timespec='minutes')
+    except (KeyError, AttributeError, ValueError): return None
 
 
 def compute(modes, states, asked, now):
@@ -183,8 +189,7 @@ def probe(sc, name, now=None, until=None):
     asked, states = show(modes, sc, t, until)
     with _probe_lock: current, switching, failed = compute(modes, states, asked, t)
     unit = next((m['active_unit'] for m in modes if m['id'] == current), None)
-    on = ended(states.get(unit) or {}, 'ActiveEnterTimestampMonotonic')
-    since = datetime.fromtimestamp(time.time() - max(0, t - on)).astimezone().isoformat(timespec='minutes') if on is not None else None
+    since = entered(states.get(unit) or {})
     return {'current': current, 'since': since, 'switching': switching, 'failed': failed, 'modes': [{'id': m['id'], 'label': m['label']} for m in modes], 'name': name}
 
 

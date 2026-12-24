@@ -515,5 +515,22 @@ class BackUpNow(Base):
         self.assertEqual(m.get('contents', {}, self.ctx)[0], 404)
         self.assertEqual(self.ran, [])
 
+
+class NothingNew(unittest.TestCase):
+    # "news": false only when every copy is where it should be, and lately (Today counts the section as quiet then, 4.86.0)
+    def says(self, days, state='ok', brain='ok'):
+        now = datetime.now(); was = m.job_time
+        try:
+            m.job_time = lambda j: now - timedelta(days=days)
+            off = m.offsite_copy([{'job': 'mnemosyne-server-offsite', 'state': state}], now)
+        finally: m.job_time = was
+        copies = [m.copy('server', 'yes', 'fresh', '', 'today'), m.copy('pc', 'yes', 'fresh', '', 'today'), off]
+        return m.status({'copies': copies, 'stale': False, 'job': {'state': brain}}).get('news')
+
+    def test_only_when_the_copy_outside_the_home_is_recent_and_nothing_is_paused(self):
+        self.assertIs(self.says(3), False)
+        for off in ((62, 'ok'), (3, 'failed'), (3, 'frozen'), (3, 'ok', 'frozen')):
+            with self.subTest(off=off): self.assertIsNone(self.says(*off))
+
 if __name__ == '__main__':
     unittest.main()

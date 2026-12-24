@@ -144,7 +144,7 @@ def scan(sysroot, registry_path):
 def line(s):
     """Home's one line under the Controllers place."""
     if not s['ok']: return "Can't read controllers here"
-    if not s['controllers']: return 'No controllers connected'
+    if not s['controllers']: return s['problem'] or 'No controllers connected'
     t = f"{s['connected']} connected"
     steam = sum(c['kind'] == 'steam-virtual' for c in s['controllers'])
     other = s['virtual'] - steam
@@ -154,5 +154,5 @@ def line(s):
 
 def get(path, query, ctx):
     if path == 'list': return 200, scan(*where())
-    if path == 'status': s = scan(*where()); return 200, {'line': line(s), **({'news': False} if s['ok'] and not s['controllers'] else {})}
+    if path == 'status': s = scan(*where()); return 200, {'line': line(s), **({'news': False} if s['ok'] and not s['controllers'] and not s['problem'] else {})}
     return 404, {'ok': False, 'msg': 'not found'}

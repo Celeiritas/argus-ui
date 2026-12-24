@@ -348,7 +348,7 @@ dialog .confirm{border-color:var(--danger);color:var(--danger)}
 .devices .devbad{border:1px solid var(--bad)}.devwhy{display:block;color:var(--snow);margin-bottom:var(--s1);overflow-wrap:anywhere}
 .devices .empty a{display:inline-flex;align-items:center;min-height:var(--hit)}
 .devlist,.devmeta,.devices .empty{max-width:760px}
-.dchip{display:inline-flex;align-items:baseline;gap:7px;color:var(--snow);font-size:var(--fs-sec);line-height:1.4}
+.dchip{display:inline-flex;align-items:baseline;gap:7px;min-width:0;max-width:100%;overflow-wrap:anywhere;color:var(--snow);font-size:var(--fs-sec);line-height:1.4}
 .dchip>:is(.ddot,.dq){margin-left:2px}
 .ddot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--dc);box-shadow:0 0 0 2px color-mix(in srgb,var(--dc) 55%,#fff)}
 .worksline{margin:var(--s2) 0 0;font-size:var(--fs-sec);line-height:1.4;color:var(--powder)}.worksline b{color:var(--ok);font-weight:600}

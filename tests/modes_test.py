@@ -96,7 +96,7 @@ def reset(seed=False):
     with M._probe_lock: M._pending.clear(); M._seed[0] = seed
     M.clear_cache()
 
-PROPS = ('-p', 'Id', '-p', 'ActiveState', '-p', 'SubState', '-p', 'InactiveEnterTimestampMonotonic', '-p', 'ActiveEnterTimestampMonotonic')
+PROPS = ('-p', 'Id', '-p', 'ActiveState', '-p', 'SubState', '-p', 'InactiveEnterTimestampMonotonic', '-p', 'ActiveEnterTimestamp')
 
 class FakeSC:
     """systemctl --user for the probe: states by unit, each an ActiveState or a dict of properties; answers
@@ -444,7 +444,8 @@ class Route(unittest.TestCase):
     def state(self, login=OWNER): return self.req('GET', 'api/state', login)[1]
 
     def test_since_when_it_is_in_that_mode(self):
-        self.assertEqual(M.ended({'ActiveEnterTimestampMonotonic': '60000000'}, 'ActiveEnterTimestampMonotonic'), 60.0)
+        self.assertTrue(M.entered({'ActiveEnterTimestamp': 'Thu 2026-12-24 09:05:12 MST'}).startswith('2026-12-24T09:05'))
+        for v in ('', 'n/a', None): self.assertIsNone(M.entered({'ActiveEnterTimestamp': v}), repr(v))
 
     def test_owner_switches(self):
         self.assertEqual(self.state()['modes'], {'current': 'desktop', 'since': None, 'switching': None, 'failed': None, 'name': 'Box',

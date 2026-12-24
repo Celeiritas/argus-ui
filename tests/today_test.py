@@ -79,10 +79,10 @@ class Doing(Base):
         self.assertEqual(d['fixing'], ['Jellyfin', 'Audiobookshelf'])
 
     def test_paused_only_when_systemd_says_it_is_stopped(self):
-        put(GUARD, ['mnemosyne-ollama', 'mnemosyne-library', 'mnemosyne-gone'])
-        seen = {'mnemosyne-ollama': ({'ActiveState': 'inactive'}, {}), 'mnemosyne-library': ({'ActiveState': 'active'}, {})}
+        put(GUARD, ['mnemosyne-ollama', 'mnemosyne-library', 'mnemosyne-gone', 'hermes-media'])
+        seen = {'mnemosyne-ollama': ({'ActiveState': 'inactive'}, {}), 'mnemosyne-library': ({'ActiveState': 'active'}, {}), 'hermes-media': ({'ActiveState': 'inactive'}, {'ActiveState': 'active'})}
         d = a.doing([], [], seen)
-        self.assertEqual((d['game'], d['paused'], d['unsure']), (True, ['Local AI'], ['Mnemosyne library', 'Mnemosyne gone']))
+        self.assertEqual((d['game'], d['paused'], d['unsure']), (True, ['Local AI'], ['Mnemosyne library', 'Mnemosyne gone', 'Hermes media']), 'one between two runs of its timer is not paused')
         self.assertEqual(a.doing([], [], {}, unread=True)['paused'], [], 'the tasks could not be read: nothing is confirmed')
 
     def test_the_guards_alert_file_alone_says_a_game_runs(self):
@@ -93,7 +93,7 @@ class Doing(Base):
         for doc in ([], 'not json', {'mnemosyne-ollama': True}, [3, None, '']):
             with self.subTest(doc=doc):
                 put(GUARD, doc if isinstance(doc, str) else json.dumps(doc))
-                self.doing(game=False, paused=[], unsure=[])
+                self.doing(game=False, paused=[], unsure=[], guard=isinstance(doc, list))      # a record nobody can read says nothing
 
     def test_without_a_game_guard_nobody_knows_whether_a_game_runs(self):
         was = a.GAMEGUARD
