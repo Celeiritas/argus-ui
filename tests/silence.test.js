@@ -198,8 +198,8 @@ async function backLostOne(b) {
   check(n > 1 && await line(p).isHidden() && !(await linesSaid(p)).some(t => /does not answer/.test(t)), `back, and one request is lost: no outage, and the next one a second later (${JSON.stringify(await linesSaid(p))})`);
   await p.close();
 }
-// a question asked before the sleep is answered after it, and the one asked at once does not come: that answer is as old as its question
 const answered = p => p.waitForFunction(() => !live.old, null, {timeout: 12000}).catch(() => {});   // the server's answer is in: on GitHub it can take seconds with ten pages open
+// a question asked before the sleep is answered after it, and the one asked at once does not come: that answer is as old as its question
 async function backLate(b) {
   const p = await page(b, 390, 844); await p.goto(BASE); await p.waitForTimeout(1500); await p.evaluate(() => refresh()); await p.waitForTimeout(1500);
   const out = []; await p.route('**/api/state', r => { out.push(r); }); await p.evaluate(() => { refresh(); }); await p.waitForTimeout(300);

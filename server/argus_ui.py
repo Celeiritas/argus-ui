@@ -60,7 +60,7 @@ WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'was': ['Home',
          'mentor': {'god': 'mentor', 'name': 'Mentor', 'does': 'Short lessons, and questions that help you remember them', 'was': ['Study', 'learn', 'cards', 'quiz', 'practice']},
          'throne': {'god': 'zeus', 'name': 'Zeus', 'does': 'New versions that wait for your yes', 'was': ['Approvals', 'approve', 'deploys', 'updates', 'install', 'undo']},
          'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'was': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
-         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'Which game controllers are connected, and how they do', 'was': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
+         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'The game controllers that are connected, and what each can do', 'was': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
          'olympus': {'name': 'Olympus', 'does': 'A playground: powers, weather and seasons', 'was': ['Playground', 'lightning', 'sky', 'trees']},
          'phone': {'name': 'Phone alerts', 'does': 'What may buzz your phone, and which devices get it', 'was': ['notifications', 'push', 'messages', 'summary']},
          'mail': {'does': 'Your inbox, to read only', 'was': ['email', 'letters', 'messages']},
@@ -68,7 +68,7 @@ WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'was': ['Home',
          'mnemosyne-wall': {'does': 'Your whole library on its shelves', 'was': ['books', 'papers', 'reading']},
          'ariad-node': {'was': ['map', 'threads', 'tracker', 'boards', 'notes', 'ideas', 'decisions']},
          'chiron': {'does': 'Your workouts and how they go', 'was': ['training', 'gym', 'exercise', 'fitness']},
-         'spartamelee': {'was': ['game', 'fighting']}}
+         'spartamelee': {'does': 'Your fighting game, to play here', 'was': ['game', 'fighter']}}
 # sections that changed their address: an old bookmark to <base>/pads lands on Controllers (renamed in 4.33.0); the agents the
 # 4.48.0 naming retired land where their work went (Heracles' workouts: Chiron; Hephaestus' workshop: Controllers, the section Daedalus names), the two
 # with no work on Today. A redirect only to a place that exists (an agent, a page or a plugin), and never over a plugin's id.
