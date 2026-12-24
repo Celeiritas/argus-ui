@@ -110,7 +110,7 @@ class Tasks(unittest.TestCase):
                     self.assertEqual(r.status, 200); self.assertIn(said, r.read().decode(), 'the state inside the page names it')
             rows, silent = a.needs_now()
         self.assertEqual([(r['title'], r['level'], r['place']) for r in st['needs']], [(said, 'alert', 'argus')])
-        self.assertEqual(st['now'], 'The server: its tasks could not be read', 'never "calm"')
+        self.assertTrue(st['doing']['unread'], 'never "All quiet"')
         self.assertEqual(summary.compose([], [], NOW, rows, silent)['body'], said)
         self.assertIn('the tasks could not be read', log.getvalue())
 
@@ -123,7 +123,7 @@ class Tasks(unittest.TestCase):
             with self.subTest(what):
                 self.units = {'hermes-copy': u}
                 self.assertEqual(self.job('hermes-copy')['next'], nxt)
-                self.assertEqual(a.state()['now'], 'The server: busy with Hermes copy' if busy else 'The server: calm')
+                self.assertEqual(a.state()['doing']['busy'], ['Hermes copy'] if busy else [])
 
     def test_plain_names_come_from_the_hosts_own_file(self):
         self.units = {'hermes-posters': dict(self.RUN, Result='exit-code'), 'hermes-copy': {'ActiveState': 'activating', 'Type': 'oneshot'}}
@@ -131,7 +131,7 @@ class Tasks(unittest.TestCase):
         st = a.state()
         self.assertEqual([(j['title'], j['about'], j['name']) for j in st['jobs']], [('Copying films', '', 'copy'), ('Film posters', 'Films play without them.', 'posters')])
         self.assertEqual((st['needs'][0]['title'], st['needs'][0]['detail']), ('Film posters failed', 'Films play without them.'))
-        self.assertEqual(st['now'], 'The server: busy with Copying films')
+        self.assertEqual(st['doing']['busy'], ['Copying films'])
 
     def test_a_missing_or_broken_file_keeps_the_tasks_own_name(self):
         self.units = {'hermes-posters': dict(self.RUN)}

@@ -19,11 +19,7 @@ The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, de
 1. **The header**: the page's name, LeafyGrove, and under it a greeting by the viewer's clock, the date and the weather
    ("Good evening · Friday, October 23 · Light rain · 48°F"). On a narrow phone it wraps onto a second line rather than being
    cut off (4.44.0). This is Today's only weather: the strip's weather (on every other page) is hidden here (4.44.0).
-   Above the list, for the owner, **the server's own line on what it is doing now** (4.44.0, below), a band across Today in
-   the server's own colours (4.45.0).
-   Under it, for the owner and only when the host lists devices, **one line with the devices' counts** (*Devices · 3 online
-   · 1 offline · 2 can't tell*, 4.51.0), each count with a dot in its status's colour; the line opens Argus's Devices panel on
-   Watch ([devices.md](devices.md)).
+   Under what needs the owner stands **the server's band** (below).
 2. **One line that says the state in words**: *Nothing needs you*, *1 thing needs you*, *3 things need you*, or *Asking every
    section…* while the sections are still answering. It is the number of the bar and of the 08:00 summary ("One list of
    needs", below), never a quiet section or a task marked known ("Quiet", below). A
@@ -44,13 +40,18 @@ The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, de
 
    A row whose need is met **fades out** where it stood (200 ms, hidden from screen readers while it goes); a row that is new
    since the last draw slides in. Under reduced motion both just happen. Warnings stay on their cards on Argus's page.
-4. **One line per section with news** (4.54.0; the phone's quiet lines of 4.52.0, now at every width), under the heading
-   *Sections*: a shown section (Edit Today's Sections list) whose server status has a line and that has no row above, e.g.
-   *Mentor · 6 cards due*. Its mark, its name (16 px, 600), its line (14 px) and a chevron at the end, which says the line
-   goes somewhere (visual review item 12); the whole line is one link, at least 44 px, and a screen reader hears its name and
-   its whole line. **One place for each fact** (4.44.0): a section with a row above has no line until that row is gone.
-   Argus (its news is the rows) has one only while there is something he has no answer about. Olympus and static plugins have
-   none. No line left, no heading.
+4. **One box: the devices, then the sections** (4.86.0, `box()` in `web/js/home.js`; the owner had two other agents and the builder
+   agree on it). Each line is one link of 52 px or more: its mark, its name (16 px, 600), what it says (14 px) and a chevron.
+   - **Devices** first, when the host lists any: how many are on, and by name which are off and since when (*Laptop off since
+     Sunday*) or not known (*Laptop · Status unknown*); three or more of a kind are counted. It opens Argus's list ([devices.md](devices.md)).
+   - **A section with news**, in the owner's own order (Edit Today), never sorted by urgency: what needs him is above. **One place for
+     each fact** (4.44.0): a section with a row above has no line. Argus (his news is the rows) has one only while there is something
+     he has no answer about.
+   - **A section that does not answer** has its own line, *Ariad-Node didn't respond*, with what it said last. It is never taken for quiet.
+   - **Last, how many more have nothing new** (*5 more sections  Nothing new*), so none seems to be missing. It counts only sections that
+     answered with no line or with `"news": false` (below), not those hidden in Edit Today, and opens a list of exactly those, with
+     *Show all sections* (Search with nothing typed) under it. At zero it is gone. Olympus and static plugins answer nothing, so they are not counted.
+   The box has a heading for screen readers alone.
 
 **No Open list, no Sections tiles, no Edit Today on Today** (4.54.0, the owner's decisions of 2026-11-16, "One way to each
 place" below): the bars reach every section, More holds the media players, the other pages and Edit Today. Today has one
@@ -102,8 +103,7 @@ a visual hierarchy by his priorities). Wider screens keep the layout above.
    broken task's red bar sits in the card's own padding, so every row's picture and words start on the same line. When nothing
    needs you, one band carries both *Nothing needs you* and, on the line under it, the server's line (`.needs.calm`, no leading
    dot), so the calm state costs one band.
-3. **The devices line.**
-4. **One line per section with news**, as on every width (above).
+3. **The devices and the sections** in one box, as on every width (above).
 
 Edit Today, the media players and the links are in More (the bottom bar's last slot), not on Today (4.54.0).
 
@@ -144,32 +144,31 @@ The owner's decisions (2026-11-16) replace *Sections or Open* (4.45.0): **the ba
 - **An integration** (a recipe app, a workout log) is a section when LeafyGrove reads from it, through status v2 (below);
   Mealie is the first (4.53.0, docs/mealie.md); Mail reads the Purelymail inbox (4.75.0, docs/mail.md). Its own site is in Media when `media.json` names it, never twice.
 
-## What the server is doing now (4.44.0)
-One line above the list, in a band of its own across Today (not a row of the list), for the owner only, written by the server
-(`now_line()` in `server/argus_ui.py`) from what it already knows, never a guess. One colon, after the name:
-- **`<name>: calm`**: nothing below is true.
-- **`<name>: busy with Hermes media and Zeus deploy`**: a task's run is in progress, a timer's run or one run of a transient
-  job (a deploy, a oneshot, a job started with `systemd-run`; until 4.80.0 the last two counted as always on). A service that
-  is always on is not "busy". With the watch restarting a program: *restarting Jellyfin*. More
-  than three: the first three *and 2 more*. A run is named as Watch names its task (agent and task name).
-- **`<name>: a game is running, the local AI is paused`**: Medusa's game guard says a game runs (its record
-  `~/.local/state/medusa-gameguard/frozen-by-me.json` lists what it paused, or its alert file is there; docs/memory.md). The
-  tasks it paused are named in plain words: a task ending in `ollama` is *the local AI*, any other its agent and name.
-- Together, in this order and parted by semicolons: *a game is running, the local AI is paused; busy with Hermes media;
-  restarting Jellyfin*.
+## What the server is doing now (4.44.0, 4.86.0)
+A band under what needs you, for the owner only: the server's name, one status under it, and the Desktop / Game switch at the right
+([modes.md](modes.md)). The status is one thing, the first of these that is true, only from what was looked at (`doing()` in
+`server/argus_ui.py`, `status()` in `web/js/home.js`):
+- **Its tasks could not be read.** `systemctl` gave no answer. Never *All quiet* then.
+- **Game running · Local AI paused.** Medusa's game guard says a game runs (its record
+  `~/.local/state/medusa-gameguard/frozen-by-me.json` lists what it paused, or its alert file is there; docs/memory.md). *Paused* is
+  said only of a task that systemd says is stopped. A task ending in `ollama` is *Local AI*, any other its agent and name.
+- **Restarting Jellyfin.** The watch restarts a program.
+- **Running Hermes media and Zeus deploy.** A task's run is in progress, a timer's or one run of a transient job (a deploy, a
+  oneshot, a job started with `systemd-run`). A service that is always on is not one. More than three: the first three *and 2 more*.
+- **Game mode on · No game running.** Without a game guard on the host nobody knows whether a game runs: *Game mode on.*
+- **All quiet.** None of these. While the server is silent it adds from when that is (*All quiet · at 9:41 PM*).
 
-`<name>` is the server's own name, `SERVER` in `~/.config/leafy/realm.json` (`LEAFY_REALM`; the same file Mentor fills
-`{{SERVER}}` from, docs/mentor.md), at most 40 characters; without the file or the key it says *The server*. The repository never
-holds the name. The game guard's record path can be moved with `ARGUS_GAMEGUARD`.
+**A press on it opens the rest** in a window over the page: the mode and since when, whether a game runs, what is paused for it,
+what is on the guard's list and not confirmed, everything that runs now, and a way to Argus. Nothing on the page moves.
 
-**The band (4.45.0)** spans Today's column, lined up with the panels under it, 16 px under it to the first. The name is
-drawn in the name colour at 600, the words after it in the words colour at 400, 16 px, on the band's background with a
-1 px border. It is not a button and does not move. The server sends the name it used as `now_name` beside `now`; the page
-colours the name only when `now` starts with exactly `<now_name>: `, otherwise (a learner, an older server) it draws the
-line plain in the words colour. The colours are the theme's (`"colors"` in `theme.json`, docs/themes.md): the Leafy Realm
-theme uses the server's own purple and green, background `#3a2a5e`, border `#5b4a85`, name `#7bd88f` (7.21:1 on the
-background), words `#cbb8ff` (7.08:1). A theme without colours gets the page's neutral panel colours (name 12.19:1, words
-7.00:1 on `--card`).
+The name is `SERVER` in `~/.config/leafy/realm.json` (`LEAFY_REALM`; the same file Mentor fills `{{SERVER}}` from, docs/mentor.md), at
+most 40 characters; without the file or the key it says *The server*. The repository never holds the name. The game guard's record
+path can be moved with `ARGUS_GAMEGUARD`.
+
+**The band** spans Today's column. The name is its heading, 16 px at 600 in the name colour, the status 14 px in the words colour. The
+colours are the theme's (`"colors"` in `theme.json`, docs/themes.md): the Leafy Realm theme uses the server's own purple and green,
+background `#3a2a5e`, border `#5b4a85`, name `#7bd88f` (7.21:1 on the background), words `#cbb8ff` (7.08:1). A theme without colours
+gets the page's neutral panel colours (name 12.19:1, words 7.00:1 on `--card`).
 
 ## Films, shows, audiobooks and recipes (4.44.0; Mealie 4.48.0)
 The media players' own pages, and Mealie's recipes, (they are other sites, not LeafyGrove sections) are listed when the host

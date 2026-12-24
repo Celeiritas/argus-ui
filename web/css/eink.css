@@ -16,7 +16,7 @@ html.eink .realms{border-bottom:2px solid #000}
 html.eink .tabbar{border-top:2px solid #000}
 html.eink :is(.panel,.card,.trouble,.home-server,dialog,.toast){border:2px solid #000}
 /* pressed, chosen, off; the one strong button of a page has a thicker edge */
-html.eink :is(button:not(.srow,.link,.tool),select,textarea,input:not([type=range]),.realm,.need .go){border:2px solid #000!important}
+html.eink :is(button:not(.srow,.link,.tool,.nowgo,.qline),select,textarea,input:not([type=range]),.realm,.need .go){border:2px solid #000!important}
 html.eink :is(.primary,.need.top .go){border-width:4px!important}
 html.eink :is(button,select,input,textarea,[aria-disabled=true]):is(:disabled,[aria-disabled=true]){border-style:dashed!important;opacity:1!important}
 html.eink :focus-visible{outline:3px solid #000!important;outline-offset:3px!important}

@@ -299,7 +299,7 @@ def one(d, doc, why, mode, by_name=None):
     if on is False:
         if twin_online(doc, n, d['host'].casefold()): return dict(row, status='unknown', label=LABEL['unknown'], why=TWIN)
         return dict(row, status='offline', label='Offline', last_seen=seen(n.get('LastSeen')))
-    return dict(row, status='unknown', label=LABEL['unknown'], why='Tailscale did not say')
+    return dict(row, status='unknown', label=LABEL['unknown'], why='Tailscale did not say', last_seen=seen(n.get('LastSeen')))
 
 
 def view(mode_probe=None, now=None, fresh=False):

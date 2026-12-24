@@ -35,7 +35,7 @@ async function today(b, w, h = 900) {
   await p.waitForSelector('.home .devline', {timeout: 8000}).catch(() => {});
   await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(300); return p;
 }
-const chips = p => p.$$eval('.home .devline .dchip', cs => cs.map(c => c.textContent.replace(/ /g, ' ')));
+const chips = p => p.$$eval('.home .devline .dchip', cs => cs.map(c => c.textContent.replace(/ /g, ' ').replace(/ since .*/, '')));
 
 run(async b => {
   let saved; units(u => { saved = JSON.stringify(u); });
@@ -68,7 +68,7 @@ run(async b => {
     check(by['Desk PC'].status === 'online' && by['Desk PC'].label === 'Online' && by.Phone.label === 'Online', 'online peers say Online');
     check(by['Spare PC'].status === 'offline' && by['Spare PC'].label === 'Offline' && /last seen .+ ago \(.*\d.*\)/.test(by['Spare PC'].meta), `offline, with when it was last seen and the exact time in the row (${by['Spare PC'].meta})`);
     check(await p.locator('#devices .dev.s-offline time[datetime]').count() === 1 && await p.locator('#devices .dev [title]').count() === 0, 'the exact time is text in a <time>, not a hover title');
-    check(by.Phone.meta === '' && by['Desk PC'].meta === '' && /^Server · this machine$/.test(by.Shelf.meta) && by.Tablet.meta === 'Tailscale did not say',
+    check(by.Phone.meta === '' && by['Desk PC'].meta === '' && /^Server · this machine$/.test(by.Shelf.meta) && /^Tailscale did not say\s·\slast seen/.test(by.Tablet.meta),
       `the kind word is left out when the name says it (Phone "${by.Phone.meta}", Desk PC "${by['Desk PC'].meta}", Shelf "${by.Shelf.meta}", Tablet "${by.Tablet.meta}")`);
     check(['Tablet', 'Laptop', 'Old console'].every(k => by[k].status === 'unknown' && by[k].label === "Can't tell"), "the rest: Can't tell, in words");
     check(/Tailscale did not say/.test(by.Tablet.meta) && /Not on the Tailscale list/.test(by.Laptop.meta) && /does not check/.test(by['Old console'].meta), 'each "can\'t tell" says why');
@@ -129,13 +129,13 @@ run(async b => {
     const line = p.locator('.home .devline');
     check(await line.count() === 1, 'Today has the device line');
     const c = await chips(p);
-    check(c.join() === "3 online,1 offline,3 can't tell", `the counts, Desktop counted as online (${c.join(' / ')})`);
+    check(c.join() === '3 online,Spare PC off,3 status unknown', `how many are on, the one that is off by name, the rest counted (4.86.0); Desktop counts as online (${c.join(' / ')})`);
     const fs14 = await p.$$eval('.home .devline .dchip', cs => cs.map(e => getComputedStyle(e).fontSize));
     check(fs14.every(f => f === '14px'), `the line is 14 px like Today's other lines (${fs14.join(', ')})`);
     const marks = await p.$$eval('.home .devline .dchip', cs => cs.map(e => e.querySelector('.dq') ? 'q' : e.querySelector('.ddot') ? 'dot' : '-'));
     check(marks.join() === 'dot,dot,q', `a dot for online and offline, the solid "?" for can't tell (${marks.join(', ')})`);
     const al = await line.getAttribute('aria-label');
-    check(al === "Devices: 3 online, 1 offline, 3 can't tell. Open the list", `the link's spoken name, with pauses and what it does ("${al}")`);
+    check(/^Devices: 3 online, Spare PC off since \w+( \d+)?, 3 status unknown\. Open the list$/.test(al.replace(/ /g, ' ')), `the link's spoken name, with pauses and what it does ("${al}")`);
     const lb = await line.boundingBox();
     check(lb.height >= 44 && lb.height <= 100, `one compact line, 44 px or more to the thumb (${Math.round(lb.height)} px)`);
     check(await noOverflow(p), 'Today with the line, 412 px: no sideways scroll');
@@ -154,9 +154,9 @@ run(async b => {
     p = await today(b, 412, 915);
     await p.route('**/api/devices*', r => r.abort()); await p.evaluate(() => devices.ask(true)); await p.waitForTimeout(800);
     const off = await p.locator('.home .devline').textContent(), offl = await p.locator('.home .devline').getAttribute('aria-label');
-    check(/Could not reach the server/.test(off) && !/online|offline/.test(off) && /could not reach/.test(offl), `no answer: the line says so, no old counts ("${off}")`);
+    check(/Could not reach the server/.test(off) && !/online|offline/.test(off) && /could not reach/i.test(offl), `no answer: the line says so, no old counts ("${off}")`);
     await p.unroute('**/api/devices*'); await p.evaluate(() => devices.ask(true)); await p.waitForTimeout(800);
-    check((await chips(p)).join() === "3 online,1 offline,3 can't tell", 'an answer again: the counts are back'); await p.close();
+    check((await chips(p)).join() === '3 online,Spare PC off,3 status unknown', 'an answer again: the counts are back'); await p.close();
 
     // ---- Edit Today with the line on Today (review finding 3) ----
     p = await today(b, 412, 915);
@@ -165,7 +165,7 @@ run(async b => {
     check(await p.locator('#main .home.edit').count() === 1 && await p.locator('#main .edit .edtop [data-ed=cancel]').count() === 1,
       'Edit Today stays open while the device list is asked for again');
     await p.locator('#main .edit .edtop [data-ed=cancel]').click(); await p.locator('#main .home:not(.edit)').waitFor(); await p.waitForTimeout(300);
-    check(await p.locator('.home .devline').count() === 1 && (await chips(p)).join() === "3 online,1 offline,3 can't tell", 'after Cancel the device line is back');
+    check(await p.locator('.home .devline').count() === 1 && (await chips(p)).join() === '3 online,Spare PC off,3 status unknown', 'after Cancel the device line is back');
     check(await p.evaluate(() => !!document.activeElement?.matches('[data-more]')), 'and the keyboard is back on More, where Edit Today was');
     const tl = await p.evaluate(() => home.tileList().map(e => e.id));
     check((await p.request.post(BASE + 'api/today', {data: {tiles: {hidden: tl}}})).ok(), 'save a Today with every tile hidden');
@@ -200,7 +200,7 @@ run(async b => {
     const triedSaid = await p.locator('#devsay').textContent();
     check(/^Tried\. Tailscale gave an error\. 1 online, 6 can't tell\.$/.test(triedSaid), `Tailscale failing: Check again says Tried, not Checked ("${triedSaid}")`); await p.close();
     p = await today(b, 412, 915);
-    check((await chips(p)).join() === "1 online,6 can't tell", `Today: ${(await chips(p)).join(' / ')}`); await p.close();
+    check((await chips(p)).join() === '1 online,6 status unknown', `Today: ${(await chips(p)).join(' / ')}`); await p.close();
     answer('ok');
 
     // ---- a broken file: the panel says what is wrong ----

@@ -21,6 +21,7 @@ probe(sc, name, until=None)  -> {"current": id | "unknown", "switching": id | No
 switch(to, sc, sc_ok, name)  -> (HTTP code, ok, msg): one switch at a time, re-probed under its own lock.
 `sc` / `sc_ok` are the server's systemctl --user helpers (argus_ui.sc / sc_ok, with their 20 s timeout)."""
 import json, os, re, subprocess, sys, threading, time
+from datetime import datetime
 
 import reading
 
@@ -35,7 +36,8 @@ BUSY = ('activating', 'active', 'reloading')   # a switch_unit in one of these: 
 # the one show call asks for these. InactiveEnterTimestampMonotonic: when the unit last stopped (inactive or failed), on
 # CLOCK_MONOTONIC, the clock time.monotonic() reads on Linux; it tells a failure of this switch from an old one, and lets a
 # restarted Argus see a switch that ended a moment ago.
-PROPS = ('Id', 'ActiveState', 'SubState', 'InactiveEnterTimestampMonotonic')
+# ActiveEnterTimestampMonotonic: since when it runs, so since when the host is in that mode.
+PROPS = ('Id', 'ActiveState', 'SubState', 'InactiveEnterTimestampMonotonic', 'ActiveEnterTimestampMonotonic')
 
 _cfg_lock = threading.Lock()
 _cfg = {'key': None, 'modes': None}
@@ -137,9 +139,9 @@ def busy(d):
     return d.get('ActiveState') in BUSY and not (d.get('ActiveState') == 'active' and d.get('SubState') == 'exited')
 
 
-def ended(d):
-    """When the unit last stopped (went inactive or failed), in time.monotonic() seconds; None if it has not since boot."""
-    try: us = int(d.get('InactiveEnterTimestampMonotonic') or 0)
+def ended(d, prop='InactiveEnterTimestampMonotonic'):
+    """When the unit last stopped (went inactive or failed), or what else `prop` says, in time.monotonic() seconds; None if it has not since boot."""
+    try: us = int(d.get(prop) or 0)
     except (TypeError, ValueError): return None
     return us / 1e6 if us > 0 else None
 
@@ -180,7 +182,10 @@ def probe(sc, name, now=None, until=None):
     t = time.monotonic() if now is None else now
     asked, states = show(modes, sc, t, until)
     with _probe_lock: current, switching, failed = compute(modes, states, asked, t)
-    return {'current': current, 'switching': switching, 'failed': failed, 'modes': [{'id': m['id'], 'label': m['label']} for m in modes], 'name': name}
+    unit = next((m['active_unit'] for m in modes if m['id'] == current), None)
+    on = ended(states.get(unit) or {}, 'ActiveEnterTimestampMonotonic')
+    since = datetime.fromtimestamp(time.time() - max(0, t - on)).astimezone().isoformat(timespec='minutes') if on is not None else None
+    return {'current': current, 'since': since, 'switching': switching, 'failed': failed, 'modes': [{'id': m['id'], 'label': m['label']} for m in modes], 'name': name}
 
 
 def clear_cache(): _seen.forget()

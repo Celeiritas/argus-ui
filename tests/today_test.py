@@ -2,12 +2,12 @@
 
     python3 tests/today_test.py -v        (tests/run.sh runs it under "== today model"; tests/home.test.js is the page side)
 
-  * now_line(): "calm"; "busy with" for a timer's run or a transient job's run, never for an always-on service; the watch's restarts;
-    "a game is running" from the game guard's record (and what it paused, the local AI by name) or its alert file alone
+  * doing(): the runs in progress (a timer's or a transient job's, never an always-on service), the watch's restarts, and a game with
+    what it paused, only when systemd says so;
   * the server's name from ~/.config/leafy/realm.json (SERVER, any case), "The server" without a usable one
   * media(): media.json's jellyfin and audiobookshelf, http(s) addresses only; no file or a broken one, no rows
-  * only the owner's state carries `now` and `media`; a learner's has neither
-  * 4.45.0: `now_name` beside `now` (the name `now` starts with, for the band's two colours; none for a learner), the links'
+  * only the owner's state carries `doing` and `media`; a learner's has neither
+  * 4.45.0: `now_name`, the server's name for its band (none for a learner), the links'
     optional `group` (trimmed, at most 40 characters), and clip(): status v2's line and action cut after a whole word with "…"
 The server module runs in this process with a temporary HOME and fake units (tests/fixtures/fake_systemctl.py)."""
 import importlib.util, json, os, shutil, sys, tempfile, unittest
@@ -59,67 +59,61 @@ class Base(unittest.TestCase):
         put(UNITS, QUIET)
         for f in (MEDIA, REALM, GUARD, os.path.join(ALERTS, 'medusa-gameguard.json')): set_aside(f)
 
-    def now(self): return a.state()['now']
+    def doing(self, **want):
+        d = a.state()['doing']
+        self.assertEqual({k: d[k] for k in want}, want, d)
+
+    def name(self): return a.state()['now_name']
 
 
-class NowLine(Base):
-    def test_calm_when_only_always_on_services_run(self):
-        self.assertEqual(self.now(), 'The server: calm')
+class Doing(Base):
+    def test_nothing_when_only_always_on_services_run(self):
+        self.doing(unread=False, game=False, paused=[], unsure=[], busy=[], fixing=[])
 
-    def test_busy_names_a_timer_run_and_a_transient_run_but_never_an_always_on_service(self):
+    def test_a_timer_run_and_a_transient_run_are_named_but_never_an_always_on_service(self):
         put(UNITS, BUSY)
-        self.assertEqual(self.now(), 'The server: busy with Hermes media and Zeus deploy')
+        self.doing(busy=['Hermes media', 'Zeus deploy'], game=False)
 
-    def test_the_watch_restarting_a_program_is_busy(self):
-        self.assertEqual(a.now_line([], [{'id': 'jellyfin', 'title': 'Jellyfin', 'fixing': True}, {'id': 'abs', 'title': 'Audiobookshelf', 'queued': True},
-                                         {'id': 'qbt', 'title': 'qBittorrent', 'works': False}]),
-                         'The server: restarting Jellyfin and Audiobookshelf')
+    def test_the_watch_restarting_a_program(self):
+        d = a.doing([], [{'id': 'jellyfin', 'title': 'Jellyfin', 'fixing': True}, {'id': 'abs', 'title': 'Audiobookshelf', 'queued': True}, {'id': 'qbt', 'title': 'qBittorrent', 'works': False}], {})
+        self.assertEqual(d['fixing'], ['Jellyfin', 'Audiobookshelf'])
 
-    def test_more_than_three_runs_are_counted_not_listed(self):
-        jobs = [dict(persona='hermes', name=f'job{i}', state='running', next='Sun 4:00 AM', base='') for i in range(5)]
-        self.assertEqual(a.now_line(jobs, []), 'The server: busy with Hermes job0, Hermes job1, Hermes job2 and 2 more')
-
-    def test_one_colon_only_after_the_name(self):
-        # the review of 4.44.0's first draft read "The server: busy: Hermes media": two colons
-        put(GUARD, ['mnemosyne-ollama']); put(UNITS, BUSY)
-        ws = [{'id': 'jellyfin', 'title': 'Jellyfin', 'fixing': True}]
-        for line in (self.now(), a.now_line([dict(persona='hermes', name='media', state='running', next='Sun 4:00 AM', base='')], ws)):
-            with self.subTest(line=line):
-                self.assertEqual(line.count(':'), 1, line)
-        self.assertEqual(a.now_line([dict(persona='hermes', name='media', state='running', next='Sun 4:00 AM', base='')], ws),
-                         'The server: a game is running, the local AI is paused; busy with Hermes media; restarting Jellyfin')
-
-    def test_a_game_with_the_local_ai_paused(self):
-        put(GUARD, ['mnemosyne-ollama'])
-        self.assertEqual(self.now(), 'The server: a game is running, the local AI is paused')
-
-    def test_a_game_that_paused_two_tasks_while_a_run_goes_on(self):
-        put(GUARD, ['mnemosyne-ollama', 'mnemosyne-library']); put(UNITS, BUSY)
-        self.assertEqual(self.now(), 'The server: a game is running, the local AI and Mnemosyne library are paused; busy with Hermes media and Zeus deploy')
+    def test_paused_only_when_systemd_says_it_is_stopped(self):
+        put(GUARD, ['mnemosyne-ollama', 'mnemosyne-library', 'mnemosyne-gone'])
+        seen = {'mnemosyne-ollama': ({'ActiveState': 'inactive'}, {}), 'mnemosyne-library': ({'ActiveState': 'active'}, {})}
+        d = a.doing([], [], seen)
+        self.assertEqual((d['game'], d['paused'], d['unsure']), (True, ['Local AI'], ['Mnemosyne library', 'Mnemosyne gone']))
+        self.assertEqual(a.doing([], [], {}, unread=True)['paused'], [], 'the tasks could not be read: nothing is confirmed')
 
     def test_the_guards_alert_file_alone_says_a_game_runs(self):
         put(GUARD, []); put(os.path.join(ALERTS, 'medusa-gameguard.json'), {'job': 'medusa-gameguard', 'level': 'warn', 'message': 'A game is running'})
-        self.assertEqual(self.now(), 'The server: a game is running')
+        self.doing(game=True, paused=[], unsure=[])
 
     def test_an_empty_or_broken_record_is_no_game(self):
         for doc in ([], 'not json', {'mnemosyne-ollama': True}, [3, None, '']):
             with self.subTest(doc=doc):
                 put(GUARD, doc if isinstance(doc, str) else json.dumps(doc))
-                self.assertEqual(self.now(), 'The server: calm')
+                self.doing(game=False, paused=[], unsure=[])
+
+    def test_without_a_game_guard_nobody_knows_whether_a_game_runs(self):
+        was = a.GAMEGUARD
+        try: a.GAMEGUARD = os.path.join(TMP, 'nowhere', 'frozen-by-me.json'); self.doing(guard=False, game=False)
+        finally: a.GAMEGUARD = was
+        self.doing(guard=True)
 
 
 class ServerName(Base):
     def test_the_name_comes_from_realm_json_in_any_case(self):
         put(REALM, {'server': 'Testbox', 'PC': 'desk'})
-        self.assertEqual(self.now(), 'Testbox: calm')
+        self.assertEqual(self.name(), 'Testbox')
         put(REALM, {'SERVER': '  Shelf  '})
-        self.assertEqual(self.now(), 'Shelf: calm')
+        self.assertEqual(self.name(), 'Shelf')
 
     def test_without_a_usable_name_it_says_the_server(self):
         for doc in ('not json', [], {'SERVER': ''}, {'SERVER': True}, {'SERVER': {'a': 1}}, {'PC': 'desk'}):
             with self.subTest(doc=doc):
                 put(REALM, doc if isinstance(doc, str) else json.dumps(doc))
-                self.assertEqual(self.now(), 'The server: calm')
+                self.assertEqual(self.name(), 'The server')
 
 
 class Media(Base):
@@ -151,22 +145,14 @@ class OwnerOnly(Base):
     def test_the_owner_gets_both_and_a_learner_neither(self):
         put(MEDIA, {'jellyfin': 'https://films.example/'}); put(UNITS, BUSY)
         mine = a.state_for(OWNER)
-        self.assertEqual(mine['now'], 'The server: busy with Hermes media and Zeus deploy')
+        self.assertEqual(mine['doing']['busy'], ['Hermes media', 'Zeus deploy'])
         self.assertEqual([m['id'] for m in mine['media']], ['jellyfin'])
         hers = a.state_for(LEARNER)
-        self.assertNotIn('now', hers); self.assertNotIn('media', hers); self.assertNotIn('now_name', hers)
+        self.assertNotIn('doing', hers); self.assertNotIn('media', hers); self.assertNotIn('now_name', hers)
 
 
 class NowName(Base):
-    # 4.45.0: the page colours the name and the words apart, so the server sends the name on its own too
-    def test_now_starts_with_the_name_it_sends(self):
-        for doc in (None, {'SERVER': 'Testbox'}, {'SERVER': 'Box: two'}):
-            with self.subTest(doc=doc):
-                if doc: put(REALM, doc)
-                s = a.state()
-                self.assertTrue(s['now'].startswith(s['now_name'] + ': '), (s['now'], s['now_name']))
-        self.assertEqual(a.state()['now_name'], 'Box: two')
-
+    # the server's own name, the heading of its band
     def test_the_owner_gets_it(self):
         put(REALM, {'SERVER': 'Shelf'})
         self.assertEqual(a.state_for(OWNER)['now_name'], 'Shelf')

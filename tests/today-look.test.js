@@ -93,7 +93,7 @@ async function rows(b) {
 // the mode switch at the right of the server's words, at every width, and it stays there while it switches
 async function modeSwitch(b) {
   for (const [w, h] of [[320, 640], [360, 800], [390, 844], [768, 1024], [1440, 900], [2560, 1080]]) for (const calm of [false, true]) {
-    const p = await page(b, w, h), own = make({now: 'LeafyBard: calm', now_name: 'LeafyBard', ...(calm ? {alerts: []} : {})}, calm ? {throne: {line: 'All quiet', needs: false}} : undefined);
+    const p = await page(b, w, h), own = make({now_name: 'LeafyBard', ...(calm ? {alerts: []} : {})}, calm ? {throne: {line: 'All quiet', needs: false}} : undefined);
     await serve(p, own); await p.goto(AT); await p.locator('.devline').waitFor(); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(200); await atRest(p, 'main');
     const at = async () => ({band: await box(p, calm ? '.needs.calm' : '.home > .home-server'), now: await box(p, '.home .now'), pill: await box(p, '#modePill'), words: await p.locator('.home .now').evaluate(e => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().right; })});
     const a = await at(), mid = r => (r.y + r.b) / 2;
@@ -103,10 +103,40 @@ async function modeSwitch(b) {
     check(z.pill.r === a.pill.r && z.pill.y === a.pill.y && z.pill.w === a.pill.w && await p.locator('#modeNote').isVisible() && await noOverflow(p), `${w}${calm ? ' calm' : ''}: while it switches, it stays where it is (${JSON.stringify([a.pill, z.pill])})`);
     if (w < 600) check((await box(p, '#modes')).w === a.pill.w, `${w}${calm ? ' calm' : ''}: what it says meanwhile is no wider than the switch`);
     // a long line wraps beside it
-    await p.evaluate(() => { S.now = 'LeafyBard: a game is running, the local AI is paused; busy with Hermes media, Zeus deploy and Film posters'; home.draw(); }); const l = await at();
+    await p.evaluate(() => { S.doing = {busy: ['Hermes media', 'Zeus deploy', 'Film posters', 'Mnemosyne copy']}; home.draw(); }); const l = await at();
     check(l.words <= l.pill.x && l.pill.r === a.pill.r && await noOverflow(p), `${w}${calm ? ' calm' : ''}: a long line wraps beside it, and the switch keeps its edge`);
     if (w === 390 || w === 1440) await shot(p, `switch-${w}${calm ? '-calm' : ''}`); await p.close();
   }
+}
+
+// the band's one status, only what was looked at, and the box under it: the devices, the sections with news, how many have nothing new
+async function boxes(b) {
+  const D = {unread: false, game: false, guard: true, paused: [], unsure: [], busy: [], fixing: []}, p = await open(b, 390, 844);
+  const say = async (d, mode = 'desktop', old = false) => { await p.evaluate(([d, mode, old]) => { refresh = () => {}; S.doing = d; S.modes = {...S.modes, current: mode}; live.old = old; home.draw(); }, [{...D, ...d}, mode, old]); return (await p.locator('.nowsay').innerText()).trim(); };
+  for (const [want, ...of] of [['All quiet.', {}], ['Running Hermes media.', {busy: ['Hermes media']}], ['Restarting Jellyfin.', {fixing: ['Jellyfin'], busy: ['Hermes media']}], ['Game running · Local AI paused.', {game: true, paused: ['Local AI'], busy: ['Hermes media']}, 'game'],
+    ['Game running.', {game: true, unsure: ['Local AI']}, 'game'], ['Game mode on · No game running.', {}, 'game'], ['Game mode on.', {guard: false}, 'game'], ['Its tasks could not be read.', {unread: true}]]) { const got = await say(...of); check(got === want, `the band says "${want}" ("${got}")`); }
+  check(/^All quiet · at \d/.test(await say({}, 'desktop', true)), 'old news says from when it is');
+  // a press opens the rest in a window; the page under it stays where it is, and the keyboard comes back, also when the page was drawn again
+  await say({game: true, paused: ['Local AI'], unsure: ['Mnemosyne library'], busy: ['Hermes media']}, 'game'); const was = await places(p);
+  await p.locator('[data-today=server]').click(); const text = (await p.locator('#todaySheet').innerText()).replace(/\s+/g, ' ');
+  check(/Mode Game since /.test(text) && /Game Running/.test(text) && /Paused for the game Local AI/.test(text) && /not confirmed Mnemosyne library/.test(text) && /Running now Hermes media/.test(text), `its details: ${text}`);
+  check((await places(p)).join() === was.join() && await p.locator('#todaySheet').evaluate(e => e.getAnimations().length) === 0, 'nothing on the page moves');
+  await p.evaluate(() => { S.doing.busy = ['Zeus deploy']; home.draw(); }); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+  check(await p.evaluate(() => document.activeElement.dataset.today) === 'server', 'Escape closes it, and the keyboard is back on the band');
+  const rows = () => p.locator('.newslist .qline').evaluateAll(es => es.map(e => e.innerText.replace(/\s+/g, ' ').trim())); let l = await rows();
+  check(/^Devices 3 online Laptop off since /.test(l[0]) && l.slice(1).join(' | ') === 'Ariad-Node 4 projects wait for you | Mentor 6 cards due | 2 more sections Nothing new', `the box: ${l.join(' | ')}`);
+  await p.locator('[data-today=still]').click(); const still = await p.locator('#todayBody .srow').evaluateAll(es => es.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  check(still.join(' | ') === 'Daedalus No controllers connected | Mail No new mail | Show all sections', `behind the last line exactly those, and a way to all: ${still.join(' | ')}`);
+  await p.locator('#todayAll').click(); await p.waitForTimeout(200); check(await p.locator('#find').isVisible() && await p.locator('#findList [role=option]').count() >= 10, 'Show all sections lists every place'); await p.keyboard.press('Escape');
+  // no answer is never "nothing new"
+  await p.evaluate(() => { STATUS.mail = {...STATUS.mail, silent: true}; home.draw(); }); l = await rows();
+  check(l.includes('1 more section Nothing new') && l.some(x => /^Mail didn't respond\. Last said at .*No new mail$/.test(x)), `a section that does not answer has its own row and is not counted (${l.join(' | ')})`);
+  await p.evaluate(() => { STATUS.controllers = {line: '1 connected', at: Date.now()}; home.draw(); }); l = await rows();
+  check(!l.some(x => /more section/.test(x)) && l.includes('Daedalus 1 connected'), 'the last line goes when nothing is quiet');
+  check(!p.errors.length, `no page errors ${p.errors.join(' | ')}`); await p.close();
+  // his own order, and a section he hid from Today is not counted
+  const q = await page(b, 390, 844); await serve(q, make({today: {tiles: {order: ['mentor', 'ariad-node'], hidden: ['mail']}}})); await today(q);
+  const mine = await q.locator('.newslist .qline').evaluateAll(es => es.slice(1).map(e => e.querySelector('b').textContent)); check(mine.join() === 'Mentor,Ariad-Node,1 more section', `his order (${mine.join(', ')})`); await q.close();
 }
 
 async function here(b) {
@@ -167,4 +197,4 @@ async function contrast(b) {
   }
 }
 // each part has pages of its own, so they run side by side
-run(b => Promise.all([sizes, oneNumber, rows, modeSwitch, here, still, contrast].map(part => part(b))));
+run(b => Promise.all([sizes, oneNumber, rows, modeSwitch, boxes, here, still, contrast].map(part => part(b))));

@@ -5,12 +5,10 @@
 //   1. a line when today.json cannot be used (the owner's),
 //   2. what needs you: one line that says the state ("2 things need you"), then the rows, sorted by what it costs to leave
 //      them (needRank: what broke, then backups, then approvals, then the rest), each with one verb-first button; the server's
-//      own line on what it is doing under them. When nothing needs you, one band says both: "Nothing needs you" and the
-//      server's line ("<name>: calm", now_line() in the server; its name, now_name, in the name colour),
-//   3. the devices line (devices.js),
-//   4. one line for each section with news (its status v2 line, api/<id>/status), called by its god's name (wordOf in core.js),
+//      band under them: its name, what it is doing, the mode switch. When nothing needs you, one band says both,
+//   3. one box: the devices (devices.js), then one line for each section with news (its status v2 line, api/<id>/status), called by its god's name (wordOf in core.js),
 //      ending in the chevron that says it takes you there. A section with a row above has no line; Argus's news is its rows,
-//      and one line when there is something he has no answer about.
+//      and one line when there is something he has no answer about; last, how many more sections have nothing new.
 //   The owner makes Today his own (4.50.0, Edit Today in More's Settings, today-edit.js): which sections may have a line, in his
 //   order, under his names, and the names and order of More's media and links. A learner's page has the default.
 // A row whose need is met fades out (200 ms); a new row slides in. Under reduced motion they just go and come.
@@ -64,24 +62,62 @@ const home = (() => {
   // a line wraps only where a reader would expect it (no-break spaces): a " · " keeps its dot on the line before, so a wrapped
   // line never starts with "·", and a count keeps its word ("1 Steam virtual", never "1" at a line's end, 4.49.0)
   const keep = s => s.replace(/ · /g, '\u00a0· ').replace(/\b(\d+) (?=\p{L})/gu, '$1\u00a0');
-  // one line for each section with news: a server plugin the owner lets onto Today (Edit Today) with a status line and no row
-  // above (Mentor's "6 cards due", Mnemosyne's last backup when it is fine), a link to its section ending in the chevron
-  function newsLines(list) {
-    const listed = new Set(list.map(n => n.of));
-    // a section that did not answer is there too, shown or not: the line above counts it. So is Argus while he has no answer
-    // about something (S.unseen), also beside his rows: those are about other things
-    const says = e => e.id === 'argus' ? S.unseen?.length ? asOf(`${e.word} has no answer about ${S.unseen.join(', ')}.`) : ''
-      : (STATUS[e.id]?.silent || e.shown && STATUS[e.id]?.line) && !listed.has(e.id) && PLUGINS.some(p => p.id === e.id && p.kind === 'server') ? saidBy(STATUS[e.id], e.word) : '';
-    const lines = tileList().map(e => ({...e, says: says(e)})).filter(e => e.says);
-    return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 id="news-h">Sections</h2><ul class="newslist">${lines.map(e =>
-      `<li><a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b><span class="qt">${esc(keep(e.says))}</span></span>${CHEVRON}</a></li>`).join('')}</ul></section>` : '';
+  // The box under the server's band (4.86.0, the owner's three agents agreed on it): the devices, then one line for each section with
+  // news, in his own order, then how many more have nothing new. A server plugin the owner lets onto Today (Edit Today) and no row
+  // above has a line (Mentor's "6 cards due"), a link to its section ending in the chevron.
+  const answered = e => { const s = STATUS[e.id]; return PLUGINS.some(p => p.id === e.id && p.kind === 'server') && s; };
+  // what a section says after its name. One that did not answer is there too, shown or not: the heading counts it, and it is never
+  // taken for one with nothing new. So is Argus while he has no answer about something (S.unseen), also beside his rows
+  function says(e) {
+    if (e.id === 'argus') return S.unseen?.length ? asOf(`has no answer about ${S.unseen.join(', ')}.`) : '';
+    const s = answered(e); if (!s) return '';
+    if (s.silent) return `didn't respond.${s.line ? ` Last said at ${clock(s.at)}: ${s.line}` : ''}`;
+    return e.shown && s.line && s.news !== false ? saidBy(s, e.word) : '';
   }
-  // the server's band: its name (now_name, from the server) in the name colour, the rest in the words colour; the same text
-  // as before, so a line without that name (a learner, an older server) is drawn plain
-  function nowBand(now) {
-    const nm = typeof S.now_name === 'string' && S.now_name && now.startsWith(S.now_name + ': ') ? S.now_name : '';
-    return `<div class="home-server"><p class="now">${nm ? `<b class="nowname">${esc(nm)}</b>${esc(now.slice(nm.length))}` : esc(now)}</p><div id="home-mode-slot"></div></div>`;
+  const nothingNew = e => { const s = answered(e); return !!s && e.shown && !s.silent && (!s.line || s.news === false); };
+  let still = [];                          // the sections with nothing new, for the window behind the last line
+  function box(list) {
+    const listed = new Set(list.map(n => n.of)), all = tileList().filter(e => e.id === 'argus' || !listed.has(e.id)), dev = devices.line();
+    still = all.filter(nothingNew);
+    const lines = all.map(e => ({...e, says: says(e)})).filter(e => e.says).map(e =>
+      `<a class="qline" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span class="qw"><b>${esc(e.word)}</b> <span class="qt">${esc(keep(e.says))}</span></span>${CHEVRON}</a>`);
+    if (still.length) lines.push(`<button type="button" class="qline qmore" data-today="still" aria-haspopup="dialog"><span class="qw"><b>${plural(still.length, 'more section')}</b> <span class="qt">${esc(asOf('Nothing new'))}</span></span>${CHEVRON}</button>`);
+    if (dev) lines.unshift(dev);
+    return lines.length ? `<section class="news" aria-labelledby="news-h"><h2 class="sr" id="news-h">${dev ? 'Devices and sections' : 'Sections'}</h2><ul class="newslist">${lines.map(l => `<li>${l}</li>`).join('')}</ul></section>` : '';
   }
+  // the server's band: its name, and one status under it, only what was looked at (S.doing, doing() in the server); a press opens the
+  // rest in a window, so nothing on the page moves. The mode switch stands at its right (core.js drawModes)
+  const together = xs => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+  const few = xs => xs.length <= 3 ? together(xs) : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`;
+  const mode = () => (S.modes?.modes || []).find(m => m.id === S.modes.current);
+  function status() {
+    const d = S.doing || {}, m = mode();
+    return d.unread ? 'Its tasks could not be read' : d.game ? ['Game running', d.paused?.length && `${few(d.paused)} paused`].filter(Boolean).join(' · ')
+      : d.fixing?.length ? `Restarting ${few(d.fixing)}` : d.busy?.length ? `Running ${few(d.busy)}`
+      : m?.id === 'game' ? [`${m.label} mode on`, d.guard && 'No game running'].filter(Boolean).join(' · ') : 'All quiet';
+  }
+  const serverName = () => S.now_name || S.modes?.name || 'The server';
+  const nowBand = () => `<div class="home-server"><h2 class="now" id="server-h"><button type="button" class="nowgo" data-today="server" aria-haspopup="dialog"><b class="nowname">${esc(serverName())}</b> <span class="nowsay">${esc(live.old ? asOf(status()) : `${status()}.`)}${CHEVRON}</span></button></h2><div id="home-mode-slot"></div></div>`;
+  // the two windows: what the server is doing in full, and the sections with nothing new. They open over the page, without motion
+  const win = $('#todaySheet');
+  const WINDOWS = {
+    server() {
+      const d = S.doing || {}, m = mode(), rows = [[S.modes && 'Mode', m ? `${m.label}${S.modes.since ? ` since ${since(S.modes.since)}` : ''}` : 'Not known'],
+        ['Game', d.game ? 'Running' : d.guard ? 'None running' : 'Not known'], [d.paused?.length && 'Paused for the game', together(d.paused || [])], [d.unsure?.length && 'To be paused, not confirmed', together(d.unsure || [])],
+        ['Running now', d.unread ? 'Not known: the tasks could not be read' : d.busy?.length ? together(d.busy) : 'No task'], [d.fixing?.length && 'Restarting', together(d.fixing || [])], [live.old && 'As it was', clock(live.since)]];
+      return [serverName(), `<dl class="nowlist">${rows.filter(r => r[0]).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl><a class="srow" href="${WATCH}"><span><b>See every task on ${esc(wordOf('argus'))}</b></span></a>`];
+    },
+    still: () => ['Nothing new', `<ul class="sheetlist">${still.map(e => `<li><a class="srow" href="${esc(e.href)}" data-id="${esc(e.id)}">${e.mark}<span><b>${esc(e.word)}</b><small>${esc(STATUS[e.id]?.line || 'Nothing to say')}</small></span></a></li>`).join('')}</ul>`
+      + (role() === 'owner' ? '<button type="button" class="srow" id="todayAll">Show all sections</button>' : '')],
+  };
+  let opened = '';
+  document.addEventListener('click', e => { const b = e.target.closest('#main [data-today]'); if (!b || $('dialog[open]')) return;
+    opened = b.dataset.today; const [title, html] = WINDOWS[opened](); $('#todayH').textContent = title; $('#todayBody').innerHTML = html;
+    if ($('#todayAll')) $('#todayAll').onclick = () => { win.close(); $('#findOpen').click(); };   // Search with nothing typed lists every place
+    win.showModal(); $('#todayClose').focus(); });
+  $('#todayClose').onclick = () => win.close();
+  win.addEventListener('click', e => { if (e.target === win) win.close(); });
+  win.addEventListener('close', () => { if (!$('dialog[open]')) $(`#main [data-today="${opened}"]`)?.focus({preventScroll: true}); });   // the page may have been drawn again meanwhile
   let last = '';                           // the last page drawn: an unchanged page is not redrawn (focus and running fades stay)
   function draw() {
     if (here !== 'home' || todayEdit.on()) return;           // Edit Today has the page: the 15 s refresh must not draw over it
@@ -97,19 +133,19 @@ const home = (() => {
     const state = asking && !total ? 'Asking every section…'
       : [total && you(plural(total, 'thing'), total === 1), silent && `${plural(silent, 'part')} did not answer`].filter(Boolean).join(' · ') || you('Nothing', true);
     const keys = new Set(list.map(n => n.key));
-    const now = role() === 'owner' ? (typeof S.now === 'string' && S.now) || S.modes?.name || '' : '';
+    const now = role() === 'owner' && !!(S.now_name || S.modes);
     const why = role() === 'owner' && typeof S.today_problem === 'string' ? S.today_problem : '';   // today.json cannot be used
     const problem = why ? `<p class="people-problem today-problem" role="status">${esc(why)}</p>` : '';
     const rows = `<ul class="needlist">${list.map((n, i) => row(n, seen && !seen.has(n.key), i === 0)).join('')}</ul>`;
     // what needs you first, in a solid card, the server's line under it; else one band for "Nothing needs you" and that line
     // the heading takes focus from a script (tabindex -1) when the row a button was on has left: core.js landing()
-    const needsPart = now && !list.length && !silent ? `<section class="needs calm" aria-labelledby="needs-h"><h2 class="state" id="needs-h" tabindex="-1">${state}</h2>${nowBand(now)}${rows}</section>`
+    const needsPart = now && !list.length && !silent ? `<section class="needs calm" aria-labelledby="needs-h"><h2 class="state" id="needs-h" tabindex="-1">${state}</h2>${nowBand()}${rows}</section>`
       : `<section class="needs${list.length ? ' first' : ''}" aria-labelledby="needs-h"><h2 class="state${list.length ? ' bad' : ''}" id="needs-h" tabindex="-1">${state}</h2>
         ${now || list.length || asking || silent ? '' : '<p class="quiet">The realm is quiet.</p>'}
-        ${rows}</section>${now ? nowBand(now) : ''}`;
+        ${rows}</section>${now ? nowBand() : ''}`;
     // rows listed while a section has not answered yet: say so under the lines (the heading says it when nothing is listed)
     const ask = asking && total ? '<p class="quiet asking">Asking every section…</p>' : '';
-    const html = `<section class="home${PHONE.matches ? ' phone' : ''}" aria-label="Today">${problem}${needsPart}${devices.line()}${newsLines(list)}${ask}</section>`;
+    const html = `<section class="home${PHONE.matches ? ' phone' : ''}" aria-label="Today">${problem}${needsPart}${box(list)}${ask}</section>`;
     if (html.replace(/ fresh/g, '') === last) { drawModes(); return; }
     const back = keepFocus();               // a redraw must not drop keyboard focus: a link, a button, the heading (core.js)
     const gone = seen && !RM.matches ? $$('#main .need[data-key]').filter(li => !keys.has(li.dataset.key)).map(li => [li, [...li.parentNode.children].indexOf(li)]) : [];

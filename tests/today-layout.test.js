@@ -42,8 +42,8 @@ const THEME = {bg: 'rgb(58, 42, 94)', name: 'rgb(123, 216, 143)', words: 'rgb(20
 // the calm band: "Nothing needs you" and the server's line in one panel, in the band's colours
 const calmBand = p => p.evaluate(() => { const c = document.querySelector('.home > .needs.calm'), n = c && c.querySelector('.now'), nm = n && n.querySelector('.nowname');
   if (!c || !n || !nm) return null; const s = getComputedStyle(c);
-  return {bg: s.backgroundColor, border: s.borderTopColor, h: c.querySelector('#needs-h').textContent, name: getComputedStyle(nm).color, words: getComputedStyle(n).color, nameText: nm.textContent,
-    size: getComputedStyle(n).fontSize, weights: [getComputedStyle(nm).fontWeight, getComputedStyle(n).fontWeight].join(),
+  return {bg: s.backgroundColor, border: s.borderTopColor, h: c.querySelector('#needs-h').textContent, name: getComputedStyle(nm).color, words: getComputedStyle(n.querySelector('.nowsay')).color, nameText: nm.textContent,
+    size: [nm, n.querySelector('.nowsay')].map(e => getComputedStyle(e).fontSize).join(), weights: [nm, n.querySelector('.nowsay')].map(e => getComputedStyle(e).fontWeight).join(),
     alone: !document.querySelector('.home > .now') && document.querySelectorAll('.home .needs').length === 1}; });
 run(async b => {
   fs.mkdirSync(CFG, {recursive: true}); fs.mkdirSync(path.dirname(RM), {recursive: true});
@@ -69,11 +69,11 @@ run(async b => {
     // 2. the section lines at 600 px: each one link, 44 px or more, its mark, its name 16/600 and its line 14 px under it
     const w6 = await today(b, 600, 915);
     const qs = await w6.locator('.news .qline').evaluateAll(es => es.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width), Math.round(r.height)]; }));
-    check(qs.length >= 3 && qs.every(x => x[2] >= 44 && x[1] >= 44) && new Set(qs.map(x => x[0])).size === 1 && await w6.locator('.newslist li').evaluateAll(ls => ls.every(l => l.querySelectorAll('a').length === 1)),
+    check(qs.length >= 3 && qs.every(x => x[2] >= 44 && x[1] >= 44) && new Set(qs.map(x => x[0])).size === 1 && await w6.locator('.newslist li').evaluateAll(ls => ls.every(l => l.querySelectorAll('a,button').length === 1)),
       `600: one line a row, one column, each line one link at least 44 by 44 px (${JSON.stringify(qs)})`);
-    const mark = await w6.locator('.news .qline').first().evaluate(a => { const m = a.querySelector('img,svg'), w = a.querySelector('.qw b'), l = a.querySelector('.qt'), c = a.querySelector('svg.chev');
-      return [Math.round(m.getBoundingClientRect().width), getComputedStyle(w).fontSize, getComputedStyle(w).fontWeight, getComputedStyle(l).fontSize, l.getBoundingClientRect().top >= w.getBoundingClientRect().bottom - 1, !!c && Math.round(c.getBoundingClientRect().width)]; });
-    check(JSON.stringify(mark) === '[28,"16px","600","14px",true,16]', `a line: a 28 px mark, the name 16/600, its line 14 px under it, the 16 px chevron (${JSON.stringify(mark)})`);
+    const mark = await w6.locator('.news a.qline[data-id=mentor]').evaluate(a => { const m = a.querySelector('img,svg'), w = a.querySelector('.qw b'), l = a.querySelector('.qt'), c = a.querySelector('svg.chev');
+      return [Math.round(m.getBoundingClientRect().width), getComputedStyle(w).fontSize, getComputedStyle(w).fontWeight, getComputedStyle(l).fontSize, l.getBoundingClientRect().left >= w.getBoundingClientRect().right, !!c && Math.round(c.getBoundingClientRect().width)]; });
+    check(JSON.stringify(mark) === '[28,"16px","600","14px",true,16]', `a line: a 28 px mark, the name 16/600, its line 14 px beside it, the 16 px chevron (${JSON.stringify(mark)})`);
     // nothing is cut: a long line wraps, and one word wider than the row breaks inside the row, never past its edge
     const lines = await w6.evaluate(() => [...document.querySelectorAll('.news .qline .qt')].map(q => ({text: q.textContent.replace(/ /g, ' '), fits: q.scrollWidth <= q.clientWidth + 1,
       rows: Math.round(q.getBoundingClientRect().height / parseFloat(getComputedStyle(q).lineHeight)), inRow: q.getBoundingClientRect().right <= q.closest('.qline').getBoundingClientRect().right + 1})));
@@ -91,7 +91,7 @@ run(async b => {
       check(c && c.h === 'Nothing needs you' && c.nameText === 'Shelf' && c.alone, `${w}: one band holds "Nothing needs you" and the server's line from realm.json, no second band (${JSON.stringify(c)})`);
       check(c && c.bg === THEME.bg && c.name === THEME.name && c.words === THEME.words && c.border === THEME.border && ratio(c.name, c.bg) >= 4.5 && ratio(c.words, c.bg) >= 4.5,
         `${w}: the calm band in the theme's colours, each text 4.5:1 or more (${c && [c.bg, c.name, c.words, c.border].join(', ')})`);
-      check(c && c.size === '16px' && c.weights === '600,400', `${w}: 16 px, the name 600 and the words 400 (${c && c.size}, ${c && c.weights})`);
+      check(c && c.size === '16px,14px' && c.weights === '600,400', `${w}: the name 16 px at 600, the status under it 14 px at 400 (${c && c.size}, ${c && c.weights})`);
       if (w === 1440) { await shot(p, 'today-1440-calm'); await p.close(); }
     }
     await w6.evaluate(() => [...document.querySelectorAll('style')].filter(s => /--server-bg/.test(s.textContent)).forEach(s => s.remove()));
@@ -103,11 +103,11 @@ run(async b => {
       const p = await today(b, w, 900, false, true);
       const bd = await p.evaluate(() => { const n = document.querySelector('.home > .home-server'), nm = n && n.querySelector('.nowname'), h = document.querySelector('.home'), s = document.querySelector('.home .needs');
         if (!n || !nm) return null; const c = getComputedStyle(n), r = n.getBoundingClientRect();
-        return {bg: c.backgroundColor, words: c.color, name: getComputedStyle(nm).color, text: n.textContent, under: r.top >= s.getBoundingClientRect().bottom - 1,
+        return {bg: c.backgroundColor, words: getComputedStyle(n.querySelector('.nowsay')).color, name: getComputedStyle(nm).color, text: n.textContent, under: r.top >= s.getBoundingClientRect().bottom - 1,
           dl: r.left - s.getBoundingClientRect().left, dw: r.width - h.getBoundingClientRect().width, cursor: c.cursor, role: n.getAttribute('role'), anim: c.animationName + ' ' + c.transitionDuration}; });
-      check(bd && bd.text.startsWith('Shelf: ') && bd.under && Math.abs(bd.dl) <= 1 && Math.abs(bd.dw) <= 1, `${w}: with a row to do, the server's band stands under the list, across Today (${JSON.stringify(bd)})`);
+      check(bd && bd.text.startsWith('Shelf ') && bd.under && Math.abs(bd.dl) <= 1 && Math.abs(bd.dw) <= 1, `${w}: with a row to do, the server's band stands under the list, across Today (${JSON.stringify(bd)})`);
       check(bd && bd.bg === THEME.bg && bd.name === THEME.name && bd.words === THEME.words && ratio(bd.name, bd.bg) >= 4.5 && ratio(bd.words, bd.bg) >= 4.5, `${w}: in the theme's colours, 4.5:1 or more`);
-      check(bd && bd.cursor === 'auto' && !bd.role && /^none 0s/.test(bd.anim), `${w}: not a button and not moving (${bd && [bd.cursor, bd.role, bd.anim]})`);
+      check(bd && bd.cursor === 'auto' && !bd.role && /^none 0s/.test(bd.anim), `${w}: the band itself is not a button and does not move (${bd && [bd.cursor, bd.role, bd.anim]})`);
       await p.close();
     }
     await t.close();

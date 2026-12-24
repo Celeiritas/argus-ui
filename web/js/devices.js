@@ -72,7 +72,7 @@ const devices = (() => {
     if (d.self) parts.push('this machine');
     // the exact time is in the row itself (a phone and the keyboard have no hover)
     if (s === 'offline' && d.last_seen) parts.push(`<time datetime="${esc(d.last_seen)}">last seen ${esc(ago(d.last_seen))} (${esc(exact(d.last_seen))})</time>`);
-    if (s === 'unknown' && d.why) parts.push(esc(d.why));
+    if (s === 'unknown') parts.push(...[d.why && esc(d.why), d.last_seen && `last seen ${esc(ago(d.last_seen))} (${esc(exact(d.last_seen))})`].filter(Boolean));
     const meta = parts.length ? `<span>${parts.join(' · ')}</span>` : '';
     return `<li class="dev s-${s}"><span class="dw"><b>${esc(d.name)}</b>${meta}</span><span class="dstat">${s === 'unknown' ? mark(s) : ''}${esc(d.label || s)}</span></li>`;
   }
@@ -94,16 +94,20 @@ const devices = (() => {
     if (!bare) ask();
     return `<section class="devices" id="devices" aria-labelledby="devices-h"><h2 id="devices-h">Devices</h2><div id="devbody">${bare ? '' : body()}</div></section>`;
   }
-  // Today: one line with a count for each status in its colour, that opens the list. Only when there is a list to show.
-  // When the last ask failed, the line says so instead of counts that may be old.
+  // Today: the first line of its box (home.js): how many are on, and by name which are off and since when, or not known (4.86.0);
+  // three or more of a kind are counted. It opens the list. Only when there is a list to show. When the last ask failed, the line
+  // says so instead of what may be old.
+  const day = t => { const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+    return !t || isNaN(d) ? '' : days === 1 ? ' since yesterday' : days > 1 && days < 7 ? ` since ${d.toLocaleDateString([], {weekday: 'long'})}` : ` since ${since(t, PHONE.matches ? 'short' : 'long')}`; };
   function line() {
     if (role() !== 'owner') return '';
     ask();
     if (!data || data.problem || !data.devices?.length) return '';
-    const go = `${WATCH}#devices`;
-    if (failed) return `<a class="devline" href="${go}" aria-label="Devices: could not reach the server. Open the list"><b>Devices</b><span class="dchips"><span class="dchip">Could not reach the server</span></span></a>`;
-    const chips = counts().map(([s, k]) => `<span class="dchip s-${s}">${mark(s)}${esc(nb(`${k} ${WORD[s]}`))}</span>`).join('');
-    return `<a class="devline" href="${go}" aria-label="${esc(`Devices: ${spoken()}. Open the list`)}"><b>Devices</b><span class="dchips">${chips}</span></a>`;
+    const of = s => data.devices.filter(d => cls(d.status) === s), few = (s, one, many) => { const l = of(s); return l.length > 2 ? [[s, many(l.length)]] : l.map(d => [s, one(d)]); };
+    const on = counts().find(([s]) => s === 'online')?.[1];
+    const said = failed ? [['', 'Could not reach the server']] : [...(on ? [['online', nb(`${on} online`)]] : []),
+      ...few('offline', d => `${d.name} off${day(d.last_seen)}`, n => nb(`${n} offline`)), ...few('unknown', d => `${d.name} · Status unknown`, n => nb(`${n} status unknown`))];
+    return `<a class="qline devline" href="${WATCH}#devices" aria-label="${esc(`Devices: ${said.map(x => x[1]).join(', ')}. Open the list`)}"><span class="qw"><b>Devices</b>${said.map(([s, t]) => `<span class="dchip${s ? ` s-${s}` : ''}">${s ? mark(s) : ''}<span>${esc(t)}</span></span>`).join('')}</span>${CHEVRON}</a>`;
   }
   document.addEventListener('click', e => { if (e.target.closest('#devices .devagain')) ask(true); });
   return {panel, line, ask};

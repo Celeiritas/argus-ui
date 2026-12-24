@@ -721,30 +721,24 @@ def game_guard():
 
 def plain_task(persona, name):
     # a task in the line's words: Ollama is the local AI; any other by its agent and its name as Watch shows it ("Hermes media")
-    if name.split('-')[-1] == 'ollama': return 'the local AI'
+    if name.split('-')[-1] == 'ollama': return 'Local AI'
     who = next((n for k, n, _ in PERSONAS if k == persona), persona.capitalize())
     return f'{who} {name}'.strip()
 
-def and_list(xs): return xs[0] if len(xs) == 1 else ', '.join(xs[:-1]) + ' and ' + xs[-1]
-def few(xs): return and_list(xs) if len(xs) <= 3 else ', '.join(xs[:3]) + f' and {len(xs) - 3} more'
-
-def now_line(jobs, ws, name=None, unread=False):
-    """One line on what the server is doing now, only from what it already knows: the game guard's record, the runs in
-    progress (a timer's run or a transient job's; an always-on service is not "busy") and the watch's restarts.
-    "<name>: calm" / "<name>: busy with Hermes media" / "<name>: a game is running, the local AI is paused". One colon, after
-    the name: the parts are joined with "; ". state() passes the name it also sends as now_name, so the page can colour the
-    name and the words apart (4.45.0) without splitting the line itself."""
-    game, paused = game_guard()
-    parts = ['its tasks could not be read'] if unread else []
-    if game:
-        titles = {j.get('job'): j.get('title') for j in jobs}
-        ps = list(dict.fromkeys(titles.get(u) or plain_task(owner_of(u)[0], u.partition('-')[2]) for u in paused))
-        parts.append('a game is running' + (f', {and_list(ps)} {"is" if len(ps) == 1 else "are"} paused' if ps else ''))
-    busy = [j.get('title') or plain_task(j['persona'], j['name']) for j in jobs if j['state'] == 'running' and j['next'] != 'always on']
-    fixing = [str(r.get('title') or r.get('id')) for r in ws if r.get('fixing') or r.get('queued')]
-    if busy: parts.append('busy with ' + few(busy))
-    if fixing: parts.append('restarting ' + few(fixing))
-    return f'{name or server_name()}: {"; ".join(parts) or "calm"}'
+def doing(jobs, ws, seen, unread=False):
+    """What the server is doing now, for its band on Today and the window behind it (home.js), only from what was looked at: the game
+    guard's record, the runs in progress (a timer's run or a transient job's; an always-on service is not one) and the watch's
+    restarts. `guard`: a game guard is here, so "no game" is known. `paused`: what the guard stopped and systemd says is stopped;
+    `unsure`: what it has on its list and nobody could confirm. `unread`: the tasks could not be read."""
+    game, listed = game_guard()
+    titles, paused, unsure = {j.get('job'): j.get('title') for j in jobs}, [], []
+    for u in dict.fromkeys(listed):
+        p = seen.get(u, ({},))[0]
+        stopped = p.get('ActiveState') in ('inactive', 'failed')
+        (paused if stopped else unsure).append(titles.get(u) or plain_task(owner_of(u)[0], u.partition('-')[2]))
+    return dict(unread=bool(unread), game=game, guard=os.path.isdir(os.path.dirname(GAMEGUARD)), paused=paused, unsure=unsure,
+                busy=[j.get('title') or plain_task(j['persona'], j['name']) for j in jobs if j['state'] == 'running' and j['next'] != 'always on'],
+                fixing=[str(r.get('title') or r.get('id')) for r in ws if r.get('fixing') or r.get('queued')])
 
 WATCH_INTERVAL = int(os.environ.get('ARGUS_WATCH_INTERVAL', 60))   # seconds between rounds; 0 turns the loop off (the tests do, unless they ask)
 WATCH_ON = os.environ.get('ARGUS_WATCH') != '0' and WATCH_INTERVAL > 0
@@ -804,11 +798,11 @@ def state(reach=None, until=None):
     jobs, words = known_marks(watch.attach(collapse([info(u, fz, seen) for u in seen]), ws), ws), task_words()
     for j in jobs: j.update({'title': '', 'about': '', **words.get(quiet.key(j), {})})
     ps = plugins()
-    name = server_name()                  # once: now starts with exactly this, and now_name lets the page colour it (4.45.0)
+    name = server_name()
     d = dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=jobs,
                 title=THEME.get('title', 'Argus'), subtitle=THEME.get('subtitle', 'tasks'),
                 personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS], words=WORDS, renamed=RENAMED,   # old job prefixes: their agent now
-                soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name, bool(unread)), now_name=name,
+                soon=THEME.get('coming_soon', []), links=links(), media=media(), now_name=name, doing=doing(jobs, ws, seen, unread),
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
                 unseen=[w['title'] for w in ws if w['works'] is None and w['code'] not in watch.ON_PURPOSE],     # what Argus has no answer about: Today and the summary count him as a part that did not answer
