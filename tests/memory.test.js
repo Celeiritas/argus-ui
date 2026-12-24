@@ -59,6 +59,7 @@ run(async b => {
       await q.goto(BASE + 'memory#backups'); await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000});
       const first = await top(), open = await q.locator('#mem-backups').evaluate(e => e.open), on = await q.evaluate(() => document.activeElement.textContent);
       check(first >= 0 && first <= 40 && open && on === 'Backups', `${w} px: memory#backups shows the backups at the top, open, with the keyboard there (${first} px, ${open}, ${on})`);
+      check(await q.locator('#backups h3').evaluate(e => getComputedStyle(e).outlineStyle) === 'none', `${w} px: and no frame around the heading, which is not a button`);
       await q.locator('.mem-library').evaluate(e => { const d = document.createElement('div'); d.style.height = '300px'; e.append(d); });
       await q.waitForTimeout(1200);
       check(Math.abs(await top() - first) <= 1, `${w} px: they stay there when the library above grows (${await top()} px)`);
