@@ -295,5 +295,6 @@ async function sends(b) {
 }
 run(async b => {
   await Promise.all([silent(b, '', 1440, 900), silent(b, 'argus', 390, 844), errors(b), parts(b), unseen(b), hidden(b), sends(b)]);
-  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backLate(b), outOfOrder(b), clockBack(b), backPart(b), slowPart(b), onPlugin(b)]);
+  await Promise.all([hangs(b, '', hold, held), hangs(b, 'argus', run1, struck), slowOne(b), backQuick(b), backHanging(b), backLostOne(b), backLate(b), backPart(b), slowPart(b), onPlugin(b)]);
+  await Promise.all([outOfOrder(b), clockBack(b)]);   // apart: more pages at once than this, and an answer takes longer than the checks wait
 });
