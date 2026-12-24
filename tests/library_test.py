@@ -31,8 +31,22 @@ class LibraryTest(unittest.TestCase):
         self.publish()
         def found(title): d = lib.catalog(self.db, title=title); self.assertEqual(d['total'], len(d['sources'])); return [s['title'] for s in d['sources']]
         self.assertEqual(found('STUDY touch'), ['Touch study'], 'every word, in any order')
-        self.assertEqual(found('learn'), ['Own learning'], 'a word begun'); self.assertEqual(found('snake_case'), ['Study of a snake_case name'], 'as it is typed')
+        self.assertEqual(found('learn'), ['Own learning'], 'a word begun'); self.assertEqual(len(found('snake_case')), 2, 'its words')
         self.assertEqual(found('touch learning'), []); self.assertEqual(len(found('')), 4); self.assertEqual(len(found('%')), 4, 'no word in it: no filter')
+
+    def titled(self, *titles):
+        self.m['sources'] = [dict(self.m['sources'][1], key=str(i), title=t) for i, t in enumerate(titles)]; self.publish()
+        return lambda typed: [s['title'] for s in lib.catalog(self.db, title=typed)['sources']]
+
+    def test_a_title_is_found_whatever_its_capitals_and_accents(self):
+        found = self.titled('Über die Seele', 'Émile, or On Education', 'Straße und Öl', 'ΨΥΧΉ και λόγος')
+        for typed, title in (('über', 'Über die Seele'), ('UBER', 'Über die Seele'), ('emile', 'Émile, or On Education'), ('e\u0301mile', 'Émile, or On Education'), ('straße öl', 'Straße und Öl'), ('ψυχή', 'ΨΥΧΉ και λόγος'), ('ΛΟΓΟΣ', 'ΨΥΧΉ και λόγος')):
+            with self.subTest(typed): self.assertEqual(found(typed), [title])
+
+    def test_the_title_that_fits_best_comes_first(self):
+        found = self.titled('A guide to redesign', 'Aesthetic design', 'Basic design', 'Design', 'Design for all', 'Undesigned')
+        self.assertEqual(found('design'), ['Design', 'Design for all', 'Aesthetic design', 'Basic design', 'A guide to redesign', 'Undesigned'], 'it is the title, it begins it, it begins a word, it is in one')
+        self.assertEqual(found('des bas'), ['Basic design'])
 
     def test_reader_preserves_exact_text_and_pinned_retired_revision(self):
         text = '# Heading\n\n  Indented <script>alert(1)</script>\n' + 'x' * 13000
