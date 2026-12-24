@@ -1,0 +1,70 @@
+"""Every request gets an answer (4.78.0), without a browser: a nested address points the page's files at LeafyGrove's own address, and a file nobody has is a 404, never the page.
+
+    python3 tests/connect_test.py -v        (tests/run.sh runs it under "== connections"; runs on Windows too)
+
+The server runs in this process on a free port with the real page and theme; nothing outside a temporary folder is touched."""
+import http.client, importlib.util, os, re, shutil, tempfile, threading, unittest
+from urllib.parse import urljoin
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp(prefix='argus-connect-test-')
+STATIC = os.path.join(TMP, 'static'); os.makedirs(STATIC)
+shutil.copy(os.path.join(R, 'web', 'index.html'), STATIC)
+shutil.copy(os.path.join(R, 'themes', 'leafy-realm', 'theme.json'), STATIC)
+shutil.copytree(os.path.join(R, 'web', 'css'), os.path.join(STATIC, 'css'))
+shutil.copytree(os.path.join(R, 'tests', 'plugin-fixtures', 'spartamelee'), os.path.join(TMP, 'plugins', 'spartamelee'))
+os.environ.update(HOME=TMP, USERPROFILE=TMP, ARGUS_PLUGINS=os.path.join(TMP, 'plugins'), ARGUS_BUNDLED=os.path.join(TMP, 'bundled'),
+                  ARGUS_STATIC=STATIC, ARGUS_WATCH='0')
+_spec = importlib.util.spec_from_file_location('argus_ui_under_test', os.path.join(R, 'server', 'argus_ui.py'))
+a = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(a)
+a.state_for = lambda *_: {}                       # which tasks run does not matter here, so no systemctl is asked
+
+def tearDownModule(): shutil.rmtree(TMP, ignore_errors=True)
+
+def serve(srv): threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+class Addresses(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): cls.srv = a.Server(('127.0.0.1', 0), a.H); serve(cls.srv)
+    @classmethod
+    def tearDownClass(cls): cls.srv.shutdown(); cls.srv.server_close()
+
+    def get(self, path):
+        c = http.client.HTTPConnection('127.0.0.1', self.srv.server_address[1], timeout=20)
+        c.request('GET', path, headers={'Host': 'localhost'})
+        r = c.getresponse(); body = r.read().decode(); c.close()
+        return r.status, r.getheader('Content-Type'), body
+
+    def test_the_page_names_its_base_before_its_first_file(self):
+        # a browser asks for the files it finds in the HTML before any script runs, so the base has to be in the HTML itself
+        css = 'static/css/argus.css'
+        for asked, seen, mount in (('/argus/spartamelee/sub', '/argus/spartamelee/sub', '/argus/'),
+                                   ('/argus/spartamelee/sub', '/spartamelee/sub', '/argus/'),     # the front door cut /argus off
+                                   ('/spartamelee/sub', '/spartamelee/sub', '/'),
+                                   ('/argus/spartamelee/', '/argus/spartamelee/', '/argus/'),
+                                   ('/argus/phone/a/b?x=1/2', '/argus/phone/a/b?x=1/2', '/argus/'),
+                                   ('/argus/spartamelee', '/argus/spartamelee', '/argus/'),
+                                   ('/argus/', '/', '/argus/'), ('/', '/', '/')):
+            with self.subTest(asked=asked, seen=seen):
+                code, _, body = self.get(seen); self.assertEqual(code, 200)
+                head = re.sub(r'<!--.*?-->|<script>.*?</script>', '', body[:body.index(css)], flags=re.S)      # what is there without a script
+                bases = re.findall(r'<base href="([^"]*)">', head)
+                self.assertLessEqual(len(bases), 1)
+                self.assertEqual(urljoin(urljoin(asked, bases[0] if bases else ''), css), mount + css)
+
+    def test_a_file_nobody_has_is_not_the_page(self):
+        for ext in ('css', 'js', 'png', 'svg', 'woff2', 'webp', 'json', 'map'):
+            for p in (f'/argus/spartamelee/static/x.{ext}', f'/phone/x.{ext}?v=1', f'/poseidon/static/x.{ext}'):     # poseidon: a retired section, sent on to Today
+                with self.subTest(p=p):
+                    code, ctype, body = self.get(p)
+                    self.assertEqual((code, ctype, body), (404, 'text/plain', 'not found'))
+
+    def test_real_files_and_section_links_still_work(self):
+        self.assertEqual(self.get('/argus/static/css/argus.css')[:2], (200, 'text/css'))
+        self.assertEqual(self.get('/argus/plugins/spartamelee/index.html')[0], 200)
+        for p in ('/', '/argus/', '/argus/home', '/argus/argus', '/olympus', '/phone', '/spartamelee', '/spartamelee/v1.2', '/spartamelee/a.b/c'):
+            with self.subTest(p=p):
+                code, ctype, body = self.get(p)
+                self.assertEqual((code, ctype), (200, 'text/html; charset=utf-8')); self.assertIn('<title>LeafyGrove</title>', body)
+
+if __name__ == '__main__': unittest.main()

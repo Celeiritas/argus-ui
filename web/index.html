@@ -1,9 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <!-- Relative URLs resolve from LeafyGrove's mount, so a nested section path (/argus/ariad-node/bestiary) loads the same files
-     as /argus/ariad-node. Set from the address bar (Tailscale may strip /argus before the server sees it), before any
-     stylesheet or script below is fetched; the same rule core.js uses for MOUNT. -->
-<script>(function () { var b = document.createElement('base'); b.href = /^\/argus(\/|$)/.test(location.pathname) ? '/argus/' : '/'; document.head.appendChild(b); })();</script>
+     as /argus/ariad-node. The browser fetches the files it finds below before any script runs, so the server writes the way up
+     from a nested address at the marker (relative: Tailscale may strip /argus before the server sees it). The script then sets
+     the mount itself from the address bar, by the same rule core.js uses for MOUNT. -->
+<!--UP-->
+<script>(function () { var b = document.querySelector('base') || document.head.appendChild(document.createElement('base')); b.href = /^\/argus(\/|$)/.test(location.pathname) ? '/argus/' : '/'; })();</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081118">
 <title>LeafyGrove</title>

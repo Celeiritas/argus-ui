@@ -764,12 +764,13 @@ def thaw(u):
     return True, 'thawed'
 
 PAGE = None
-def page(st):
+def page(st, up=''):
+    # up: '../' for each folder level of the address asked for (web/index.html, the <!--UP--> marker)
     global PAGE
     if PAGE is None or os.environ.get('ARGUS_DEV'):
         PAGE = open(os.path.join(STATIC, 'index.html'), encoding='utf-8').read()
     # "</" is escaped so text from a unit's Description can never close the <script> tag
-    return PAGE.replace('/*STATE*/null', json.dumps(st).replace('</', '<\\/'))
+    return PAGE.replace('<!--UP-->', f'<base href="{up}">' if up else '').replace('/*STATE*/null', json.dumps(st).replace('</', '<\\/'))
 
 # Only answer to this machine's own names, IP addresses and Tailscale names (blocks DNS-rebinding attacks),
 # plus anything listed in ARGUS_ALLOWED_HOSTS (comma separated).
@@ -797,6 +798,7 @@ def loopback(h):
     except ValueError: return False
     return ip.is_loopback or bool(getattr(ip, 'ipv4_mapped', None) and ip.ipv4_mapped.is_loopback)
 
+WEB_FILE = re.compile(r'\.(css|js|png|svg|woff2|webp|json|map)$')          # an address that asks for a file, not for a section
 PROTECT = {'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "frame-ancestors 'self'",   # on every answer that is
            'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin'}                # not a plugin file (those carry their own)
 # A server plugin's files run inside LeafyGrove's own page, so they need no CORS header; only a static plugin's sandboxed frame
@@ -1085,6 +1087,7 @@ class H(BaseHTTPRequestHandler):
             u = p[8:]
             return self.out(json.dumps({'log': log(u) if u in units() else ''}), 'application/json')
         if p.startswith('plugins/'): return self.plugin_file(p[8:])
+        if WEB_FILE.search(p): return self.out('not found', 'text/plain', 404)   # every file there is was answered above: never a section's page in its place
         first = p.split('/')[0]
         live = plugins(); ids = {x['id'] for x in live}
         moved = lambda old: (MOVED.get(old) in ids or MOVED.get(old) in PKEYS or MOVED.get(old) in PAGES) and old not in ids and old not in PKEYS   # the old id of a moved section, unless a plugin or agent of yours has taken it
@@ -1096,7 +1099,7 @@ class H(BaseHTTPRequestHandler):
             name = next(x['name'] for x in live if x['id'] == MOVED[pid])   # it shows "problem" in place of its list and "line" on Home, both true
             return self.out(json.dumps({'ok': False, 'moved': MOVED[pid], 'line': f'Now called {name}: reload this page',
                                         'problem': f'This section is now called {name}. Reload this page to open it.'}), 'application/json')
-        if p == '' or first in PKEYS or first in PAGES or first in ids: return self.out(page(state_for(self.who, self.people[2], self.own_reach())))
+        if p == '' or first in PKEYS or first in PAGES or first in ids: return self.out(page(state_for(self.who, self.people[2], self.own_reach()), '../' * p.count('/')))
         return self.out('not found', 'text/plain', 404)
 
     EVENT_KEYS = ('id', 'at', 'kind', 'subject', 'title', 'body', 'url', 'level')

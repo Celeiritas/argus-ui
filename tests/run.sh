@@ -227,6 +227,9 @@ if [ -z "$1" ] || [ "$1" = plugins ]; then
   $PYTHON -W ignore::ResourceWarning "$R/tests/plugin_cache_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
   echo "== plugin skips"   # 4.72.1: a plugin folder left out says why in the log, once per reason: no browser (tests/plugin_skip_test.py)
   $PYTHON -W ignore::ResourceWarning "$R/tests/plugin_skip_test.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+  echo "== connections"    # 4.78.0: a burst of connections, the base of a nested address, no page in place of a file: no browser (tests/connect_test.py)
+  st=0; out=$($PYTHON -W ignore::ResourceWarning "$R/tests/connect_test.py" 2>&1) || st=$?
+  if [ $st = 0 ]; then grep -E "^Ran|^OK" <<<"$out" || true; else echo "$out"; fail=1; fi
 fi
 # a plugin on its own address (own-origin.json, docs/leafy-plugin.md): the second listener, its paths, methods and roles, and
 # LeafyGrove refusing the game's origin; no browser (tests/own_origin_test.py). The browser side is tests/own-origin.test.js.

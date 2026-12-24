@@ -84,8 +84,13 @@ run(async b => {
   check(await body.getAttribute('data-shows') === '1' && await body.getAttribute('data-refreshes') === '1', 'server plugin: the 15 s refresh calls refresh(), not show() again');
   check(s.errors.length === 0, 'server plugin: no page errors ' + s.errors.join(' | '));
   // a nested path under a section (4.23.0): a direct load of <base>/demo-server/sub/page runs the same section, with
-  // LeafyGrove's own styles (the page sets <base href> for its mount, so static/ does not resolve one level too deep)
-  await s.goto(BASE + 'demo-server/sub/page');
+  // LeafyGrove's own styles (the page sets <base href> for its mount, so static/ does not resolve one level too deep). The
+  // server writes that base into the HTML (4.78.0): without it the browser asks for the files before the script has set it
+  for (const at of [new URL('/demo-server/sub/page', BASE).href, BASE + 'demo-server/sub/page']) {
+    const deep = [], note = r => { if (r.url() !== at && r.url().startsWith(at.replace('sub/page', ''))) deep.push(new URL(r.url()).pathname); };
+    s.on('request', note); await s.goto(at); s.off('request', note);
+    check(deep.length === 0, `server plugin: ${new URL(at).pathname} asks for nothing one level too deep${deep.length ? `, but for ${deep.length} files: ${deep[0]} ...` : ''}`);
+  }
   await s.locator('#demo-ping', {hasText: 'pong from demo-server'}).waitFor({timeout: 5000});
   check(await s.locator('#demo-ping').evaluate(e => getComputedStyle(e).letterSpacing) === '3px' && await s.locator('body.side').count() === 1,
     'server plugin: a nested path loads the section with its styles and page script');
