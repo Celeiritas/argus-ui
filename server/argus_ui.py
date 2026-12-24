@@ -3,7 +3,7 @@
 #   Open it at http://<host>:8095, or anywhere on your tailnet with:  tailscale serve --bg --set-path /argus http://127.0.0.1:8095
 # Powers on the page: Medusa freezes/thaws a task (stop + pause its timer; thaw restores it), Zeus's bolt runs/restarts it.
 # Which agents exist, their names and the page title come from the theme (static/theme.json).
-import contextlib, json, os, re, socket, subprocess, sys, threading, time, mimetypes, ipaddress, importlib.util, inspect, traceback, types
+import concurrent.futures, contextlib, json, os, re, socket, subprocess, sys, threading, time, mimetypes, ipaddress, importlib.util, inspect, traceback, types
 from urllib.parse import urlsplit, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
@@ -581,19 +581,23 @@ def read_tasks():
 TASKS_CACHE = float(os.environ.get('ARGUS_TASKS_CACHE') or 5)     # seconds: as long as a page takes to open and its sections to answer
 
 class Seen:
-    """The last read_tasks(). A new `turn` begins whenever something here may have changed a task (forget_tasks), and what was
-    read in an earlier one, or was still being read when it ended, is never used again."""
-    lock, turn, kept = threading.Lock(), object(), (None, 0, {})     # kept: the turn it was read in, when, and what
+    """The last read_tasks(), done or under way. A new `turn` begins whenever something here may have changed a task (forget_tasks):
+    who asks from then on never gets a reading that began before it."""
+    lock, turn, last = threading.Lock(), object(), (None, 0, None)     # last: the turn it began in, when, and its Future
 
 def forget_tasks(): Seen.turn = object()
 
 def tasks():
-    """read_tasks(), at most TASKS_CACHE seconds old. One reader at a time: who asks meanwhile gets its answer."""
+    """read_tasks(), begun at most TASKS_CACHE seconds ago. Who asks while it is under way waits for it and gets what it gives, its
+    error too: when systemctl hangs, nobody queues for an attempt of his own. An error is not kept for who asks after it."""
     with Seen.lock:
-        turn, at, seen = Seen.kept
-        if turn is not Seen.turn or not 0 <= time.monotonic() - at < TASKS_CACHE:
-            turn, at = Seen.turn, time.monotonic(); seen = read_tasks(); Seen.kept = turn, at, seen
-        return seen
+        turn, at, reading = Seen.last
+        mine = turn is not Seen.turn or not 0 <= time.monotonic() - at < TASKS_CACHE or (reading.done() and reading.exception())
+        if mine: reading = concurrent.futures.Future(); Seen.last = Seen.turn, time.monotonic(), reading
+    if mine:
+        try: reading.set_result(read_tasks())
+        except BaseException as e: reading.set_exception(e)
+    return reading.result()
 
 def info(u, fz, seen):
     p, t = seen[u]; timer = t.get('LoadState') == 'loaded'
@@ -759,7 +763,8 @@ def marks_now():
     are looked up again first, so one that works again or fails another way is not kept quiet. No marks: no systemctl call."""
     marks = quiet.load()
     if not marks: return {}
-    fz, ws, seen = frozen(), watch.snapshot(WATCH_INTERVAL or 60), read_tasks()       # read now, never from memory: it decides whether he hears of a failure
+    forget_tasks()       # read now, never from memory: it decides whether he hears of a failure. The next state then shows this same reading
+    fz, ws, seen = frozen(), watch.snapshot(WATCH_INTERVAL or 60), tasks()
     us = [u for u in seen if u in marks or any(u.startswith(k + '-') for k in marks)]   # a transient task's runs too
     return quiet.reconcile(watch.attach(collapse([info(u, fz, seen) for u in us]), ws), ws)
 
