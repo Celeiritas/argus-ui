@@ -51,6 +51,26 @@ run(async b => {
   units(u => { u[BRAIN] = {Result: 'success', ActiveState: 'inactive', ExecMainStartTimestamp: 'Sun 2026-11-08 04:00:00 MST',
     ExecMainExitTimestamp: 'Sun 2026-11-08 04:03:10 MST', timer: true, timer_on: true, timer_en: true, Description: 'Mnemosyne - weekly brain snapshot'}; });
   try {
+    // Today's "See backups" (4.86.1): memory#backups opens at the backups, also when the library above fills in later
+    for (const [w, h] of [[390, 844], [1440, 900]]) {
+      const q = await page(b, w, h);
+      await q.route('**/api/memory/library/**', async r => { await new Promise(f => setTimeout(f, 700)); await r.continue().catch(() => {}); });
+      const top = () => q.locator('#backups').evaluate(e => Math.round(e.getBoundingClientRect().top));
+      await q.goto(BASE + 'memory#backups'); await q.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000});
+      const first = await top(), open = await q.locator('#mem-backups').evaluate(e => e.open), on = await q.evaluate(() => document.activeElement.textContent);
+      check(first >= 0 && first <= 40 && open && on === 'Backups', `${w} px: memory#backups shows the backups at the top, open, with the keyboard there (${first} px, ${open}, ${on})`);
+      await q.locator('.mem-library').evaluate(e => { const d = document.createElement('div'); d.style.height = '300px'; e.append(d); });
+      await q.waitForTimeout(1200);
+      check(Math.abs(await top() - first) <= 1, `${w} px: they stay there when the library above grows (${await top()} px)`);
+      await q.keyboard.press('Home'); await q.waitForFunction(() => scrollY < 60, null, {timeout: 3000}).catch(() => {}); await q.waitForTimeout(400);
+      const mine = await q.evaluate(() => scrollY);
+      await q.locator('.mem-library').evaluate(e => { e.lastElementChild.style.height = '600px'; }); await q.waitForTimeout(300);
+      const then = await q.evaluate(() => scrollY);
+      check(mine < 60 && then === mine, `${w} px: once the reader scrolls away, the page is not moved for them (${mine} px, then ${then} px)`);
+      await q.goto('about:blank'); await q.goto(BASE + 'memory'); await q.locator('.mem-shelf .mem-jar').first().waitFor({state: 'attached', timeout: 5000}); await q.waitForTimeout(900);
+      check(await q.evaluate(() => scrollY) === 0, `${w} px: the plain address opens at the top`);
+      await q.close();
+    }
     const p = await page(b);
     await p.goto(BASE + 'memory'); await openBackups(p); await p.locator('.mem-shelf .mem-jar').first().waitFor({timeout: 5000});
     check(await p.locator('#realms a.realm[data-id="memory"] b').textContent() === 'Mnemosyne' && await p.locator('#realms a.realm', {hasText: 'Backups'}).count() === 0, 'a Mnemosyne pill in the section bar, her name its only title (4.45.0)');

@@ -65,7 +65,7 @@ async function rows(b) {
     const p = await open(b, w, h), need = p.locator('.need[data-key^=alert-]'), text = (await need.innerText()).split('\n').map(x => x.trim()).filter(Boolean);
     check(text.join(' | ') === `Mnemosyne · since ${since} | No word from your PC's backup for 9 days | The server made its own copy on Monday. | See backups`, `${w}: a row: who and since when, what is wrong, one line more, one button (${text.join(' | ')})`);
     check(!/Argus:|You:|Open Mnemosyne/.test(await p.locator('#main').textContent()), `${w}: no "Argus:" or "You:" line`);
-    check(/\/argus\/memory$/.test(await need.locator('a').getAttribute('href')), `${w}: See backups goes to Mnemosyne`);
+    check(/\/argus\/memory#backups$/.test(await need.locator('a').getAttribute('href')), `${w}: See backups goes to the backups on Mnemosyne's page`);
     check((await p.locator('.need[data-key=needs-throne]').innerText()).replace(/\s*\n\s*/g, ' | ').trim() === 'Zeus | LeafyGrove 4.80.0 is ready to install | Tests passed. You can undo it. | Review', `${w}: Zeus's row the same way, after what broke`);
     const line = await p.locator('.home > .needs').evaluate(e => getComputedStyle(e).borderTopColor); check(line === 'rgb(244, 143, 162)', `${w}: the red frame, since something broke (${line})`);
     const t = await need.locator('.nb').evaluate(e => e.getBoundingClientRect().left), a = await box(p, '.need[data-key^=alert-] .go');

@@ -406,7 +406,7 @@ function alertItem(a) {
   return {agent: k, who: g ? onArgus(k) : a.job, from: g ? name : a.job, when: sinceText(a.since),
     did: k === 'argus' ? 'Found this himself, and cannot fix it.' : `Passes on what ${name} raised.`,
     can: a.link ? `Open ${sectionName(a.link)} to deal with it.` : k === 'argus' ? 'Look at it on the server.' : `Look at ${name}'s tasks on ${wordOf('argus')}.`, fix: null,
-    label: goLabel(a.link || 'argus'), href: a.link ? url(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
+    label: goLabel(a.link || 'argus'), href: a.link ? goHref(a.link) : watch ? (k === 'argus' ? WATCH + '/argus' : url(k)) : WATCH};
 }
 // S.needs with those words: `key` and `what` are the row's id and title; the rest of a row (level, detail, place, n, also) as it came
 const troubleItems = () => S.needs.map(r => {
@@ -518,6 +518,8 @@ function needCount(id) {
 const needTotal = () => visible([{id: 'argus'}, ...PLUGINS]).reduce((t, p) => t + needCount(p.id), 0);
 // a row's button on Today: what you go there for (WORDS "go": "See backups"), else "Open <its name>"
 const goLabel = id => WORDS[id]?.go || `Open ${sectionName(id)}`;
+// where it goes: the place on the page the button speaks of (WORDS "at": memory#backups), else the top of the page
+const goHref = id => url(id) + (WORDS[id]?.at ? '#' + WORDS[id].at : '');
 const icon = k => `<img src="static/icons/${esc(k)}.png" alt="">`;
 const LINK_MARK = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#2A9D8F" stroke-width="1.5"/><path d="M20 11h5v5M25 11l-8 8M23 20v4a1 1 0 0 1-1 1H12a1 1 0 0 1-1-1V14a1 1 0 0 1 1-1h4" fill="none" stroke="#A7B6C4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const BLADES = `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#A7B6C4" stroke-width="1.5"/><path d="M10 26 26 10M26 26 10 10" stroke="#C9A36A" stroke-width="2" stroke-linecap="round"/><path d="M23 9h4v4M13 9H9v4" stroke="#A7B6C4" stroke-width="1.5" fill="none"/></svg>`;

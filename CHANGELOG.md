@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.86.1 — 2026-12-24
+
+- **See backups on Today opens the backups**, not the top of Mnemosyne's page: `memory#backups` opens the controls and history and puts the heading *Backups* at the top of the screen, at once and without a glide. Mnemosyne on the bar still opens at her library.
+
 ## 4.86.0 — 2026-12-24
 
 A calmer Today, as the owner approved it on a drawing (docs/home.md "The look").

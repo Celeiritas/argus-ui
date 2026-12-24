@@ -753,6 +753,19 @@
     } catch (_) { /* the line stays hidden: the library works without it */ }
   }
 
+  // memory#backups (Today's "See backups", 4.86.1): the backups open at the top of the screen, at once and without a glide. The
+  // library above them fills in later, so the place is held until the reader does something, or for five seconds.
+  function goToBackups(el) {
+    const at = el.querySelector('#backups'), put = () => at.scrollIntoView({block: 'start', behavior: 'instant'});
+    el.querySelector('#mem-backups').open = true;
+    put(); at.querySelector('h3').focus({preventScroll: true});
+    const seen = new ResizeObserver(put), acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    const stop = () => { seen.disconnect(); clearTimeout(timer); acts.forEach(k => removeEventListener(k, stop, true)); };
+    const timer = setTimeout(stop, 5000);
+    acts.forEach(k => addEventListener(k, stop, {capture: true, passive: true}));
+    seen.observe(el.querySelector('.mem-library')); seen.observe(el.querySelector('#mem-backups'));
+  }
+
   leafy.register('memory', {
     async show(el, api) {
       delete el.dataset.backupTouched;
@@ -789,7 +802,7 @@
           <p id="bin-counts" class="lib-meta"></p><div id="bin-items"></div>
           <button id="bin-close" type="button">Close the bin</button>
         </section>
-        <div class="mem-backup-summary"><h3>Backups</h3><p id="mem-summary" role="status">Checking backups…</p></div>
+        <div class="mem-backup-summary" id="backups"><h3 tabindex="-1">Backups</h3><p id="mem-summary" role="status">Checking backups…</p></div>
         <details class="mem-backups" id="mem-backups"><summary>Backup controls and history</summary><div class="mem-backup-panels">
         <p class="mem-where" id="mem-where">Reading the snapshot folder…</p>
         <section class="panel mem-now" aria-labelledby="mem-now-h">
@@ -817,6 +830,7 @@
       el.querySelector('#mem-backups').addEventListener('click', e => { if (e.target.closest('summary')) el.dataset.backupTouched = '1'; });
       libraryUI(el, api, binUI(el, api));
       keptModels(el);
+      if (location.hash === '#backups') goToBackups(el);
       const btn = el.querySelector('#mem-backup'), why = el.querySelector('#mem-why');
       api.holdConfirm(btn, async () => {
         const r = await api.post('backup', {});

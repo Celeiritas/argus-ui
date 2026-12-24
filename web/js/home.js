@@ -42,7 +42,7 @@ const home = (() => {
     const out = troubleItems().map(it => ({key: it.key, of: it.place, n: it.n, mark: icon(AGENT_KEYS.includes(it.agent) ? it.agent : 'argus'), level: it.level,
       who: it.from, text: it.what, item: it, label: it.label || goLabel('argus'), href: it.href}));
     PLUGINS.forEach(p => { const s = STATUS[p.id], n = needCount(p.id); if (n) out.push({key: `needs-${p.id}`, of: p.id, n,
-      mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: saidBy(s, wordOf(p.id, p.name)), label: !s.silent && s.action || goLabel(p.id), href: url(p.id)}); });
+      mark: pluginMark(p), who: wordOf(p.id, p.name), level: 'needs', text: saidBy(s, wordOf(p.id, p.name)), label: !s.silent && s.action || goLabel(p.id), href: goHref(p.id)}); });
     return visible(out.map((n, i) => ({...n, id: n.of, at: i}))).sort((a, b) => needRank(a) - needRank(b) || a.at - b.at);
   }
   // a failed task's row: "Mark as known" (the owner's; core.js markKnown) beside the way to Argus, so a failure he already

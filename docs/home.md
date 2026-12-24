@@ -29,7 +29,7 @@ The owner's yes to a drawing, 2026-12-24. Keep it calm: few things on screen, de
 3. **The rows that need you**, the failed thing first. Each row has the place's mark, who it is from and since when (the god's name
    and only that: *Zeus*, *Mnemosyne · since December 15*), what is wrong as its title (16 px, 600, no full stop), what else
    there is to know in lines of 14 px, and one verb-first button that goes there (`go` in `WORDS` where "Open <name>" says too little:
-   *See backups*). What Argus did and what you can do are on his page, not here (4.86.0); a restart on its way, one that did not help
+   *See backups*, which opens her page at the backups: `at`). What Argus did and what you can do are on his page, not here (4.86.0); a restart on its way, one that did not help
    and what Argus could not look at are still said:
    - **one row per broken thing on Argus** (4.40.0, see "Trouble first" below): a program that runs but cannot do its job,
      a check with no task card of its own (a media program, a drive), a failed task and, when checks.json declares a fix, the same press-and-hold button (**Restart Jellyfin**) beside **Open

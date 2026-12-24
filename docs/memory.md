@@ -1,6 +1,6 @@
 # Memory (Mnemosyne's backups)
 
-Since 4.60, this section starts with the [Mnemosyne library](mnemosyne-library.md). Backup health stays visible beneath it; backup controls and history sit in a disclosure that opens automatically when attention is needed. The backup behavior described below is unchanged.
+Since 4.60, this section starts with the [Mnemosyne library](mnemosyne-library.md). Backup health stays visible beneath it; backup controls and history sit in a disclosure that opens automatically when attention is needed. The backup behavior described below is unchanged. `memory#backups` opens the page at the backups with that disclosure open (4.86.1): the buttons on Today go there.
 
 Since 4.73, **Open the bin** on Library home opens [Mnemosyne's bin](mnemosyne-bin.md): new files (uploaded from any device, or dropped in by agents) wait there for a sorter's proposal and the owner's approval, then are published into the library add-only, after a backup of the catalog.
 
