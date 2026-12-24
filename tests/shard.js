@@ -9,7 +9,7 @@ const fs = require('fs');
 // seconds per file on CI (ubuntu-24.04), from the "== <name>" lines of run 46964385680 (4.72.1, 2026-12-02); to refresh them:
 // gh run view <id> --log | grep ' == ' and take the gaps between the timestamps
 const TIMES = {
-  alerts: 14, bundled: 10, controllers: 10, devices: 83, fonts: 9, fx: 35, home: 22, layout: 103,
+  alerts: 14, bundled: 10, controllers: 10, devices: 83, first_paint: 90, fonts: 9, fx: 35, home: 22, layout: 103,
   'library-eink': 13, 'library-home': 5, 'library-reader': 13, 'library-ui': 15, lumina: 146, mail: 25, mealie: 25, memory: 54,
   'mentor-ai': 6, 'mentor-today': 55, mentor: 67, mnemosyne: 20, modes: 32, nav: 56, navigation: 23, needs: 8, olympus: 46, 'own-origin': 6,
   people: 28, 'phone-alerts': 179, 'phone-first': 13, plugins: 22, quiet: 21, salience: 96, silence: 105, 'today-edit': 59,

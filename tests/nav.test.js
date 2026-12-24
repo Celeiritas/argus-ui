@@ -73,9 +73,8 @@ run(async b => {
 
   // the marker slides from the slot you left to the one you are on (200 ms); keyboard reaches every slot
   const p = await page(b, 412, 900); await p.goto(BASE); await p.waitForTimeout(600);
-  await p.locator('#tabbar .tab[data-id=mentor]').click(); await p.waitForURL(/\/mentor$/);
-  await p.waitForTimeout(100); const slid = await p.evaluate(() => placeMarker.slid === true);
-  check(slid, 'arriving from Today, the marker slides over to Mentor');
+  const slid = await p.evaluate(() => { document.querySelector('#tabbar .tab[data-id=mentor]').click(); return document.querySelector('.tabmark').getAnimations().length; });
+  check(slid === 1, 'pressed on Today, the marker slides over to Mentor at once'); await p.waitForURL(/\/mentor$/);
   await p.waitForTimeout(400);
   const mk = await p.evaluate(() => { const m = document.querySelector('.tabmark').getBoundingClientRect(), t = document.querySelector('.tab.on').getBoundingClientRect(); return Math.abs((m.left + m.width / 2) - (t.left + t.width / 2)); });
   check(mk < 2, 'and stops over the current slot');
@@ -88,8 +87,9 @@ run(async b => {
 
   // reduced motion: the marker and the sheet just appear
   const q = await page(b, 412, 900); await q.emulateMedia({reducedMotion: 'reduce'});
-  await q.goto(BASE); await q.waitForTimeout(400); await q.locator('#tabbar .tab[data-id=argus]').click(); await q.waitForURL(/\/argus\/argus$/); await q.waitForTimeout(100);
-  check(await q.evaluate(() => placeMarker.slid !== true && document.querySelector('.tabmark').getAnimations().length === 0), 'reduced motion: the marker does not slide');
+  await q.goto(BASE); await q.waitForTimeout(400);
+  check(await q.evaluate(() => { document.querySelector('#tabbar .tab[data-id=argus]').click(); return document.querySelector('.tabmark').getAnimations().every(a => a instanceof CSSTransition); }), 'reduced motion: the marker does not slide');
+  await q.waitForURL(/\/argus\/argus$/); await q.waitForTimeout(100);
   await q.locator('#tabbar [data-more]').click(); await q.waitForTimeout(50);
   check(await q.locator('#moreSheet').evaluate(e => getComputedStyle(e).animationName) === 'none', 'reduced motion: the sheet does not slide up');
   await q.keyboard.press('Escape'); await q.goto(BASE + 'argus'); await q.waitForTimeout(600);

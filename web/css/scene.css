@@ -137,7 +137,7 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
  #scene{bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px))}
  .toast{bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + var(--s3))}
  .argus{width:96px}
- .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:45;display:grid;grid-template-columns:repeat(var(--slots,5),minmax(0,1fr));
+ .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:45;min-height:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 1px);display:grid;grid-template-columns:repeat(var(--slots,5),minmax(0,1fr));
   padding:0 max(env(safe-area-inset-right,0px),var(--s1)) env(safe-area-inset-bottom,0px) max(env(safe-area-inset-left,0px),var(--s1));
   background:rgb(8 17 24 / .95);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border-top:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(196,241,232,.1)}
 }

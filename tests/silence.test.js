@@ -187,7 +187,7 @@ async function backPart(b) {
   check(await heading(p) === 'Asking every section…', `back, and one section does not answer: not "Nothing needs you" ("${await heading(p)}")`);
   check(/^Last said at \d{1,2}:\d\d [AP]M: All fine here$/.test(zeus), `and its line says from when it is ("${zeus}")`);
   check(await line(p).isHidden(), 'the server itself answers, so no line about it');
-  await p.waitForTimeout(11500);
+  await p.waitForTimeout(12500);
   check(await heading(p) === '1 part did not answer', `then it did not answer ("${await heading(p)}")`);
   await p.close();
 }

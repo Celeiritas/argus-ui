@@ -20,7 +20,7 @@ os.environ.update(HOME=TMP, USERPROFILE=TMP, ARGUS_PLUGINS=os.path.join(TMP, 'pl
                   ARGUS_STATIC=STATIC, ARGUS_WATCH='0')
 _spec = importlib.util.spec_from_file_location('argus_ui_under_test', os.path.join(R, 'server', 'argus_ui.py'))
 a = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(a)
-a.state_for = lambda *_: {}                       # which tasks run does not matter here, so no systemctl is asked
+a.read_tasks = lambda: {}                       # which tasks run does not matter here, so no systemctl is asked
 
 def tearDownModule(): shutil.rmtree(TMP, ignore_errors=True)
 
@@ -71,6 +71,28 @@ class Addresses(unittest.TestCase):
                 self.assertLessEqual(len(bases), 1)
                 self.assertEqual(urljoin(urljoin(asked, bases[0] if bases else ''), css), mount + css)
 
+    def heading(self, path):
+        body = self.get(path)[2]; first = lambda tag: re.search(f'<{tag}[^>]*>(.*?)</', body)[1]
+        return first('h1'), first('title'), re.search('<body class="(.*?)">', body)[1]
+
+    def test_the_page_says_who_it_is_before_any_script(self):
+        # which section, at each address: 4.82.0, argus_ui.py head(). In a browser, for every section: tests/first_paint.test.js
+        for path, said in (('/argus/', ('LeafyGrove', 'Today · LeafyGrove', 'side today')), ('/argus', ('LeafyGrove', 'Today · LeafyGrove', 'side today')),
+                           ('/argus/argus', ('Argus', 'Argus · LeafyGrove', '')), ('/argus/hermes', ('Argus', 'Argus · LeafyGrove', '')),
+                           ('/argus/olympus', ('Olympus', 'Olympus · LeafyGrove', 'side play')), ('/argus/spartamelee/sub', ('Spartamelee', 'Spartamelee · LeafyGrove', 'side'))):
+            with self.subTest(path): self.assertEqual(self.heading(path), said)
+        # `tailscale serve --set-path /argus` cuts the mount off: Argus's page <base>/argus/argus arrives as /argus, Today as /
+        with unittest.mock.patch.object(a, 'SERVE_UID', 7), unittest.mock.patch.object(a.identity, 'connection_uid', lambda *_, **__: 7):
+            self.assertEqual((self.heading('/argus')[0], self.heading('/')[0]), ('Argus', 'LeafyGrove'))
+
+    def test_the_names_the_owner_gave_are_in_the_heading(self):
+        st = dict(a.state_for({'role': 'owner', 'person': None, 'name': ''}), title='A <b> & c', today={'tiles': {'names': {'spartamelee': 'Games', 'argus': 'Mine'}}})
+        for place, h1 in (('spartamelee', 'Games'), ('argus', 'Argus'), ('home', 'A &lt;b&gt; &amp; c')): self.assertIn(f'<h1>{h1}</h1>', a.page(st, place), 'never to a god')
+
+    def test_an_owners_address_tells_a_learner_nothing(self):
+        st = a.state_for({'role': 'learner', 'person': 'mia', 'name': 'Mia'}); self.assertEqual(st['words'], {'home': a.WORDS['home']})
+        for place in ('argus', 'hermes', 'spartamelee', 'olympus', 'phone'): self.assertEqual(a.page(st, place), a.page(st, 'home'), place)
+
     def test_a_file_nobody_has_is_not_the_page(self):
         for ext in ('css', 'js', 'png', 'svg', 'woff2', 'webp', 'json', 'map'):
             for p in (f'/argus/spartamelee/static/x.{ext}', f'/phone/x.{ext}?v=1', f'/poseidon/static/x.{ext}'):     # poseidon: a retired section, sent on to Today
@@ -84,7 +106,7 @@ class Addresses(unittest.TestCase):
         for p in ('/', '/argus/', '/argus/home', '/argus/argus', '/olympus', '/phone', '/spartamelee', '/spartamelee/v1.2', '/spartamelee/a.b/c'):
             with self.subTest(p=p):
                 code, ctype, body = self.get(p)
-                self.assertEqual((code, ctype), (200, 'text/html; charset=utf-8')); self.assertIn('<title>LeafyGrove</title>', body)
+                self.assertEqual((code, ctype), (200, 'text/html; charset=utf-8')); self.assertIn(' · LeafyGrove</title>', body)
 
     def part(self):
         # a server plugin called "part", as load_server_plugins() leaves one; each test gives it its get

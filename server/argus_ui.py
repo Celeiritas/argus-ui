@@ -8,6 +8,7 @@ from urllib.parse import urlsplit, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timedelta, timezone
 from email.utils import formatdate, parsedate_to_datetime
+from html import escape
 
 PORT = int(os.environ.get('ARGUS_PORT', 8095))
 BIND = os.environ.get('ARGUS_BIND', '127.0.0.1')        # this machine only (tailscale serve passes requests on); 0.0.0.0 only on purpose
@@ -46,6 +47,15 @@ PKEYS = [p[0] for p in PERSONAS]
 RENAMED = {str(k): v for k, v in (THEME.get('renamed_prefixes') or {}).items()
            if re.fullmatch(r'[a-z][a-z0-9]{0,31}', str(k)) and str(k) not in PKEYS and v in PKEYS}
 PAGES = ['olympus', 'home', 'phone']   # sections that are not agents: the Olympus playground, Home (docs/home.md), Phone alerts (docs/phone-alerts.md)
+# A section that belongs to a god is called by the god's name, and only that, everywhere: the bar, the strip, More, its tile, its
+# page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and whose
+# medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. `was`: the plain word it had
+# before 4.45.0, kept so a search (the next build) still finds "Watch", "Study", "Approvals", "Backups", "Playground". Sections
+# without a god (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0. The page gets these
+# in its state (core.js WORDS), so the heading the server writes and the names the page writes come from one table.
+WORDS = {'home': {'name': 'Today'}, 'argus': {'god': 'argus', 'name': 'Argus', 'was': 'Watch'}, 'mentor': {'god': 'mentor', 'name': 'Mentor', 'was': 'Study'},
+         'throne': {'god': 'zeus', 'name': 'Zeus', 'was': 'Approvals'}, 'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'was': 'Backups'},
+         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'was': 'Controllers'}, 'olympus': {'name': 'Olympus', 'was': 'Playground'}}
 # sections that changed their address: an old bookmark to <base>/pads lands on Controllers (renamed in 4.33.0); the agents the
 # 4.48.0 naming retired land where their work went (Heracles' workouts: Chiron; Hephaestus' workshop: Controllers, the section Daedalus names), the two
 # with no work on Today. A redirect only to a place that exists (an agent, a page or a plugin), and never over a plugin's id.
@@ -777,7 +787,7 @@ def state(reach=None):
     name = server_name()                  # once: now starts with exactly this, and now_name lets the page colour it (4.45.0)
     d = dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=jobs,
                 title=THEME.get('title', 'Argus'), subtitle=THEME.get('subtitle', 'tasks'),
-                personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS], renamed=RENAMED,   # old job prefixes: their agent now
+                personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS], words=WORDS, renamed=RENAMED,   # old job prefixes: their agent now
                 soon=THEME.get('coming_soon', []), links=links(), media=media(), now=now_line(jobs, ws, name), now_name=name,
                 quiet=sorted(quiet.quiet_sections()),     # the sections that never count as needing him (quiet.py); a learner's state has none
                 plugins=[plugin_view(p, reach) for p in ps], watch=ws, watch_ready=not WATCH_ON or watch.ready(),   # until its first round: the saved rows
@@ -804,6 +814,7 @@ def state_for(who, people_problem=None, reach=None):
     return dict(updated=datetime.now().strftime('%I:%M %p').lstrip('0'), jobs=[], watch=[], alerts=[], needs=[], links=[], soon=[],
                 title=THEME.get('title', 'Argus'), subtitle=THEME.get('subtitle', 'tasks'),
                 personas=[dict(key=k, name=n, domain=d) for k, n, d in PERSONAS if k in ids],
+                words={k: w for k, w in WORDS.items() if k == 'home' or k in ids},
                 plugins=[plugin_view(p) for p in ps], **me)
 
 def plugin_view(p, reach=None):
@@ -888,14 +899,42 @@ def thaw(u):
     del fz[u]; save_frozen(fz)
     return True, 'thawed'
 
+def word_of(st, id_, own=''):
+    """The name a section is called by, as wordOf() in web/js/core.js: its god's name in this theme, else the name the owner gave
+    it (never to a god's section), else its plain word, else its own."""
+    w, gods = st['words'].get(id_, {}), {p['key']: p['name'] for p in st['personas']}
+    if w.get('god') in gods: return gods[w['god']]
+    given = '' if id_ == 'home' or w.get('god') or id_ in gods else (st.get('today') or {}).get('tiles', {}).get('names', {}).get(id_)
+    return given or w.get('name') or own or id_
+
+def head(st, place):
+    """What stands at the top of a section's page before any script runs: (the body's classes, the tab's title, the heading, the
+    line under it as HTML, the medallion's address or ''). A line only the page can write, by the reader's clock or device, is kept free."""
+    free = '&nbsp;'
+    plug = next((p for p in st['plugins'] if p['id'] == place), None)
+    if plug or place == 'mentor':                        # Mentor is a god of the theme too: his section stays when his plugin did not start
+        plug = plug or {'name': '', 'subtitle': '', 'icon': '', 'agent': True}
+        god = next((p for p in st['personas'] if p['key'] == st['words'].get(place, {}).get('god')), None)
+        mark = f"plugins/{place}/{plug['icon']}" if plug['icon'] else f"static/icons/{god['key'] if god else place}.png" if god or plug['agent'] else ''
+        word = word_of(st, place, plug['name'])
+        return 'side', word, word, escape(god['domain'] if god else plug['subtitle']), mark
+    if place == 'home': return 'side today', word_of(st, 'home'), st['title'], free, ''
+    if place == 'phone': return 'side', 'Phone alerts', 'Phone alerts', free, ''
+    if place == 'olympus': return 'side play', word_of(st, 'olympus'), word_of(st, 'olympus'), 'Powers, weather, seasons', ''
+    return '', word_of(st, 'argus'), word_of(st, 'argus'), f"<b>{len(st['jobs'])}</b> tasks watched · updated {escape(st['updated'])}", ''
+
 PAGE = None
-def page(st, up=''):
+def page(st, place, up=''):
     # up: '../' for each folder level of the address asked for (web/index.html, the <!--UP--> marker)
     global PAGE
     if PAGE is None or os.environ.get('ARGUS_DEV'):
         PAGE = open(os.path.join(STATIC, 'index.html'), encoding='utf-8').read()
-    # "</" is escaped so text from a unit's Description can never close the <script> tag
-    return PAGE.replace('<!--UP-->', f'<base href="{up}">' if up else '').replace('/*STATE*/null', json.dumps(st).replace('</', '<\\/'))
+    if st['role'] != 'owner' and place not in [p['id'] for p in st['plugins']]: place = 'home'     # not hers: the page sends her to Today
+    classes, title, h1, line, mark = head(st, place)
+    fill = {'<!--UP-->': f'<base href="{up}">' if up else '', '<!--PLACE-->': classes, '<!--TITLE-->': escape(f"{title} · {st['title']}"), '<!--H1-->': escape(h1),
+            '<!--LINE-->': line, '<!--MARK-->': f' src="{escape(mark)}"' if mark else ' hidden',
+            '/*STATE*/null': json.dumps(st).replace('</', '<\\/')}     # "</" is escaped so text from a unit's Description can never close the <script> tag
+    return re.sub('|'.join(map(re.escape, fill)), lambda m: fill[m[0]], PAGE)
 
 # Only answer to this machine's own names, IP addresses and Tailscale names (blocks DNS-rebinding attacks),
 # plus anything listed in ARGUS_ALLOWED_HOSTS (comma separated).
@@ -1205,7 +1244,11 @@ class H(BaseHTTPRequestHandler):
             name = next(x['name'] for x in live if x['id'] == MOVED[pid])   # it shows "problem" in place of its list and "line" on Home, both true
             return self.out(json.dumps({'ok': False, 'moved': MOVED[pid], 'line': f'Now called {name}: reload this page',
                                         'problem': f'This section is now called {name}. Reload this page to open it.'}), 'application/json')
-        if p == '' or first in PKEYS or first in PAGES or first in ids: return self.out(page(state_for(self.who, self.people[2], self.own_reach()), '../' * p.count('/')))
+        if p == '' or first in PKEYS or first in PAGES or first in ids:
+            # Argus's page is <base>/argus: behind `tailscale serve --set-path /argus`, which cuts the mount off, it arrives as /argus,
+            # and anywhere else that is the mount itself (Today). The page looks at its own address and has the last word (core.js)
+            place = first or ('argus' if self.via_serve and self.path.split('?', 1)[0] == '/argus' else 'home')
+            return self.out(page(state_for(self.who, self.people[2], self.own_reach()), place, '../' * p.count('/')))
         return self.out('not found', 'text/plain', 404)
 
     EVENT_KEYS = ('id', 'at', 'kind', 'subject', 'title', 'body', 'url', 'level')

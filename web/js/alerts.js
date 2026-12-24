@@ -147,7 +147,7 @@ const phoneAlerts = (() => {
   const FALLBACK = {on: '[data-do="test"]', off: '[data-do="on"], #pstate-h', forget: '[data-do="forget"], #pothers-h', test: '[data-do="on"], #pstate-h', install: '#pstate-h'};
   function draw() {
     if (here !== 'phone') return;
-    // the line under the title follows the device too (render() writes the phone's words just before it calls show())
+    // the line under the title follows the device too
     const sub = $('#sub'); if (sub) sub.textContent = `What makes your ${THING} ${BUZZ}`;
     const s = state(), others = st && st.available;
     // where the sentence shows: its own panel, or the state panel when that panel is gone (turned off)

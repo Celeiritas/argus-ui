@@ -302,14 +302,9 @@ const sendersLook = () => $$('[data-sends]').forEach(b => {
 }, true));
 
 /* ---------- sections: one order for the phone's bottom bar, its More sheet and the wide screen's strip ---------- */
-// A section that belongs to a god is called by the god's name, and only that, everywhere: the bar, the strip, More, its tile,
-// its page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and
-// whose medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. `was`: the plain
-// word it had before 4.45.0, kept so a search (the next build) still finds "Watch", "Study", "Approvals", "Backups",
-// "Playground". Sections without a god (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0.
-const WORDS = {home: {name: 'Today'}, argus: {god: 'argus', name: 'Argus', was: 'Watch'}, mentor: {god: 'mentor', name: 'Mentor', was: 'Study'},
-  throne: {god: 'zeus', name: 'Zeus', was: 'Approvals'}, memory: {god: 'mnemosyne', name: 'Mnemosyne', was: 'Backups'},
-  controllers: {god: 'daedalus', name: 'Controllers', was: 'Controllers'}, olympus: {name: 'Olympus', was: 'Playground'}};
+// What each section is called (server/argus_ui.py WORDS): `god`, the theme's agent whose name and medallion it takes; `name`, the
+// name when the theme has no such agent; `was`, its plain word before 4.45.0, for a search (the next build).
+const WORDS = S?.words || {};
 // The owner's own Today (4.50.0, server/today.py, docs/home.md "Edit Today"): which tiles show, their order and names, Open's
 // links (shown, order, names, groups) and the sections that may remind him. Only his state carries it; a learner's page and
 // an older server get {} (the default layout).
@@ -584,7 +579,7 @@ function drawNav() {
   const open = more.find(e => e.on);   // you are on a place inside More: the More slot is the current one and names it
   put($('#tabs'), prim.map(tab).join('') + (more.length ? `<button class="tab more${open ? ' on' : ''}" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false"><span class="tabicon">${MORE_MARK}${badge(sumNeeds(more), 'tabcount')}</span><b>More</b>${open ? `<small>${esc(open.word)}</small><span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(sumNeeds(more))}</button>` : ''));
   $('#tabbar').style.setProperty('--slots', prim.length + (more.length ? 1 : 0));
-  fitRealms(); placeMarker();   // fitRealms fills the More sheet for whichever bar is showing
+  fitRealms(); showGoing(); placeMarker();   // fitRealms fills the More sheet for whichever bar is showing
 }
 // a section: a place of LeafyGrove or a section that opens elsewhere (Tactylos Studio); not Phone alerts, a media player or a link
 const isPlace = e => (!e.kind || e.section) && e.id !== 'phone';
@@ -620,14 +615,24 @@ function drawMore(strip) {
   // no second line naming the open page (only read out): it made More wider on that page alone, and the strip changed shape
   put(b, `${MORE_MARK}${badge(n, 'dot')}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}${needSay(n)}</span>`);
 }
-// the bar's marker sits over the current slot; arriving from another section it slides over from the slot you left (200 ms)
+// A press on the bar marks that place at once, while its page is on the way. When the browser brings this page back as it was
+// (Back), the marks are its own again.
+let going = '';
+const showGoing = () => going && [['#tabs', '#tabs .on'], ['#realms', '#realms .on,#realmMore.on']].forEach(([bar, marked]) => {
+  const to = $(`${bar} [data-id="${CSS.escape(going)}"]`);
+  if (to) { $$(marked).forEach(e => e.classList.remove('on')); to.classList.add('on'); }
+});
+document.addEventListener('click', e => { const a = e.target.closest('#tabs a,#realms a:not(.link)');
+  if (a && !e.defaultPrevented && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) { going = a.dataset.id; showGoing(); placeMarker(); } });
+addEventListener('pageshow', e => { if (e.persisted && going) { going = ''; drawn.tabs = drawn.realms = null; drawNav(); } });
+// the bar's marker sits over the current slot, and slides over from the one it was on, here or on the page you left (200 ms)
 function placeMarker() {
   const bar = $('#tabbar'), m = $('.tabmark', bar), on = bar.querySelector('.tab.on');
   if (!on || !bar.offsetWidth) { m.hidden = true; return; }
   m.hidden = false; const x = on.offsetLeft + on.offsetWidth / 2; m.style.left = x + 'px';
-  if (placeMarker.done) return; placeMarker.done = true;
-  let from = null; try { from = parseFloat(sessionStorage.getItem('elaia-tab')); sessionStorage.setItem('elaia-tab', String(x / bar.offsetWidth)); } catch (e) {}
-  if (from >= 0 && Math.abs(from * bar.offsetWidth - x) > 2 && !RM.matches) { placeMarker.slid = true; m.animate([{transform: `translateX(${from * bar.offsetWidth - x}px)`}, {transform: 'none'}], {duration: 200, easing: 'ease-out'}); }
+  let from = placeMarker.at; placeMarker.at = x / bar.offsetWidth;
+  try { from ??= parseFloat(sessionStorage.getItem('elaia-tab')); sessionStorage.setItem('elaia-tab', String(placeMarker.at)); } catch (e) {}
+  if (from >= 0 && Math.abs(from * bar.offsetWidth - x) > 2 && !RM.matches) m.animate([{transform: `translateX(${from * bar.offsetWidth - x}px)`}, {transform: 'none'}], {duration: 200, easing: 'ease-out'});
 }
 addEventListener('resize', () => requestAnimationFrame(placeMarker));
 // More: a sheet with the other places, the links to other pages and (on a phone) the sound switch. Esc, Close or a tap
@@ -646,26 +651,13 @@ function render() {
   // not know (here falls back to 'home'): that is not hers either.
   const unknown = SEG[0] !== '' && SEG[0] !== 'home' && here === 'home';
   if (role() !== 'owner' && (!LEARNER.includes(placeOf()) || unknown)) { location.replace(url('')); return; }
-  const me = S.personas.find(p => p.key === here), name = S.title || 'LeafyGrove';
-  const head = (h1, sub, title) => { $('.title h1').textContent = h1; $('#sub').textContent = sub; document.title = `${title} · ${name}`; };
-  if (plugin) {
-    // one title, the god's name (WORDS); under it what the god does in this theme (its domain), else the plugin's own subtitle
-    const g = WORDS[plugin.id]?.god, god = g && AGENT_KEYS.includes(g) ? g : null, word = wordOf(plugin.id, plugin.name);
-    head(word, (god && S.personas.find(p => p.key === god)?.domain) || plugin.subtitle || '', word);
-    $('#hero').hidden = !plugin.icon && !plugin.agent && !god;          // a plugin that took over an agent's section keeps the agent's icon
-    if (!$('#hero').hidden) $('#hero').src = plugin.icon ? url(`plugins/${plugin.id}/${plugin.icon}`) : `static/icons/${god || plugin.id}.png`;
-  } else if (here === 'home') {
-    head(name, home.greet().join(' · '), 'Today'); $('#hero').hidden = true;
-  } else if (here === 'phone') {
-    head('Phone alerts', 'What makes your phone buzz', 'Phone alerts'); $('#hero').hidden = true;
-  } else if (side && !onOlympus) {
-    head(wordOf(here, me.name), me.domain, wordOf(here, me.name));
-    $('#hero').src = `static/icons/${here}.png`;
-  } else if (onOlympus) {
-    head(wordOf('olympus'), 'Powers, weather, seasons', wordOf('olympus'));
-  } else {
-    const a = wordOf('argus'); $('.title h1').textContent = a; document.title = `${a} · ${name}`;
-    $('#sub').innerHTML = `<b>${S.jobs.length}</b> tasks watched · updated ${esc(S.updated)}`;
+  // The top of the page came with it (server/argus_ui.py head()). Here only what moves with the time: Today's greeting and Argus's
+  // count; with their names, because the address of Argus's page can reach the server as the address of Today (get() there)
+  if (here === 'home' || !side) {
+    const [h1, title] = here === 'home' ? [S.title || 'LeafyGrove', wordOf('home')] : [wordOf('argus'), wordOf('argus')];
+    $('.title h1').textContent = h1; document.title = `${title} · ${S.title || 'LeafyGrove'}`;
+    if (here === 'home') $('#sub').textContent = home.greet().join(' · ');
+    else $('#sub').innerHTML = `<b>${S.jobs.length}</b> tasks watched · updated ${esc(S.updated)}`;
   }
   drawNav(); askStatus(); drawModes();
   // the people file cannot be used (the server keeps its last good copy): one plain line for the owner, on Today and Watch only
@@ -836,7 +828,7 @@ function addStone(c) {
 const holding = () => $('.hold.holding,.hold[aria-busy],.hold.hold-armed');   // a button being held or armed (click twice): never redraw it
 // Every 15 s, after a press, and when the page is seen again (main.js). A page nobody sees asks for the state alone, about once a
 // minute, so that Argus still counts and chimes; it is drawn when it is seen again.
-let asked = 0, undrawn = false;                               // when the state was last asked for; a state came that nobody saw
+let asked = Date.now(), undrawn = false;                      // when the state was last asked for (it came with the page); a state came that nobody saw
 async function refresh() {
   const n = strikes, held = busy || holding(), from = Date.now(); let next, err;
   if (document.hidden) { missed = 0; if (from - asked < 50000) return; }

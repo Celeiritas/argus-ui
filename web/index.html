@@ -9,7 +9,7 @@
 <script>(function () { var b = document.querySelector('base') || document.head.appendChild(document.createElement('base')); b.href = /^\/argus(\/|$)/.test(location.pathname) ? '/argus/' : '/'; })();</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081118">
-<title>LeafyGrove</title>
+<title><!--TITLE--></title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="static/argus-192.png">
 <link rel="apple-touch-icon" href="static/argus-192.png">
@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="static/css/alerts.css?v=__V__">
 <!--THEME-COLORS-->
 </head>
-<body>
+<body class="<!--PLACE-->">
 <div id="scene" aria-hidden="true">
  <canvas id="lumina"></canvas>
  <svg class="stars" preserveAspectRatio="none" viewBox="0 0 1000 600" id="stars"></svg>
@@ -55,8 +55,9 @@
 <!-- what shows is old: from when and why, on every page (core.js mark()) -->
 <p class="silence" id="silence" role="status" hidden></p>
 <header>
- <img class="hero" id="hero" alt="">
- <div class="title"><h1>LeafyGrove</h1><div class="sub" id="sub"></div></div>
+ <!-- the server writes who this is, so the page is right before any script runs (argus_ui.py head()) -->
+ <img class="hero" id="hero" alt=""<!--MARK-->>
+ <div class="title"><h1><!--H1--></h1><div class="sub" id="sub"><!--LINE--></div></div>
  <div class="argus calm" id="argus" role="img" aria-label="Argus, the watchman">
   <img src="static/icons/argus.png" alt="">
   <span class="alarm" id="alarm" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zm-2 15a2 2 0 0 0 4 0" fill="#fff"/></svg><span id="alarmN"></span></span>
