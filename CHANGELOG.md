@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.85.0 — 2026-12-24
+
+One Search for everything: what is this, and where is it?
+
+- **Ctrl K on every page**, a Search button at the end of the bar, and the first row of More on a phone. It finds places, projects and the titles in Mnemosyne's library, at most five of each, with how many there are.
+- **By plain words too**: *approvals* finds Zeus, *backups* Mnemosyne, *email* Mail. Every result says in one line what it is for, and with nothing typed the window lists every place.
+- **It says what did not answer.** With Ariad-Node silent the places are still found, and *Nothing found* is only said when everything was looked at.
+- **/ goes to the room's own search field** where there is one, else to Search; in a text field it types a slash.
+- **A title opens in the library** at its own address (`memory?source=<id>`).
+- On a narrow bar one or two places more fold into More, to make room for the button. The order of the bar is as it was.
+- Tests: `tests/find.test.js` (words, keys, focus, no motion, late and missing answers, phone, e-ink), and titles by their words in `tests/library_test.py`.
+
 ## 4.84.0 — 2026-12-24
 
 What an outside review of 4.80 to 4.82 found. The worst: with Desktop / Game mode set up, a `systemctl` that hung made every page unreachable after a few minutes.
