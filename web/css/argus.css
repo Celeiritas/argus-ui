@@ -169,7 +169,7 @@ button.mode-seg{background:transparent}button.mode-seg:hover:not([disabled]){col
 .mode-note.bad::before{background:var(--bad)}   /* a switch that failed: the words say so in the note's own colour; a still red dot adds to them */
 @keyframes mode-busy{50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.mode-note.busy::before{animation:none}}   /* the dot stays still */
-.mute{margin-left:auto;align-self:center;color:var(--powder)}
+.mute{align-self:center;color:var(--powder)}
 /* Mentor / Practice (pattern: 3 Form - one card at a time, stats strip above) */
 .practice{max-width:760px}
 .decks{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s2) 0 var(--s3)}

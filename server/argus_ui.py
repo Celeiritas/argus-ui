@@ -50,13 +50,25 @@ RENAMED = {str(k): v for k, v in (THEME.get('renamed_prefixes') or {}).items()
 PAGES = ['olympus', 'home', 'phone']   # sections that are not agents: the Olympus playground, Home (docs/home.md), Phone alerts (docs/phone-alerts.md)
 # A section that belongs to a god is called by the god's name, and only that, everywhere: the bar, the strip, More, its tile, its
 # page heading (4.45.0, the owner: "I need it as the ONLY title"). `god`: the theme's agent whose name it takes (and whose
-# medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. `was`: the plain word it had
-# before 4.45.0, kept so a search (the next build) still finds "Watch", "Study", "Approvals", "Backups", "Playground". Sections
-# without a god (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0. The page gets these
-# in its state (core.js WORDS), so the heading the server writes and the names the page writes come from one table.
-WORDS = {'home': {'name': 'Today'}, 'argus': {'god': 'argus', 'name': 'Argus', 'was': 'Watch'}, 'mentor': {'god': 'mentor', 'name': 'Mentor', 'was': 'Study'},
-         'throne': {'god': 'zeus', 'name': 'Zeus', 'was': 'Approvals'}, 'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'was': 'Backups'},
-         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'was': 'Controllers'}, 'olympus': {'name': 'Olympus', 'was': 'Playground'}}
+# medallion a plugin without its own icon shows); `name`: the name when the theme has no such agent. Sections without a god
+# (Spartamelee, Ariad-Node, links) keep their own name; Controllers is Daedalus's since 4.48.0. For Search (web/js/find.js): `does`,
+# one line that says what it is for (without it, the plugin's subtitle), and `was`, the plain words it is found by, the name it had before
+# 4.45.0 first ("Watch", "Study", "Approvals", "Backups", "Playground"). The page gets these in its state (core.js WORDS), so the
+# heading the server writes and the names the page writes come from one table.
+WORDS = {'home': {'name': 'Today', 'does': 'What needs you now', 'was': ['Home', 'needs', 'news']},
+         'argus': {'god': 'argus', 'name': 'Argus', 'does': 'Is everything running? Tasks, programs, drives and devices', 'was': ['Watch', 'jobs', 'services', 'errors', 'failed', 'logs', 'status', 'restart', 'pause']},
+         'mentor': {'god': 'mentor', 'name': 'Mentor', 'does': 'Short lessons, and questions that help you remember them', 'was': ['Study', 'learn', 'cards', 'quiz', 'practice']},
+         'throne': {'god': 'zeus', 'name': 'Zeus', 'does': 'New versions that wait for your yes', 'was': ['Approvals', 'approve', 'deploys', 'updates', 'install', 'undo']},
+         'memory': {'god': 'mnemosyne', 'name': 'Mnemosyne', 'does': 'Your books and papers, and whether your backups are well', 'was': ['Backups', 'library', 'reading', 'research', 'files', 'snapshots', 'bin']},
+         'controllers': {'god': 'daedalus', 'name': 'Controllers', 'does': 'Which game controllers are connected, and how they do', 'was': ['Controllers', 'gamepads', 'joysticks', 'rumble']},
+         'olympus': {'name': 'Olympus', 'does': 'A playground: powers, weather and seasons', 'was': ['Playground', 'lightning', 'sky', 'trees']},
+         'phone': {'name': 'Phone alerts', 'does': 'What may buzz your phone, and which devices get it', 'was': ['notifications', 'push', 'messages', 'summary']},
+         'mail': {'does': 'Your inbox, to read only', 'was': ['email', 'letters', 'messages']},
+         'mealie': {'does': 'The meals and recipes of this week', 'was': ['food', 'dinner', 'cooking', 'shopping']},
+         'mnemosyne-wall': {'does': 'Your whole library on its shelves', 'was': ['books', 'papers', 'reading']},
+         'ariad-node': {'was': ['map', 'threads', 'tracker', 'boards', 'notes', 'ideas', 'decisions']},
+         'chiron': {'does': 'Your workouts and how they go', 'was': ['training', 'gym', 'exercise', 'fitness']},
+         'spartamelee': {'was': ['game', 'fighting']}}
 # sections that changed their address: an old bookmark to <base>/pads lands on Controllers (renamed in 4.33.0); the agents the
 # 4.48.0 naming retired land where their work went (Heracles' workouts: Chiron; Hephaestus' workshop: Controllers, the section Daedalus names), the two
 # with no work on Today. A redirect only to a place that exists (an agent, a page or a plugin), and never over a plugin's id.

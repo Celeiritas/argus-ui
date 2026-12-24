@@ -65,7 +65,7 @@ run(async b => {
   check(await ph.locator('.plugin-full').evaluate(e => e.getBoundingClientRect().height >= 36), 'phone: the full screen button keeps its hit area');
 
   // ---- server plugins: tests/plugin-fixtures/demo-server; one that fails to load: tests/plugin_skip_test.py ----
-  const s = await page(b);
+  const s = await page(b, 1920, 1080);   // narrower, its pill is folded into More
   await s.goto(BASE); await s.waitForTimeout(600);
   const spill = s.locator('#realms a.realm', {hasText: 'Demo Server'});
   check(await spill.count() === 1, 'server plugin: it has a pill in the section bar');

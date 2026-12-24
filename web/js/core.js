@@ -64,11 +64,11 @@ function muteLabel() { $$('#mute,#muteMore').forEach(b => b.textContent = soundO
 function fitRealms() {
   const bar = $('.realms'), pills = $$('#realms .realm'), mute = $('#mute');
   if (!pills.length) return;                                                  // drawNav() has not run yet
-  bar.classList.remove('compact', 'bare'); pills.forEach(p => p.classList.remove('over'));
+  bar.classList.remove('tight', 'compact', 'bare'); pills.forEach(p => p.classList.remove('over'));
   const strip = getComputedStyle(bar).display !== 'none'; drawMore(strip);   // a phone: the bottom bar and its More
   if (!strip || getComputedStyle(bar).flexDirection === 'column') return;    // the ultrawide rail is a column: room for all
   const first = pills[0], over = () => bar.scrollWidth > bar.clientWidth + 1 || mute.getBoundingClientRect().top >= first.getBoundingClientRect().bottom;
-  if (over()) bar.classList.add('compact'); if (over()) bar.classList.add('bare');
+  for (const less of ['tight', 'compact', 'bare']) if (over()) bar.classList.add(less);
   for (let i = pills.length - 1; i > 0 && over(); i--) if (!pills[i].classList.contains('on')) { pills[i].classList.add('over'); drawMore(true); }
 }
 let fitAt; addEventListener('resize', () => { cancelAnimationFrame(fitAt); fitAt = requestAnimationFrame(fitRealms); });
@@ -314,7 +314,7 @@ const sendersLook = () => $$('[data-sends]').forEach(b => {
 
 /* ---------- sections: one order for the phone's bottom bar, its More sheet and the wide screen's strip ---------- */
 // What each section is called (server/argus_ui.py WORDS): `god`, the theme's agent whose name and medallion it takes; `name`, the
-// name when the theme has no such agent; `was`, its plain word before 4.45.0, for a search (the next build).
+// name when the theme has no such agent; for Search (find.js) `does`, what it is for, and `was`, the plain words it is found by.
 const WORDS = S?.words || {};
 // The owner's own Today (4.50.0, server/today.py, docs/home.md "Edit Today"): which tiles show, their order and names, Open's
 // links (shown, order, names, groups) and the sections that may remind him. Only his state carries it; a learner's page and
@@ -747,8 +747,7 @@ const alertsFor = j => (S.alerts || []).filter(a => a.job === j.job || (j.base &
 // alerts with no task card; an alert the server made from a check is shown as that check's row instead (checkRow)
 const loneAlerts = () => (S.alerts || []).filter(a => !S.jobs.some(j => alertsFor(j).includes(a)) && !(S.watch || []).some(w => a.file === 'watch-' + w.id));
 function sectionName(id) {
-  if (WORDS[id]) return wordOf(id);
-  return (S.personas.find(p => p.key === id) || PLUGINS.find(p => p.id === id) || {name: id === 'olympus' ? 'Olympus' : id}).name;
+  return wordOf(id, (S.personas.find(p => p.key === id) || PLUGINS.find(p => p.id === id))?.name);
 }
 function since(t) {
   const d = new Date(t); if (!t || isNaN(d)) return '';

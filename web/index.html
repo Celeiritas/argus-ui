@@ -51,9 +51,9 @@
  <div class="fog"></div>
 </div>
 <!-- The strip on wider screens: the sections that fit (Tactylos Studio too: a links.json "section"), then More (the sections
-     that did not fit, the media, the other pages and Settings: the same sheet as the phone's More), the weather and Mute sounds.
+     that did not fit, the media, the other pages and Settings: the same sheet as the phone's More), the weather, Search and Mute sounds.
      core.js fitRealms() / drawMore(), docs/home.md "One way to each place". -->
-<div class="realms" role="navigation" aria-label="Sections"><span id="realms" style="display:contents"></span><button class="realm more" id="realmMore" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false" hidden></button><span class="wx" id="wxText"></span><button class="mute" id="mute" type="button">Mute sounds</button></div>
+<div class="realms" role="navigation" aria-label="Sections"><span id="realms" style="display:contents"></span><button class="realm more" id="realmMore" type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false" hidden></button><span class="ends"><span class="wx" id="wxText"></span><button class="findbtn" id="findOpen" type="button" aria-haspopup="dialog" aria-controls="find" aria-keyshortcuts="Control+K"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5.5 5.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button><button class="mute" id="mute" type="button">Mute sounds</button></span></div>
 <!-- what shows is old: from when and why, on every page (core.js mark()) -->
 <p class="silence" id="silence" role="status" hidden></p>
 <header>
@@ -102,6 +102,7 @@
 <nav class="tabbar" id="tabbar" aria-label="Sections"><span class="tabmark" aria-hidden="true" hidden></span><span id="tabs" style="display:contents"></span></nav>
 <dialog id="moreSheet" class="sheet" aria-labelledby="moreH"><div class="sheet-in">
  <div class="sheet-head"><h2 id="moreH">More</h2><button type="button" id="moreClose">Close</button></div>
+ <ul class="sheetlist" id="moreFind"><li><button type="button" class="srow" id="findMore" aria-haspopup="dialog" aria-controls="find"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="#1C2127" stroke="#A7B6C4" stroke-width="1.5"/><path d="M21 21l5.5 5.5M22.5 16.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0z" fill="none" stroke="#C9A36A" stroke-width="2" stroke-linecap="round"/></svg><span><b>Search</b><small>Places, projects, books and papers</small></span></button></li></ul>
  <ul class="sheetlist" id="moreList" aria-label="Sections"></ul>
  <h3 id="moreMediaH">Media</h3><ul class="sheetlist" id="moreMedia" aria-labelledby="moreMediaH"></ul>
  <h3 id="moreAwayH">Other pages</h3><ul class="sheetlist" id="moreAway" aria-labelledby="moreAwayH"></ul>
@@ -112,6 +113,13 @@
   <li id="moreWall"><button type="button" class="srow" id="wallOpen">Wallpaper</button></li>
   <li id="moreEdit"><button type="button" class="srow" id="editToday">Edit Today</button></li>
  </ul>
+</div></dialog>
+<!-- Search (web/js/find.js, docs/home.md "Search"): Ctrl K, its button on the strip, the first row of More -->
+<dialog id="find" class="sheet findsheet" aria-labelledby="findH"><div class="sheet-in">
+ <div class="sheet-head"><h2 id="findH">Search</h2><button type="button" id="findClose">Close</button></div>
+ <input id="findField" type="text" role="combobox" aria-labelledby="findH" aria-expanded="false" aria-controls="findList" aria-autocomplete="list" maxlength="100" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A place, a project, a title">
+ <p id="findSay" role="status"></p>
+ <div id="findList" role="listbox" aria-label="Results"></div>
 </div></dialog>
 <dialog id="wallSheet" class="sheet wallsheet" aria-labelledby="wallH"><div class="sheet-in"></div></dialog>
 <div id="flash"></div><div id="fx"></div>
@@ -133,5 +141,6 @@
 <script src="static/js/devices.js?v=__V__"></script>
 <script src="static/js/home.js?v=__V__"></script>
 <script src="static/js/today-edit.js?v=__V__"></script>
+<script src="static/js/find.js?v=__V__"></script>
 <script src="static/js/main.js?v=__V__"></script>
 </body></html>

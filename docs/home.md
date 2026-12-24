@@ -118,7 +118,7 @@ The owner's decisions (2026-11-16) replace *Sections or Open* (4.45.0): **the ba
   right after Zeus, with the opens-elsewhere mark (`LINK_MARK`) and read out as "…, opens another page"; on a narrow strip it
   stays on the bar while the later sections fold into More. On a phone it is the last row of More's sections. It never takes the bar's "you are here" (it leaves
   LeafyGrove). Its name is `links.json`'s `name` (or the owner's name for it in Edit Today); the repository never holds it.
-- **More**, top to bottom (`#moreSheet`, `drawMore()` in `web/js/core.js`):
+- **More**, top to bottom (`#moreSheet`, `drawMore()` in `web/js/core.js`), after **Search** (below), its first row:
   1. the sections the bar leaves out (a phone: every one but Today, Argus, Mentor and Zeus; a computer: the pills folded off
      the strip), each with its mark, its name, its live line (12 px; `placeLine()`: "All 6 tasks well · 1 known", a status
      line, a version) and its count when it needs you (gold; red on Argus);
@@ -195,7 +195,7 @@ name comes from the theme's agent (`WORDS` in `server/argus_ui.py`; `word_of()` 
 the bar and the rows), so another theme's god names it there. Sections with
 no god keep their own name (Spartamelee, Ariad-Node, the links). Buttons stay verb-first ("Open
 Argus"). Addresses and ids do not change (`/watch`, `throne`, `memory`); the plain words of before (Watch, Study, Approvals,
-Backups, Playground) are kept in `WORDS` as `was`, for the search the next build adds.
+Backups, Playground) are kept in `WORDS` as `was`, and Search finds a place by them.
 - **On a phone (under 600 px)**: a bar at the bottom edge, in thumb reach, with five slots: Today, Argus, Mentor, Zeus and
   **More**. More opens a sheet from the bottom with every other place, the media, the links ("Other pages") and Settings
   (4.54.0, "One way to each place" above);
@@ -203,8 +203,8 @@ Backups, Playground) are kept in `WORDS` as `was`, for the search the next build
   is the current one and names it. The bar keeps clear of the phone's own gesture bar (`env(safe-area-inset-bottom)`), and
   the page and the scene end above it, so nothing hides behind it.
 - **Wider screens**: the same places as a strip across the top (a rail down the left on an ultrawide, docs/ui-plan.md §14),
-  ending in **More** and Mute sounds. The strip is always one row inside the screen (4.44.0): when the places do not fit (a
-  laptop, a phone on its side), the pills first drop their second line (a link's or a coming one's; still read out), then the weather goes, then the last
+  ending in **More**, then **Search** and Mute sounds. The strip is always one row inside the screen (4.44.0): when the places do not
+  fit (a laptop, a phone on its side), Search first drops its *Ctrl K*, then the pills drop their second line (a link's or a coming one's; still read out), then the weather goes, then the last
   pills fold into More, never Today or the place you are on; widen the window and they come back. Nothing scrolls sideways and
   nothing passes under Mute. More here holds the folded places, the media, the links to other pages and Settings (**Phone
   alerts**, Wallpaper, Edit Today), so Phone
@@ -226,6 +226,23 @@ Backups, Playground) are kept in `WORDS` as `was`, for the search the next build
   not come after 5 seconds (you stopped it), the place you are on is marked again.
 - **Motion with meaning**: a section arrives with a 200 ms fade; when you press another section, the bar's gold marker slides
   over from the slot you leave (200 ms); the More sheet slides up (200 ms). Under reduced motion none of it moves.
+
+## Search (4.85.0)
+One window finds everything (`web/js/find.js`), for the owner: **Ctrl K** on every page, the button at the end of the strip, the first row of More.
+- **What it finds**, at most five of a kind, with how many there are: *Places* (every section, More's players and links, each
+  agent's own page of tasks, Ariad-Node's pages), *Projects* (Ariad-Node's tracker, the archive too) and *Books and papers*
+  (titles in Mnemosyne's catalog, `api/memory/library/catalog?title=`).
+- **Each result says in one line what it is.** A section's line is `does` in `WORDS` (`server/argus_ui.py`), else its plugin's
+  `subtitle`; a project's is its next step. With nothing typed the window lists every place, to read what each is for.
+- **Plain words.** A place is found by its name, by the words in `was` (*approvals* finds Zeus, *backups* Mnemosyne) and by its
+  line. Each word typed has to begin a word there; a match in the name comes first. A new section gets its words in `WORDS`.
+- **What did not answer is said** (*Ariad-Node did not answer, so its pages and projects are not here.*), and *Nothing found*
+  only when everything was looked at. The places need no server.
+- **/** goes to the room's own search field where there is one (`input[type=search]` in the page), else to Search. In a text
+  field it types a slash, and a section that uses the key itself keeps it.
+- **Keys**: up and down choose, Enter opens, Escape closes and gives the keyboard back to where it was. The window opens
+  without motion, and its field stands still while the results change.
+- A title opens in Mnemosyne's section (`memory?source=<id>`): that one work, with its details.
 
 ## Who sees what
 `role()` in `core.js` reads `role` from the server's state: `owner` sees every place; `learner` sees Today and Mentor only

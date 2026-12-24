@@ -51,7 +51,7 @@ body.side:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opa
 #wx{position:absolute;inset:0;width:100%;height:100%}
 #scene .fog{position:absolute;left:-10%;right:-10%;bottom:var(--gh);height:45%;opacity:0;background:linear-gradient(transparent,#8e9aa633 40%,#8e9aa64d);transition:opacity var(--t4)}#scene[data-sky=fog] .fog{opacity:1;animation:drift 40s ease-in-out infinite alternate}
 main{padding-bottom:220px!important}   /* the end of every page opens onto the grass and trees */
-.wx{color:var(--powder);font-size:var(--fs-meta);margin-left:auto;white-space:nowrap}.realms .wx + .mute{margin-left:var(--s2)}
+.wx{color:var(--powder);font-size:var(--fs-meta);white-space:nowrap}
 @media (max-width:767.98px){.wx{display:none}#scene .olympus{height:34vh}#scene{--gh:84px}}
 /* argus eyes: each eye covers the one painted on the medallion, so a blink never shows a second eye behind */
 .argus .ball{transform-box:fill-box;transform-origin:center;transition:transform var(--t2) ease-out,opacity var(--t1)}
@@ -89,11 +89,17 @@ button.realm{font:inherit;font-weight:400;background:none;text-align:left}   /* 
 .realm .dot{position:absolute;left:46px;transform:translateX(-100%);top:0;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:var(--bolt);color:#1C2127;font-size:var(--fs-meta);font-weight:600;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--night)}
 .realm:has(>.dot)>span:not(.dot){transform:translateX(var(--s1))}   /* room for a count: moved, not widened, so the strip keeps one shape whether a count shows or not (into the pill's 12 px right padding) */
 .realm[data-id=argus] .dot{background:#C93030;color:#fff}   /* red: something failed; gold: something waits for you */
-.realms .mute{margin-left:auto}
+/* the end of the strip: the weather, Search and Mute sounds. Search loses its keys first when room is short (.tight), and its word on a narrow screen */
+.ends{display:flex;align-items:center;gap:var(--s2);margin-left:auto}
+.findbtn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2)}
+.findbtn svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.findbtn kbd{border:0;padding:0;font-weight:400;color:var(--powder)}
+.realms.tight .findbtn kbd{display:none}@media (hover:none){.findbtn kbd{display:none}}
+@media (max-width:999.98px){.findbtn span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 /* too many sections for one row (fitRealms in core.js): second lines hidden but still read out, then the weather, then
    the last pills fold into More (.over); the strip never scrolls sideways (4.44.0) */
 .realms.compact .realm small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.realms.bare .wx{display:none}.realms.bare .wx + .mute,.realms .wx[hidden] + .mute{margin-left:auto}   /* [hidden]: on Today (core.js) */
+.realms.bare .wx{display:none}
 header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{grid-area:argus}.tools{grid-area:tools}
 .hero{grid-area:hero;display:none;width:clamp(96px,min(10vw,20vh),240px);aspect-ratio:1;justify-self:center}
 .side header{grid-template-areas:"title hero argus"}.side .hero{display:block}.side .tools,.side nav.chips{display:none}
@@ -122,8 +128,8 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
  body{padding-left:var(--rail)}
  .realms{position:fixed;z-index:40;left:0;top:0;bottom:0;width:var(--rail);flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:var(--s1);padding:var(--s4) var(--s2);overflow-y:auto;border-bottom:0;border-right:1px solid var(--line);background:rgb(8 17 24 / .88);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
  .realm{border-radius:12px}
- .realms .wx{margin:auto 0 0;padding:0 var(--s2);white-space:normal}
- .realms .mute,.realms .wx + .mute{margin:var(--s2) 0 0}.realms .wx[hidden] + .mute{margin:auto 0 0}}
+ .ends{margin:auto 0 0;flex-direction:column;align-items:stretch}.ends .mute{align-self:stretch}
+ .realms .wx{padding:0 var(--s2);white-space:normal}}
 /* short screens (a phone on its side): Argus shrinks so a task shows on the first screen */
 @media (max-height:500px) and (orientation:landscape){.argus{width:96px}.side .argus{width:56px}.hero{width:96px}}
 /* a phone (under 600 px): the sections move to a bar at the bottom, in thumb reach (Today, Watch, Study, Approvals, More), and the
@@ -178,6 +184,19 @@ button.srow:hover,a.srow:hover{background:var(--slate)}
 /* a wider screen: the strip's More opens the same sheet as a small window in the middle; the strip keeps its own Mute */
 @media (min-width:600px){dialog.sheet{margin:auto;width:min(440px,calc(100vw - 2 * var(--s4)));max-height:80dvh;border-radius:12px;border-bottom:1px solid var(--line)}
  .setlist .setmute{display:none}}
+/* Search (find.js): a window from the top, so its field stands still while the results under it come and go, and a phone's keyboard
+   covers none of it; it opens without motion. The list scrolls, not the window */
+dialog.findsheet{margin:0 auto auto;border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;overflow:hidden}
+dialog.findsheet[open]{animation:none}
+.findsheet .sheet-in{display:flex;flex-direction:column;box-sizing:border-box;max-height:inherit;padding-top:max(var(--s3),env(safe-area-inset-top,0px))}
+#findField{flex:none;box-sizing:border-box;width:100%;min-height:48px;padding:0 var(--s3);font:inherit;font-size:var(--fs-body);color:var(--snow);background:var(--night);border:1px solid var(--frost);border-radius:8px}
+#findField::placeholder{color:var(--frost);opacity:1}
+#findField:focus-visible,.findbtn:focus-visible{outline:2px solid var(--powder);outline-offset:2px}
+#findSay{flex:none;min-height:1.4em;margin:var(--s2) 0 0;font-size:var(--fs-sec);line-height:1.4}
+#findList{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#findList .srow{min-height:52px}#findList b{overflow-wrap:anywhere}
+#findList small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+@media (min-width:600px){dialog.findsheet{margin-top:min(12dvh,120px);width:min(600px,calc(100vw - 2 * var(--s4)));max-height:76dvh;border-top:1px solid var(--line);border-radius:12px}}
 /* Settings > Wallpaper (4.72.0, wallpaper-panel.js): the backdrop stays clear, so the wallpaper changes live behind the
    panel; a phone gets a low sheet (its top at 48 % of the screen or lower), a wider screen a panel down the right edge.
    The panel itself is solid (its words never sit on the picture), and while it is open the page fades back
