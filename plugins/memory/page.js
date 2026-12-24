@@ -434,6 +434,15 @@
       if (more) $('#lib-results').insertAdjacentHTML('beforeend', content); else { $('#lib-results').innerHTML = content; }
       wire();
     }
+    // An address from LeafyGrove's Search (web/js/find.js): that one work, opened.
+    async function one(id) {
+      const seq = ++request; bin.count();
+      $('#lib-heading').textContent = 'From your search'; status('Loading this work…');
+      const r = await api.get('library/source?id=' + encodeURIComponent(id));
+      if (seq !== request || !el.isConnected) return;
+      if (!r.ok) { status(r.status === 404 ? 'This work is no longer in the library.' : 'Could not load this work. Reload the page to try again.'); return; }
+      $('#lib-results').innerHTML = item(r.data, false); status(''); wire(); el.querySelector('.lib-source').open = true;
+    }
     $('#lib-search').addEventListener('submit', event => { event.preventDefault(); load(false); });
     $('#lib-browse').addEventListener('click', () => load(true));
     $('#lib-more').addEventListener('click', () => load(true, true));
@@ -449,7 +458,7 @@
     vibrateBox.checked = eink.settings().vibrate; linkPrefs(); document.addEventListener('leafy-eink', linkPrefs);
     vibrateBox.addEventListener('change', () => { $('#lib-settings-say').textContent = eink.save({vibrate: vibrateBox.checked}) ? '' : 'This browser could not keep the setting; it applies until you leave.'; linkPrefs(); });
     for (const id of ['#lib-kind', '#lib-collection', '#lib-health']) $(id).addEventListener('change', () => load(id === '#lib-health' ? true : browsing));
-    home();
+    const asked = new URLSearchParams(location.search).get('source'); if (asked) one(asked); else home();
   }
 
   // Mnemosyne's bin (4.73.0, docs/mnemosyne-bin.md): new files wait here until a sorter (Claude, Codex, Antigravity or a

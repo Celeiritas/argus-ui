@@ -444,11 +444,12 @@ def collections(path):
     finally: c.close()
 
 
-def catalog(path, kind='', collection='', health='', offset=0):
+def catalog(path, kind='', collection='', health='', offset=0, title=''):
     c = connect(path)
     if c is None: return dict(configured=False, sources=[], total=0, totals={}, collections=[])
     try:
         where, args = filters(kind, collection, health)
+        for w in re.findall(r'\w+', title)[:30]: where += " AND s.title LIKE ? ESCAPE '!'"; args.append('%' + w.replace('_', '!_') + '%')     # every word, anywhere in the title
         total = c.execute('SELECT count(*) FROM sources s WHERE ' + where, args).fetchone()[0]
         rows = c.execute('SELECT s.* FROM sources s WHERE ' + where + ' ORDER BY title COLLATE NOCASE,id LIMIT 30 OFFSET ?', args + [offset]).fetchall()
         totals = dict(c.execute('SELECT health,count(*) FROM sources WHERE active=1 GROUP BY health').fetchall())
@@ -581,7 +582,7 @@ def api(path, query, ctx):
         if path == 'library/catalog':
             offset = int(q('offset', '0'))
             if not 0 <= offset <= 100000: raise ValueError('Invalid page')
-            return 200, catalog(db, q('kind'), q('collection'), q('health'), offset)
+            return 200, catalog(db, q('kind'), q('collection'), q('health'), offset, q('title')[:300])
         if path == 'library/search': return 200, search(db, q('q'), q('kind'), q('collection'))
         if path == 'library/source':
             d = source(db, q('id'), q('revision'))

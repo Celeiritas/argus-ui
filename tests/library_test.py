@@ -26,6 +26,14 @@ class LibraryTest(unittest.TestCase):
 
     def publish(self): return lib.publish(self.db, self.m, self.root)
 
+    def test_the_catalog_finds_a_title_by_its_words(self):
+        for key, title in (('three', 'Study of a snake_case name'), ('four', 'Study of a snake case name')): self.m['sources'].append(dict(self.m['sources'][1], key=key, title=title))
+        self.publish()
+        def found(title): d = lib.catalog(self.db, title=title); self.assertEqual(d['total'], len(d['sources'])); return [s['title'] for s in d['sources']]
+        self.assertEqual(found('STUDY touch'), ['Touch study'], 'every word, in any order')
+        self.assertEqual(found('learn'), ['Own learning'], 'a word begun'); self.assertEqual(found('snake_case'), ['Study of a snake_case name'], 'as it is typed')
+        self.assertEqual(found('touch learning'), []); self.assertEqual(len(found('')), 4); self.assertEqual(len(found('%')), 4, 'no word in it: no filter')
+
     def test_reader_preserves_exact_text_and_pinned_retired_revision(self):
         text = '# Heading\n\n  Indented <script>alert(1)</script>\n' + 'x' * 13000
         (self.root / 'note.txt').write_bytes(text.encode('utf-8'))
