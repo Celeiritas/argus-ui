@@ -43,7 +43,12 @@ leafy.register('mnemosyne-wall', (() => {
     return null;
   }
 
+  // e-ink mode went on or off: a library that shows is asked for the other look
+  let asked = 0, again = () => {};
+  document.addEventListener('leafy-eink', () => again());
+
   function renderSetup(el, api, errText) {
+    again = () => {};
     const body = el.querySelector('.mw-body');
     const sum = el.querySelector('.mw-sum');
     const acts = el.querySelector('.mw-acts');
@@ -60,6 +65,7 @@ leafy.register('mnemosyne-wall', (() => {
   }
 
   function renderMounted(el, api, target) {
+    again = () => renderMounted(el, api, target);
     const body = el.querySelector('.mw-body');
     const sum = el.querySelector('.mw-sum');
     const acts = el.querySelector('.mw-acts');
@@ -91,8 +97,6 @@ leafy.register('mnemosyne-wall', (() => {
     };
   }
 
-  document.addEventListener('leafy-eink', () => again());      // e-ink mode went on or off: the library is asked for the other look
-  let asked = 0, again = () => {};
   async function draw(el, api, force) {
     // Never disturb a live mounted iframe across argus-ui's 15 s refresh cycle.
     if (!force && el.querySelector('iframe.mw-frame')) return;
@@ -113,7 +117,7 @@ leafy.register('mnemosyne-wall', (() => {
       renderSetup(el, api, '');
       return;
     }
-    again = () => renderMounted(el, api, target); again();
+    renderMounted(el, api, target);
   }
 
   return {

@@ -88,6 +88,13 @@ run(async b => {
     check(tabHref === 'http://127.0.0.1:18443/' && await p.locator('.mw iframe.mw-frame').count() === 0
       && await p.locator('.mw .mw-inline').count() === 1,
       `tab mode with own origin opens http://127.0.0.1:18443/ with Embed here option (${tabHref})`);
+    // what shows now is what e-ink mode draws again: the library opened here stays open, and a setting that broke stays told
+    const turn = on => p.evaluate(on => eink.save({eink: on}), on);
+    await p.locator('.mw .mw-inline').click(); await turn('on');
+    check(await frame.count() === 1 && /surface=eink$/.test(await frame.getAttribute('src')), 'e-ink mode leaves the library open that was opened with Embed here'); await turn('auto');
+    await p.reload(); await p.locator('.mw .mw-card').waitFor(); writeCfg({mode: 'tab'});
+    await p.evaluate(() => refresh()); await p.locator('.mw .empty').waitFor({timeout: 5000}); await turn('on');
+    check(await p.locator('.mw .empty').count() === 1, 'and the setup text stays when the address is gone'); await turn('auto');
 
     // 5. XSS text escaping on error message
     const xss = await page(b);
