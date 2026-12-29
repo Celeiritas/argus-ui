@@ -3,7 +3,7 @@
 // jumps when the scripts arrive (core.js comes late here, as on a slow link), and a press on the bar marks the place at once.
 const {BASE, check, page, noOverflow, atRest, run} = require('./lib');
 const PLACES = {'': 'LeafyGrove', argus: 'Argus', hermes: 'Argus', mentor: 'Mentor', throne: 'Zeus', memory: 'Mnemosyne', controllers: 'Daedalus', olympus: 'Olympus', phone: 'Phone alerts',
-  mail: 'Mail', mealie: 'Mealie', 'mnemosyne-wall': "Mnemosyne's Library", 'demo-server': '', spartamelee: ''};     // '': whatever the test plugin calls itself
+  mail: 'Mail', mealie: 'Mealie', 'mnemosyne-wall': 'Mnemosyne', 'demo-server': '', spartamelee: ''};     // '': whatever the test plugin calls itself
 // what a reader sees at the top: the words and the medallion that show, and the layout they stand in
 const top = p => p.evaluate(() => { const h = document.getElementById('hero'), seen = e => !!e.getClientRects().length;
   return {title: document.title, h1: document.querySelector('.title h1').textContent, line: document.getElementById('sub').textContent.replace(/updated .*/, ''),

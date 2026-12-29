@@ -75,11 +75,16 @@ async function hands(b) {
     check(/^Hold… 3$/.test(await held.innerText()) && !await held.locator('.hold-ring').isVisible(), `a button to hold counts in words, with no gap for the ring that is not drawn ("${await held.innerText()}")`); await p.mouse.up();
     await p.goto(BASE + 'argus'); await p.locator('.tblock').first().waitFor(); await atRest(p); await p.waitForTimeout(600);
     check((await unreadable(p)).length === 0 && (await moving(p)).length === 0, `and on Argus's page ${[...await unreadable(p), ...await moving(p)].slice(0, 6).join(' | ')}`); await shot(p, 'eink-trouble');
-    // the button that leads back to the trouble lies over the cards while the page is scrolled
+    // The compact overview can fit the entire list. Expand the tasks and use
+    // a shorter window so the alarm actually leaves the screen.
+    if (await p.locator('#tasksToggle').isVisible()) await p.locator('#tasksToggle').click();
+    await p.setViewportSize({width:1072, height:720});
+    await atRest(p);
     const back = p.locator('#satEdge'); let shows = false;
     for (let y = 300; y <= 1500 && !shows; y += 150) { await p.evaluate(y => scrollTo(0, y), y); await p.waitForTimeout(250); shows = await back.isVisible(); }
     check(shows && await back.evaluate(e => getComputedStyle(e).backgroundColor) === 'rgb(255, 255, 255)', `"See what needs a look" covers what it lies over (${shows ? await back.evaluate(e => getComputedStyle(e).backgroundColor) : 'it never showed'})`);
     await shot(p, 'eink-back'); await p.evaluate(() => scrollTo(0, 0));
+    await p.setViewportSize({width:1072, height:1448});
     // a power in his hand: the next tap on a card uses it, so the page must say so for as long as it lasts
     await p.locator('#medusaHome').click(); const tool = p.locator('#medusaHome[aria-pressed=true]'); await tool.waitFor();
     const ring = await tool.evaluate(e => { const s = getComputedStyle(e), h = getComputedStyle(e.querySelector('.hint')); return {width: parseFloat(s.outlineWidth), colour: s.outlineColor, words: h.color, under: h.backgroundColor}; });

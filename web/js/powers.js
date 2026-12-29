@@ -19,9 +19,34 @@ function flyTo(el, x, y, w, ms = 200, easing = 'ease-out') {
   return anim.finished.catch(() => {});
 }
 function cardAt(x, y, tool) { const el = document.elementFromPoint(x, y), c = el && el.closest('.card'); return usable(tool, c) ? c : null; }
+// While a power is held near an edge, the task under the pointer can change
+// even when the pointer stays still. Never treat a browser cancellation as a drop.
+function aimPower() {
+  const {name, x, y, over} = drag;
+  const c = cardAt(x, y, name) || sceneTarget(name, x, y);
+  if (c === over) return;
+  over?.classList.remove('target'); c?.classList.add('target');
+  if (c) haptic.tick();
+  drag.over = c;
+  if (name === 'medusa') TOOLS[name].el.classList.toggle('awake', !!c);
+}
+function scrollPower(t) {
+  if (!drag?.moved) return;
+  drag.frame = 0;
+  const bottom = innerHeight - $('#tabbar').offsetHeight;
+  const speed = Math.min(1, Math.max(0, (drag.y - bottom + 48) / 48))
+              - Math.min(1, Math.max(0, (48 - drag.y) / 48));
+  if (!speed) { drag.lastScroll = 0; return; }
+  const before = scrollY, elapsed = drag.lastScroll ? Math.min(40, t - drag.lastScroll) : 16;
+  drag.lastScroll = t;
+  scrollBy(0, Math.sign(speed) * Math.ceil(Math.abs(speed) * elapsed * .6));
+  if (before === scrollY) return;
+  aimPower();
+  drag.frame = requestAnimationFrame(scrollPower);
+}
 Object.entries(TOOLS).forEach(([name, T]) => {
   T.home.addEventListener('pointerdown', e => {
-    if (busy || e.button > 0) return; T.home.setPointerCapture(e.pointerId);
+    if (busy || drag || e.button > 0) return; T.home.setPointerCapture(e.pointerId);
     drag = {name, id: e.pointerId, over: null, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, trail: []};
   });
   T.home.addEventListener('pointermove', e => {
@@ -31,13 +56,19 @@ Object.entries(TOOLS).forEach(([name, T]) => {
     if (!drag.moved) { drag.moved = true; disarm(); if (name === 'bolt') shot = newShot(e.clientX, e.clientY); else T.el.classList.add('floating'); }
     if (name === 'bolt') { place(shot, e.clientX, e.clientY, 56); drag.trail.push([performance.now(), e.clientX, e.clientY]); if (drag.trail.length > 8) drag.trail.shift(); }
     else place(T.el, e.clientX, e.clientY, T.size);
-    const c = cardAt(e.clientX, e.clientY, name) || sceneTarget(name, e.clientX, e.clientY);
-    if (c !== drag.over) { drag.over?.classList.remove('target'); c?.classList.add('target'); if (c) haptic.tick(); drag.over = c; if (name === 'medusa') T.el.classList.toggle('awake', !!c); }
+    aimPower();
+    if (!side && !drag.frame) drag.frame = requestAnimationFrame(scrollPower);
   });
-  const end = () => {
-    if (!drag || drag.name !== name) return; const drag0 = drag, {over: c, moved} = drag; c?.classList.remove('target'); drag = null;
+  const end = e => {
+    if (!drag || drag.name !== name || drag.id !== e.pointerId) return;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    const drag0 = drag, {over: c, moved} = drag; c?.classList.remove('target'); drag = null;
     if (!moved) return;                                                      // it was a click: the click handler arms it
     justDragged = true; setTimeout(() => justDragged = false, 50);
+    if (e.type !== 'pointerup' || !live.ok || (c?.classList.contains('card') && cardAt(e.clientX, e.clientY, name) !== c)) {
+      if (name !== 'bolt') return sendHome(name);
+      const b = shot; shot = null; return fizzle(b);
+    }
     if (!c && name === 'bolt') {                                           // no target: a fast release flings the bolt, a slow one puts it back
       const tr = drag0.trail, now = performance.now(), still = !tr.length || now - tr[tr.length - 1][0] > 80, old = tr.find(q => now - q[0] < 120) || tr[0], dt = old && !still ? (now - old[0]) / 1000 : 0;
       const vx = dt > .005 ? (drag0.x - old[1]) / dt : 0, vy = dt > .005 ? (drag0.y - old[2]) / dt : 0;
@@ -49,6 +80,7 @@ Object.entries(TOOLS).forEach(([name, T]) => {
     if (name === 'medusa') medusaCast(c, c.dataset.state === 'frozen' ? 'thaw' : 'freeze', true); else zeusStrike(c, true);
   };
   T.home.addEventListener('pointerup', end); T.home.addEventListener('pointercancel', end);
+  T.home.addEventListener('lostpointercapture', end);
   T.home.addEventListener('click', () => { if (justDragged || busy) return; armed === name ? disarm(true) : arm(name); });
 });
 function arm(name, quiet) {

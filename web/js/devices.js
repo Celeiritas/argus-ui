@@ -60,7 +60,9 @@ const devices = (() => {
       const off = document.documentElement.classList.contains('still'), top = box.getBoundingClientRect().top, h0 = box.offsetHeight, y0 = scrollY;
       const back = keepFocus(box); box.innerHTML = tpl.innerHTML; back();
       const d = box.offsetHeight - h0;
-      if (off && top < 0 && d) scrollTo(scrollX, y0 + d);
+      // In the second column a taller device list does not move the tasks.
+      const beside = box.closest('.watch-overview') && matchMedia('(min-width:720px)').matches;
+      if (off && top < 0 && d && !beside) scrollTo(scrollX, y0 + d);
     }
     if (location.hash === '#devices' && !scrolled && data) { scrolled = true; $('#devices')?.scrollIntoView({block: 'start'}); }
   }

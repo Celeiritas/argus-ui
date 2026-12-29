@@ -130,8 +130,11 @@ run(async b => {
     for (const h of hrefs) {
       await pb.goto(new URL(h, BASE).href); await pb.waitForTimeout(900);
       const r = await pb.evaluate(() => { scrollTo(0, document.documentElement.scrollHeight); const kids = [...document.querySelectorAll('#main > *')].filter(e => e.offsetHeight && !/fixed|absolute/.test(getComputedStyle(e).position));
-        const bar = document.querySelector('.tabbar').getBoundingClientRect().top; return [Math.round(Math.max(0, ...kids.map(e => e.getBoundingClientRect().bottom))), Math.round(bar)]; });
-      if (r[0] > r[1]) under.push(`${h.replace(/.*\//, '') || 'today'} ${r[0]} > ${r[1]}`);
+        const bar = document.querySelector('.tabbar'), plugin = document.body.classList.contains('plugin-page');
+        const navigation = plugin ? !bar.offsetHeight && !!document.querySelector('#pluginTools [data-more]')?.offsetHeight : !!bar.offsetHeight;
+        const limit = plugin ? innerHeight : bar.getBoundingClientRect().top;
+        return [Math.round(Math.max(0, ...kids.map(e => e.getBoundingClientRect().bottom))), Math.round(limit), navigation]; });
+      if (r[0] > r[1] || !r[2]) under.push(`${h.replace(/.*\//, '') || 'today'} ${r[0]} / ${r[1]}${r[2] ? '' : ' missing navigation'}`);
     }
     check(hrefs.length >= 8 && !under.length, `360 x 800: on each of ${hrefs.length} pages the last thing scrolls clear of the bottom bar${under.length ? ' (under it: ' + under.join(', ') + ')' : ''}`);
     await pb.close();

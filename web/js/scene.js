@@ -328,15 +328,28 @@ const scene = (() => {
   // 46663346014): the loop looks before each frame, and the still frame looks again once a second, drawing nothing.
   // In e-ink mode (eink.js) the scene is hidden, so not even that one frame is drawn until the mode is off again.
   const SLOW = matchMedia('(update: slow)'), still = () => RM.matches || SLOW.matches;
+  // A plugin can cover the whole scene. Stop scheduling frames, including the
+  // still-frame timer. ResizeObserver also sees display:none and its reversal
+  // when the owner opens and closes the wallpaper editor.
+  const visibleScene = () => !eink.on() && (!plugin || SC.getClientRects().length > 0);
+  if (plugin) {
+    let shown;   // the plugin can mount before the observer's first measurement
+    new ResizeObserver(() => {
+      const next = visibleScene();
+      if (next === shown) return;
+      shown = next;
+      if (shown) apply(); else stop();
+    }).observe(SC);
+  }
   function motion() {
-    stop(); lastLum = -99; if (eink.on()) return;
+    stop(); lastLum = -99; if (!visibleScene()) return;
     if (still()) { draw(0); tick = setTimeout(stillCheck, 1000); }
     else raf = requestAnimationFrame(loop);
   }
   function stillCheck() { tick = 0; if (still()) tick = setTimeout(stillCheck, 1000); else motion(); }
   document.addEventListener('leafy-eink', () => { fit(); motion(); }); REDUCED.addEventListener('change', motion); SLOW.addEventListener('change', motion);
   // a new wallpaper or slider value (Settings > Wallpaper): a moving scene shows it on its next frame, a still one now
-  document.addEventListener('wallpaper', () => { lumSky = null; if (still()) draw(0); });
+  document.addEventListener('wallpaper', () => { lumSky = null; if (visibleScene() && still()) draw(0); });
   function stop() { cancelAnimationFrame(raf); clearTimeout(tick); raf = tick = 0; }
   // the massif keeps its full height: 'meet' when the screen is wide (the ranges run on past the sides), 'slice' when narrow
   function fit() {
@@ -350,6 +363,7 @@ const scene = (() => {
     b.animate([{opacity: 0}, {opacity: 1, offset: .1}, {opacity: 0, offset: .3}, {opacity: .9, offset: .4}, {opacity: 0}], {duration: 600});
   }
   function apply() {
+    if (plugin && !visibleScene()) return stop();
     W = Object.assign({}, live || {sky: 'clear', night: (h => h < 6 || h >= 20)(new Date().getHours()), south: false, wind: 5, precip: 0});
     if (O.sky) W.sky = O.sky; if (O.night !== undefined) W.night = O.night;
     season = O.season || seasonOf(new Date(), W.south);
@@ -375,7 +389,13 @@ const scene = (() => {
     } catch (e) {}
     apply(); if ($('#liveNote')) labNote();
   }
-  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { plant(); fit(); size(); seed(); if (still()) draw(0); }, 200); });   // a moving scene draws its next frame anyway
+  let rt; addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => {
+      if (!visibleScene()) return;
+      plant(); fit(); size(); seed(); if (still()) draw(0);
+    }, 200);
+  });   // a moving scene draws its next frame anyway
   // the weather every 20 minutes; a page nobody sees asks when it is seen again
   const due = () => { if (!document.hidden && Date.now() - skyAt >= 20 * 60 * 1000) load(); };
   load(); setInterval(due, 60 * 1000); document.addEventListener('visibilitychange', due);

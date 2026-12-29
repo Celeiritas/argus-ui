@@ -10,7 +10,7 @@ html.eink body *,html.eink body *::before,html.eink body *::after{color:#000!imp
  border-radius:0!important;box-shadow:none!important;text-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;transition:none!important;scroll-behavior:auto!important}
 html.eink :is(img,svg){filter:grayscale(1)!important}
 /* what lies over the page is white; behind an open window the page stays as it is */
-html.eink :is(.realms,.tabbar,.silence,.satedge,dialog,.toast,.tip){background-color:#fff!important}
+html.eink :is(.realms,.tabbar,.silence,.satedge,dialog,.toast,.tip,body.plugin-page>header,#pluginToggle){background-color:#fff!important}
 html.eink dialog::backdrop{background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.eink .realms{border-bottom:2px solid #000}
 html.eink .tabbar{border-top:2px solid #000}

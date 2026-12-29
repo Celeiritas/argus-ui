@@ -71,24 +71,41 @@
  </div>
  <div class="tools">
   <button class="tool" id="boltHome" data-tool="bolt" data-sends type="button" aria-pressed="false" aria-describedby="tip-bolt" aria-label="Run a task with Zeus's bolt">
-   <!--BOLT--><svg id="bolt" viewBox="0 0 100 100" aria-hidden="true">
+   <svg id="bolt" viewBox="0 0 100 100" aria-hidden="true">
     <defs><radialGradient id="bg-bolt" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#3a3a1c"/><stop offset="1" stop-color="#1C2127"/></radialGradient></defs>
     <circle cx="50" cy="50" r="46" fill="url(#bg-bolt)" stroke="#A7B6C4" stroke-width="3.5"/><circle cx="50" cy="50" r="42" fill="none" stroke="#E7C35A" stroke-width="1.2"/>
     <path d="M56 12 L30 54 L47 54 L38 88 L70 42 L52 42 L62 12 Z" fill="#FFE27A" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-   </svg><!--/BOLT-->
+   </svg>
    <span class="hint" aria-hidden="true">Run<small>Zeus</small></span>
-   <span class="tip" id="tip-bolt" role="tooltip"><b>Run or restart a task</b> – drag a bolt from here onto a task (on Olympus, drop or fling it at a tree), or press <kbd>Enter</kbd> here and then <kbd>Enter</kbd> on a task. A task that runs and ends starts; an always-on one restarts. <kbd>Esc</kbd> cancels.</span>
+   <span class="tip" id="tip-bolt" role="tooltip">Drag the bolt to a task or press <kbd>Enter</kbd> here and again on the task. Always-on tasks restart. <kbd>Esc</kbd> cancels.</span>
   </button>
   <button class="tool" id="medusaHome" data-tool="medusa" data-sends type="button" aria-pressed="false" aria-describedby="tip-medusa" aria-label="Pause or resume a task with Medusa">
    <!--MEDUSA-->
    <span class="hint" aria-hidden="true">Pause / resume<small>Medusa</small></span>
-   <span class="tip" id="tip-medusa" role="tooltip"><b>Pause or resume a task</b> – drag Medusa onto a task to freeze it (stops it and holds its timer), or onto a frozen task to resume it. Keyboard: <kbd>Enter</kbd> here, then <kbd>Enter</kbd> on a task. <kbd>Esc</kbd> cancels.</span>
+   <span class="tip" id="tip-medusa" role="tooltip">Pause a task and its timer, or resume both. Drag Medusa to the task or press <kbd>Enter</kbd> here and again on the task. <kbd>Esc</kbd> cancels.</span>
   </button>
  </div>
+ <div id="pluginTools" role="group" aria-label="Plugin navigation">
+  <button type="button" data-more aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false">Sections</button>
+  <button type="button" id="pluginFind" aria-haspopup="dialog" aria-controls="find" aria-keyshortcuts="Control+K" aria-label="Search" title="Search">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5.5 5.5"/></svg><span>Search</span>
+  </button>
+  <button type="button" id="pluginFull" aria-label="Full screen" title="Full screen">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m6 0h6v-6"/></svg><span>Full screen</span>
+  </button>
+ </div>
+ <button type="button" id="pluginToggle" aria-expanded="true" aria-controls="pluginTools" aria-label="Hide navigation" title="Hide navigation">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7"/></svg>
+ </button>
 </header>
 <!-- Keep one mode control alive across Today redraws; other sections park it here without taking space. -->
 <div id="modeParking" hidden><div class="modes" id="modes" role="group" tabindex="-1" hidden><span class="mode-pill" id="modePill"></span><span class="mode-note" id="modeNote" role="status"></span></div></div>
-<nav class="chips" aria-label="Agents"><span id="nav" style="display:contents"></span></nav>
+<nav class="chips" aria-label="Agents">
+ <button type="button" id="agentsToggle" aria-controls="nav" aria-expanded="false">Agents</button>
+ <span id="nav"></span>
+ <button type="button" id="tasksToggle" aria-expanded="false" aria-controls="main" hidden>Show tasks</button>
+ <a id="historyJump" hidden>History</a>
+</nav>
 <!-- The owner only, on Today and Argus's page: the people file cannot be used (docs/people.md). Hidden for everyone else: no space. -->
 <p class="people-problem" id="peopleProblem" role="status" hidden></p>
 <!-- The owner only, on Today: phone alerts could be on here and are off on this device (alerts.js, docs/phone-alerts.md). -->

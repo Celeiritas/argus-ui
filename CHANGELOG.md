@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.88.1 — 2026-12-29
+
+Drag a Watch power near the top or bottom to reach tasks off screen. A cancelled drag sends no command. The alarm now reserves its space before a redraw restores keyboard focus, and compact plugin navigation shows the title where it fits.
+
+The managed Ariad-Node map fits below LeafyGrove navigation, even when the bar opens or folds. On narrow screens, Overview and Map share the same space. Long content remains scrollable and the map controls stay within reach.
+
+## 4.88.0 — 2026-12-28
+
+Watch groups share rows on wide displays, with devices and recent events beside them. Narrow screens show healthy groups in summary and offer Show tasks and History. Watch uses the original lightning bolt for Run.
+
+Plugin navigation can fold away and reopen without restarting a plugin. Sections, Search and full screen share the compact bar. Mute is available in Sections. The background stops drawing behind framed pages and the map, and returns for Wallpaper.
+
+Both library routes keep the existing restriction on redirects when loading the room settings.
+
+## 4.87.0 — 2026-12-28
+
+Plugins use the browser viewport with a compact section switcher. Mnemosyne opens the configured walnut room as a page. Its research tools and backups remain available from the room, and the former wall address still works.
+
 ## 4.86.0 — 2026-12-24
 
 A calmer Today, as the owner approved it on a drawing (docs/home.md "The look").

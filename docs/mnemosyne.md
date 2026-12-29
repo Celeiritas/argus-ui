@@ -1,19 +1,16 @@
-# Mnemosyne's Library: standalone Mnemosyne bridge (4.76.1)
+# Mnemosyne in LeafyGrove
 
-The **Mnemosyne's Library** section (`<base>/mnemosyne-wall`) is a thin bundled server plugin (`plugins/mnemosyne-wall/`,
-`docs/leafy-plugin.md`) that bridges LeafyGrove to a standalone Mnemosyne library server without importing its database,
-connectors, or UI into LeafyGrove and without touching `plugins/memory/` (the built-in backups and local library plugin).
+One Mnemosyne entry appears in navigation and search. The research plugin and library bridge retain their separate APIs and existing access rules. Both `<base>/memory` and the old `<base>/mnemosyne-wall` address open the configured walnut room as the top-level document on the same host. Other hosts require an explicit click. No embedded library frame is required.
 
-The standalone server address lives only on `{{SERVER}}`, never in the repository. When configured in `iframe` mode, the
-section mounts the server with `?embed=argus` (hiding standalone outer chrome) alongside **Open full tab** and **Show full
-screen** buttons. Once the iframe is mounted, LeafyGrove's 15-second `refresh()` leaves it untouched so reading progress,
-audio playback, and 3D inspection are never interrupted.
+Serve the matching Mnemosyne application with its `/room/` route first. Keep the base path and all its assets, API calls and byte ranges under the same proxy prefix. A previous app build serving only the classic catalog will not have this route.
 
-## What Today says
+Use **Research & backups** to get back to `<base>/memory?view=research`. Existing source links with `?source=` still open their specific work. If there is no configured library, Memory remains available. E-ink mode is forwarded to the room and catalog. The separate server's catalog and browser ink remain with that server.
 
-One line from `GET api/mnemosyne-wall/status` (status v2, `docs/home.md`). It never asks for you (`needs` is always `false`).
+## Bridge status
 
-| State | Today's line |
+The status endpoint remains available. Today and the section list use the single Mnemosyne entry when Memory is available.
+
+| State | Bridge response |
 |---|---|
 | `mnemosyne.json` has a valid `url` or `own` origin | *Library ready* |
 | no `mnemosyne.json`, or neither `url` nor `own` is set | *Not set up yet: add a library address* |
@@ -30,33 +27,7 @@ One line from `GET api/mnemosyne-wall/status` (status v2, `docs/home.md`). It ne
 Create `~/.config/argus-ui/mnemosyne.json` on `{{SERVER}}` (or point `ARGUS_MNEMOSYNE_WALL` at another file). The plugin reads it
 on every request, so changes take effect without restarting LeafyGrove.
 
-In e-ink mode ([eink.md](eink.md)) the address also says `surface=eink`, in the frame and in **Open full tab**.
-
-### Same-host reverse proxy (inline iframe with `?embed=argus`)
-
-Publish your standalone Mnemosyne server behind the same reverse proxy as LeafyGrove (for example at `/mnemosyne/` on
-`<host>`), then write:
-
-```json
-{
-  "url": "/mnemosyne/",
-  "mode": "iframe"
-}
-```
-
-### Separate origin (new-tab launch for isolated storage and PWA)
-
-When the standalone server runs on its own HTTPS port on `<host>` (or a dedicated `https://<host>/...` URL):
-
-```json
-{
-  "mode": "tab",
-  "own": { "secure": true, "port": 18443 }
-}
-```
-
-Replace `18443` with whichever port your reverse proxy publishes. In `tab` mode the section opens with **Open full tab** and
-also offers **Embed here** if you want to test inline framing.
+Point `url` at the app root, for example `/mnemosyne/`, or specify the existing `own` port. The legacy `iframe` and `tab` values are both accepted for compatibility. The room opens without an iframe for either value. No frame permission changes are needed.
 
 ## Validation and security
 
@@ -67,14 +38,7 @@ also offers **Embed here** if you want to test inline framing.
 - `own` (optional): `{"secure": bool, "port": int}` with `1 <= port <= 65535`.
 - Any invalid value returns `configured: false` with a plain-English error line; raw exceptions and host paths are never
   returned to the page.
-- Framing: LeafyGrove's own document sets `Content-Security-Policy: frame-ancestors 'self'`. Ensure your standalone Mnemosyne
-  reverse proxy either shares the same origin (such as `/mnemosyne/`) or allows your LeafyGrove origin in `frame-ancestors`.
 
 ## Tests
 
-- `python3 tests/mnemosyne_test.py -v` (no browser, any OS; `tests/run.sh mnemosyne` runs it as `mnemosyne model`): defaults and
-  `ARGUS_MNEMOSYNE_WALL` override, unconfigured state, valid relative and `http(s)://` URLs, `own` origin, invalid/XSS URL rejection,
-  broken JSON, live re-read, real server subprocess with the `leafy-realm` theme, and learner `403`.
-- `bash tests/run.sh mnemosyne` (browser, `tests/mnemosyne.test.js`): Today line before and after configuration, `?embed=argus`
-  iframe mount and **Open full tab** link, iframe preservation across `refresh()`, `tab`/`own` mode, XSS text escaping, and
-  375 px phone layout with zero horizontal overflow and 44 px hit targets.
+Run `python tests/mnemosyne_test.py` for configuration, routing and roles. With the test host, `node tests/mnemosyne.test.js` checks the library routes, research return, section list, a separate port, another host and phone layout.

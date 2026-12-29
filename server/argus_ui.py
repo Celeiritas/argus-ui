@@ -935,13 +935,16 @@ def head(st, place):
     """What stands at the top of a section's page before any script runs: (the body's classes, the tab's title, the heading, the
     line under it as HTML, the medallion's address or ''). A line only the page can write, by the reader's clock or device, is kept free."""
     free = '&nbsp;'
+    # A bookmark to the former library has the same heading as its one entry in Sections.
+    if place == 'mnemosyne-wall' and any(p['id'] == 'memory' for p in st['plugins']):
+        place = 'memory'
     plug = next((p for p in st['plugins'] if p['id'] == place), None)
     if plug or place == 'mentor':                        # Mentor is a god of the theme too: his section stays when his plugin did not start
         plug = plug or {'name': '', 'subtitle': '', 'icon': '', 'agent': True}
         god = next((p for p in st['personas'] if p['key'] == st['words'].get(place, {}).get('god')), None)
         mark = f"plugins/{place}/{plug['icon']}" if plug['icon'] else f"static/icons/{god['key'] if god else place}.png" if god or plug['agent'] else ''
         word = word_of(st, place, plug['name'])
-        return 'side', word, word, escape(god['domain'] if god else plug['subtitle']), mark
+        return 'side plugin-page' if place in [p['id'] for p in st['plugins']] else 'side', word, word, escape(god['domain'] if god else plug['subtitle']), mark
     if place == 'home': return 'side today', word_of(st, 'home'), st['title'], free, ''
     if place == 'phone': return 'side', 'Phone alerts', 'Phone alerts', free, ''
     if place == 'olympus': return 'side play', word_of(st, 'olympus'), word_of(st, 'olympus'), 'Powers, weather, seasons', ''
