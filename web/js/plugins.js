@@ -5,6 +5,54 @@
 // A server plugin is trusted code the owner installed: its page script runs inside this page and calls leafy.register(id, {show, refresh}).
 const leafy = (() => {
   const mods = {}, loads = {};
+  if (plugin) {
+    const full = $('#pluginFull');
+    $('#pluginFind').onclick = () => $('#findOpen').click();
+    full.hidden = !document.fullscreenEnabled;
+    full.onclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch { toast('Full screen is not available here'); }
+    };
+    document.addEventListener('fullscreenchange', () => {
+      full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    });
+  }
+
+  // The existing server configuration is the only source of the library origin.
+  // Never pass a search, a work ID or anything from the catalog to another host.
+  async function library() {
+    const bridge = PLUGINS.find(p => p.id === 'mnemosyne-wall' && p.kind === 'server');
+    if (!bridge) return {};
+    const {ok, data} = await api(bridge).get('config');
+    if (!ok || !data) return {error: 'Library settings are unavailable.'};
+    if (!data.configured || data.error) return {error: data.error};
+    try {
+      let raw = data.url;
+      if (!raw && data.own && Number.isInteger(data.own.port)) {
+        const origin = data.own.secure ? 'https://' + location.hostname : 'http://127.0.0.1';
+        raw = origin + ':' + data.own.port + '/';
+      }
+      if (!raw || /[\s"'<>\\`]/.test(raw) || raw.startsWith('//')) throw Error();
+      const root = new URL(raw, location.origin);
+      if (!['http:', 'https:'].includes(root.protocol) || root.username || root.password) throw Error();
+      root.pathname = root.pathname.replace(/\/(?:room\/?|index\.html)?$/, '') + '/';
+      const room = new URL('room/', root);
+      const local = room.hostname === location.hostname && room.protocol === location.protocol;
+      if (local && PLUGINS.some(p => p.id === 'memory')) {
+        room.searchParams.set('grove', new URL(url('memory'), location.origin).href);
+      }
+      if (eink.on()) room.searchParams.set('eink', '1');
+      const view = name => {
+        const u = new URL('./', root);
+        u.searchParams.set('view', name);
+        if (eink.on()) u.searchParams.set('surface', 'eink');
+        return u.href;
+      };
+      return {room: room.href, local, catalog: view('ledger'), notes: view('notes'), activity: view('activity')};
+    } catch { return {error: 'Check the library address.'}; }
+  }
   function show(p) {
     if (p.kind === 'server') return showServer(p);
     const main = $('#main');
@@ -67,5 +115,5 @@ const leafy = (() => {
         body.innerHTML = `<div class="empty"><b>${esc(p.name)} didn't load</b>Reload the page to try again. If it keeps happening, check the plugin's page script on the server.</div>`; });
   }
   function register(id, mod) { mods[id] = mod; }
-  return {show, register};
+  return {show, register, library};
 })();

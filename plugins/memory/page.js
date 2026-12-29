@@ -755,8 +755,20 @@
 
   leafy.register('memory', {
     async show(el, api) {
+      const links = await leafy.library();
+      if (!el.isConnected) return;
+      // Preserve research deep links and the way back from the walnut room.
+      const params = new URLSearchParams(location.search);
+      if (links.local && !params.has('view') && !params.has('source') && !location.hash) {
+        location.replace(links.room);
+        return;
+      }
       delete el.dataset.backupTouched;
       el.innerHTML = `<div class="memory">
+        ${links.room ? `<nav class="library-nav" aria-label="Mnemosyne">
+          <a href="${api.esc(links.room)}">Walnut room</a><a href="${api.esc(links.catalog)}">Catalog</a>
+          <a href="${api.esc(links.activity)}">Activity</a><a href="${api.esc(links.notes)}">Notes</a>
+          <span aria-current="page">Research &amp; backups</span></nav>` : ''}
         <section class="panel mem-library" aria-labelledby="lib-heading">
           <h3 id="lib-heading">Recently checked out</h3>
           <form id="lib-search" role="search"><label for="lib-query" class="sr">Search your sources</label><input id="lib-query" type="search" maxlength="300" placeholder="Search a topic or phrase"><button type="submit" class="primary">Search</button></form>
@@ -816,6 +828,7 @@
       </div>`;
       el.querySelector('#mem-backups').addEventListener('click', e => { if (e.target.closest('summary')) el.dataset.backupTouched = '1'; });
       libraryUI(el, api, binUI(el, api));
+      if (links.room) el.querySelector('#lib-preview').parentElement.hidden = true;
       keptModels(el);
       const btn = el.querySelector('#mem-backup'), why = el.querySelector('#mem-why');
       api.holdConfirm(btn, async () => {

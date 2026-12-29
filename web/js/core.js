@@ -34,6 +34,7 @@ const SIDE = ['mentor', 'olympus', 'home', 'phone'];
 const side = SIDE.includes(here) || !!plugin, onOlympus = here === 'olympus';     // Olympus: a playground where the powers act on the scene
 const only = side ? null : here === 'argus' ? (SEG[1] === 'argus' ? 'argus' : null) : here;   // Watch: one agent's tasks, or all (null)
 document.body.classList.toggle('side', side); document.body.classList.toggle('play', onOlympus); document.body.classList.toggle('today', here === 'home');
+document.body.classList.toggle('plugin-page', !!plugin);
 // Watch and Today redraw themselves: the page's own scroll anchoring is off there (argus.css html.still; devices.js keeps the view)
 document.documentElement.classList.toggle('still', !side || here === 'home');
 let gaze = null, drag = null, armed = null, justDragged = false;   // what Argus watches; drag/armed belong to the god tools (powers.js)                                                // Argus watches whatever you throw on Olympus
@@ -547,7 +548,10 @@ function sections() {
   (S.links || []).forEach((x, i) => { if (x.section === true) out.push({id: `link-${i}`, kind: 'link', section: true, href: x.href, word: openName(x), own: x.name, what: x.what || '', realm: '', mark: LINK_MARK}); });
   add('olympus', url('olympus'), 'Olympus', icon('olympus'));
   ['controllers', 'spartamelee'].forEach(sec);
-  PLUGINS.forEach(p => sec(p.id));
+  // Keep both plugin APIs and bookmarked URLs, but only one destination.
+  PLUGINS.forEach(p => {
+    if (p.id !== 'mnemosyne-wall' || !seen.has('memory')) sec(p.id);
+  });
   add('phone', url('phone'), 'Phone alerts', icon('argus'));   // the owner's (visible() leaves it out for a learner); More's Settings: alerts.js
   (S.links || []).forEach((x, i) => { if (x.section !== true) out.push({id: `link-${i}`, kind: 'link', href: x.href, word: openName(x), realm: x.what || 'Opens another page', mark: LINK_MARK}); });
   (S.soon || []).filter(x => !PLUGINS.some(p => p.name === x.name)).forEach((x, i) => out.push({id: `soon-${i}`, kind: 'soon', word: x.name, realm: `${x.what} · coming later`, mark: BLADES}));
@@ -611,7 +615,7 @@ const isPlace = e => (!e.kind || e.section) && e.id !== 'phone', onStrip = e => 
 // is the current one (like the phone's More).
 function drawMore(strip) {
   const all = visible(sections()), folded = new Set($$('#realms .realm.over').map(a => a.dataset.id)), owner = role() === 'owner';
-  const secs = all.filter(e => isPlace(e) && (strip ? folded.has(e.id) || !onStrip(e) : !PRIMARY.includes(e.id)));
+  const secs = all.filter(e => isPlace(e) && (plugin || (strip ? folded.has(e.id) || !onStrip(e) : !PRIMARY.includes(e.id))));
   if (!strip) secs.sort((a, b) => !!a.section - !!b.section);   // a phone: a section that opens elsewhere is More's last section row
   put($('#moreList'), secs.map(e => row({...e, realm: placeLine(e)})).join('')); $('#moreList').hidden = !secs.length;
   const opens = owner && typeof home !== 'undefined' ? home.openList() : [];   // home.js: media then links, his order and names

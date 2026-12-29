@@ -1,6 +1,15 @@
 /* Memory's own styles (the plugin's page.css). Shared pieces (.panel, .primary, .sr, the hold ring) are in argus.css.
    The shelf is plain bars until the owner approves the mem-jar, shelf and vessel art (docs/ui-plan.md Â§13). */
-.memory{display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr);max-width:960px}
+.memory{display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr)}
+.memory .library-nav{display:flex;gap:var(--s4);flex-wrap:wrap;align-items:center}
+.memory .library-nav a{display:flex;align-items:center;min-height:44px;color:var(--snow);font-weight:600;text-underline-offset:4px}
+@media(min-width:1100px){
+ .memory{grid-template-columns:minmax(0,2fr) minmax(320px,1fr);align-items:start}
+ .memory .library-nav,.memory .mem-bin,.memory .mem-backups{grid-column:1/-1}
+ .memory .mem-library{grid-column:1;grid-row:2 / span 2}
+ .memory .mem-backup-summary{grid-column:2;grid-row:2}
+ .memory .mem-bin:not([hidden]){grid-row:4}
+}
 .mem-backup-panels{display:grid;gap:var(--s4);margin-top:var(--s3)}
 @media (min-width:900px){.mem-backup-panels{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.memory .mem-where,.memory .mem-shelfp{grid-column:1/-1}}
 .memory summary{min-height:44px;cursor:pointer;padding:10px 0;font-size:var(--fs-body)}

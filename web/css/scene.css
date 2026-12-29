@@ -51,6 +51,22 @@ body.side:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opa
 #wx{position:absolute;inset:0;width:100%;height:100%}
 #scene .fog{position:absolute;left:-10%;right:-10%;bottom:var(--gh);height:45%;opacity:0;background:linear-gradient(transparent,#8e9aa633 40%,#8e9aa64d);transition:opacity var(--t4)}#scene[data-sky=fog] .fog{opacity:1;animation:drift 40s ease-in-out infinite alternate}
 main{padding-bottom:220px!important}   /* the end of every page opens onto the grass and trees */
+
+/* The plugin owns the viewport. All sections remain in the same keyboard-accessible sheet. */
+#pluginTools{display:none}
+body.plugin-page{padding:0;--rail:0px;--wide:100%;--gutter:var(--s4)}
+body.plugin-page :is(.realms,#tabbar),body.plugin-page>header{display:none}
+body.plugin-page #pluginTools{display:flex;align-items:center;gap:var(--s2);padding-inline:var(--s3);min-height:48px;background:var(--night)}
+#pluginTools button{min-height:44px;font-size:var(--fs-sec);padding-inline:var(--s2);border-color:transparent}
+#pluginFull{margin-left:auto}
+body.plugin-page #main{padding:0!important;max-width:none;min-height:calc(100dvh - 48px)}
+body.plugin-page #main>.plugin{padding:0}
+body.plugin-page .plugin-server>.plugin-body{min-height:calc(100dvh - 48px);padding:var(--s3) clamp(12px,1.5vw,32px)}
+body.plugin-page .plugin-frame{height:calc(100dvh - 48px);border:none;border-radius:0}
+body.plugin-page .plugin-bar{position:absolute;right:0;bottom:0;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+body.plugin-page .plugin-bar:focus-within{clip-path:none;height:auto;width:auto;background:var(--night);padding:var(--s2)}
+body.plugin-page #scene{bottom:0}
+body.plugin-page .toast{bottom:var(--s3)}
 .wx{color:var(--powder);font-size:var(--fs-sec);white-space:nowrap}
 @media (max-width:767.98px){.wx{display:none}#scene .olympus{height:34vh}#scene{--gh:84px}}
 /* argus eyes: each eye covers the one painted on the medallion, so a blink never shows a second eye behind */

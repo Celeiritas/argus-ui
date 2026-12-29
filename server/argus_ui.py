@@ -941,7 +941,7 @@ def head(st, place):
         god = next((p for p in st['personas'] if p['key'] == st['words'].get(place, {}).get('god')), None)
         mark = f"plugins/{place}/{plug['icon']}" if plug['icon'] else f"static/icons/{god['key'] if god else place}.png" if god or plug['agent'] else ''
         word = word_of(st, place, plug['name'])
-        return 'side', word, word, escape(god['domain'] if god else plug['subtitle']), mark
+        return 'side plugin-page' if place in [p['id'] for p in st['plugins']] else 'side', word, word, escape(god['domain'] if god else plug['subtitle']), mark
     if place == 'home': return 'side today', word_of(st, 'home'), st['title'], free, ''
     if place == 'phone': return 'side', 'Phone alerts', 'Phone alerts', free, ''
     if place == 'olympus': return 'side play', word_of(st, 'olympus'), word_of(st, 'olympus'), 'Powers, weather, seasons', ''
