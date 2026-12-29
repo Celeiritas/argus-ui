@@ -79,7 +79,7 @@ class Addresses(unittest.TestCase):
         # which section, at each address: 4.82.0, argus_ui.py head(). In a browser, for every section: tests/first_paint.test.js
         for path, said in (('/argus/', ('LeafyGrove', 'Today · LeafyGrove', 'side today')), ('/argus', ('LeafyGrove', 'Today · LeafyGrove', 'side today')),
                            ('/argus/argus', ('Argus', 'Argus · LeafyGrove', '')), ('/argus/hermes', ('Argus', 'Argus · LeafyGrove', '')),
-                           ('/argus/olympus', ('Olympus', 'Olympus · LeafyGrove', 'side play')), ('/argus/spartamelee/sub', ('Spartamelee', 'Spartamelee · LeafyGrove', 'side'))):
+                           ('/argus/olympus', ('Olympus', 'Olympus · LeafyGrove', 'side play')), ('/argus/spartamelee/sub', ('Spartamelee', 'Spartamelee · LeafyGrove', 'side plugin-page'))):
             with self.subTest(path): self.assertEqual(self.heading(path), said)
         # `tailscale serve --set-path /argus` cuts the mount off: Argus's page <base>/argus/argus arrives as /argus, Today as /
         with unittest.mock.patch.object(a, 'SERVE_UID', 7), unittest.mock.patch.object(a.identity, 'connection_uid', lambda *_, **__: 7):

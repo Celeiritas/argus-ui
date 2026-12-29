@@ -2,6 +2,8 @@
 
 ## 4.88.1 — 2026-12-29
 
+Drag a Watch power near the top or bottom to reach tasks off screen. A cancelled drag sends no command. The alarm now reserves its space before a redraw restores keyboard focus, and compact plugin navigation shows the title where it fits.
+
 The managed Ariad-Node map fits below LeafyGrove navigation, even when the bar opens or folds. On narrow screens, Overview and Map share the same space. Long content remains scrollable and the map controls stay within reach.
 
 ## 4.88.0 — 2026-12-28

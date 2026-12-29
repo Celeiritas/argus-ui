@@ -1,6 +1,11 @@
 // Watch page (Argus's section, <base>/argus): task cards, trouble first, Zeus's bolt runs a task, Medusa pauses one, Argus raises
 // the alarm, plain words on the buttons, 44 px controls, phone layout.
 const {BASE, check, page, center, drag, noOverflow, shot, units, run, needRow} = require('./lib');
+const fs = require('fs'), path = require('path');
+function starts() {
+  const log = path.join(process.env.FIXTURES, 'starts.log');
+  return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split(/\r?\n/).filter(Boolean) : [];
+}
 // every control a thumb can hit, smaller than 44 px either way
 const small = p => p.evaluate(() => [...document.querySelectorAll('main a[href],main button,main summary,header button,header [role=link],nav a,.tabbar a,.tabbar button')]
   .filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== 'hidden'; })
@@ -33,12 +38,36 @@ run(async b => {
     !await p.locator('#boltHome img').count(), 'the Run control shows just the original bolt');
   const sm = await small(p);
   check(sm.length === 0, 'every control is at least 44 by 44 px ' + JSON.stringify(sm));
-  // bolt: drag a bolt from the medallion onto a task that is not running
-  let [x, y] = await center(p.locator('.card[data-state="ok"]')); await drag(p, '#boltHome', x, y); await p.waitForTimeout(1800);
-  check(/running now|restarted/.test(await p.locator('#toastText').textContent()), "Zeus's bolt runs the task");
+  // Drag from the real tool. The target starts below a short viewport, so
+  // hold at the edge until the exact card can be hit without further scrolling.
+  await p.setViewportSize({width:1440, height:600});
+  const target = p.locator('.card[data-state="ok"][data-canrun=true]').first();
+  const job = await target.getAttribute('data-job'), before = starts().length;
+  const [sx, sy] = await center(p.locator('#boltHome')), [tx, ty] = await center(target);
+  check(ty > 600, 'the test exercises an offscreen Run target');
+  await p.mouse.move(sx, sy); await p.mouse.down();
+  await p.mouse.move(tx, 588, {steps:10});
+  await p.waitForFunction(job => {
+    const c = [...document.querySelectorAll('.card')].find(e => e.dataset.job === job);
+    const r = c.getBoundingClientRect(); return scrollY > 0 && r.top + r.height/2 < innerHeight - 100;
+  }, job, {timeout:8000});
+  await p.mouse.move(tx, 400);
+  await p.mouse.move(...await center(target));
+  check(await target.evaluate(c => c.classList.contains('target')), 'bolt highlights the intended task before release');
+  const reply = p.waitForResponse(r => r.request().method() === 'POST' && r.url() === BASE + 'api/bolt', {timeout:8000});
+  await p.mouse.up();
+  const response = await reply;
+  check(response.ok() && response.request().postDataJSON().job === job && (await response.json()).ok,
+    "Zeus's bolt sends the intended job and the server accepts it");
+  const commands = starts().slice(before);
+  check(commands.length === 1 && commands[0] === 'start --no-block ' + job + '.service',
+    'fake systemctl started the exact service once: ' + commands.join(', '));
+  await p.locator('#toastText', {hasText:/running now/}).waitFor({timeout:5000});
+  await p.setViewportSize({width:1440, height:900});
+  await p.evaluate(() => scrollTo(0,0));
   check(!(await p.locator('#bolt').evaluate(e => e.classList.contains('floating'))), 'the Run medallion stays home');
   // Medusa: pause a task that can be paused and is not running
-  [x, y] = await center(p.locator('.card[data-canfreeze="true"]:not([data-state="running"])')); await drag(p, '#medusaHome', x, y); await p.waitForTimeout(3000);
+  const [x, y] = await center(p.locator('.card[data-canfreeze="true"]:not([data-state="running"])')); await drag(p, '#medusaHome', x, y); await p.waitForTimeout(3000);
   check(/is paused \(frozen\)/.test(await p.locator('#toastText').textContent()), 'Medusa pauses (freezes) the task');
   await p.evaluate(() => refresh()); await p.waitForTimeout(600);
   const fz = p.locator('.card[data-state="frozen"]').first();

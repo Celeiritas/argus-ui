@@ -71,7 +71,7 @@ body.plugin-page :is(#pluginTools button:not([hidden]),#pluginToggle){display:in
  body.plugin-page>header{gap:var(--s1);padding-inline:max(var(--s1),env(safe-area-inset-left,0px)) max(var(--s1),env(safe-area-inset-right,0px))}
  #pluginTools span,body.plugin-page>header .hero{display:none}
 }
-@media(max-width:420px){
+@media(max-width:359.98px){
  body.plugin-page>header .title{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }
 /* Leave one keyboard and touch target at the top edge. The plugin stays mounted. */

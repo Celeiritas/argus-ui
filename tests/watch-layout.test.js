@@ -1,5 +1,5 @@
 // Large enough to expose sparse rows even if the usual fixture only has a few services.
-const {BASE, check, page, atRest, shot, run} = require('./lib');
+const {BASE, check, page, center, atRest, shot, run} = require('./lib');
 run(async b => {
   const p = await page(b, 3438, 1334);
   await p.emulateMedia({reducedMotion: 'reduce'});
@@ -89,6 +89,17 @@ run(async b => {
   check(await p.locator('.card.armed-target:focus').count() === 1, 'keyboard Run targets a task');
   await p.keyboard.press('Escape');
   check(!posts.length && await p.locator('#boltHome').getAttribute('aria-pressed') === 'false', 'cancelling sends nothing');
+  // A browser may take the pointer back during a drag. Releasing it over a
+  // highlighted card in that case must never trigger an action.
+  await p.evaluate(() => scrollTo(0,0));
+  await p.mouse.move(...await center(p.locator('#boltHome')));
+  await p.mouse.down();
+  await p.mouse.move(...await center(p.locator('.card[data-state=ok]').first()), {steps:6});
+  check(await p.locator('.card.target[data-state=ok]').count() === 1, 'drag highlights a runnable task');
+  await p.locator('#boltHome').evaluate(e => e.dispatchEvent(new PointerEvent('pointercancel', {pointerId:drag.id})));
+  await p.mouse.up();
+  check(await p.evaluate(() => !drag && !busy && !document.querySelector('.card.target')) && !posts.length,
+    'pointer cancellation clears the target without starting the task');
   await p.setViewportSize({width:320,height:720});
   await p.evaluate(() => {
     const j = S.jobs.find(j => j.persona === 'janus');

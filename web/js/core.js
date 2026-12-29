@@ -419,8 +419,9 @@ const troubleLines = it => `${it.detail ? `<p class="tl">${esc(it.detail)}</p>` 
   + (it.also.length ? `<p class="tl"><b>Also waiting for this drive:</b> ${esc(it.also.join(', '))}</p>` : '')
   + (it.unsure ? `<p class="tl unsure">${esc(it.unsure)}</p>` : '');
 const fixButton = it => it.fix ? `<button type="button" class="fixbtn" data-fix="${esc(it.fix.id)}">${esc(it.fix.label)}</button>` : '';
-function troubleBlock(it) {
-  return `<article class="tblock ${it.level}" data-trouble="${esc(it.key)}" aria-labelledby="t-${esc(it.key)}"><h3 id="t-${esc(it.key)}">${esc(it.what)}</h3>
+function troubleBlock(it, index) {
+  // Reserve the eye's space before restoring focus measures the page height.
+  return `<article class="tblock ${it.level}${index === 0 ? ' eyed' : ''}" data-trouble="${esc(it.key)}" aria-labelledby="t-${esc(it.key)}"><h3 id="t-${esc(it.key)}">${esc(it.what)}</h3>
     <p class="tw">${esc(it.who)}${it.when ? ` · ${esc(it.when)}` : ''}</p>${troubleLines(it)}${fixButton(it)}</article>`;
 }
 // The owner's yes (POST api/watch/fix): only the fix checks.json declares for that check runs. Press and hold, like every
@@ -633,7 +634,8 @@ function drawMore(strip) {
   $('#moreWall').hidden = $('#moreEdit').hidden = !owner;
   const sets = (ph ? 1 : 0) + (owner ? 2 : 0) + (strip ? 0 : 1);   // Mute sounds is in the sheet on a phone only
   $('#moreSetH').hidden = $('#moreSet').hidden = !sets;
-  const b = $('#realmMore'), open = [...secs, ...(ph ? [ph] : [])].find(e => e.on);
+  // The plugin switcher includes the current place even when it has its own strip link.
+  const b = $('#realmMore'), open = all.find(e => e.on && (folded.has(e.id) || !onStrip(e)));
   b.hidden = !secs.length && !media.length && !away.length && !sets; b.classList.toggle('on', !!open);
   // no second line naming the open page (only read out): it made More wider on that page alone, and the strip changed shape
   put(b, `${MORE_MARK}<span><b>More</b>${open ? `<span class="sr">, ${esc(open.word)} is open</span>` : ''}</span>`);
@@ -1128,7 +1130,6 @@ const satellite = (() => {
     }
     const now = new Set(blocks.map(b => b.dataset.trouble)), k = first.dataset.trouble, it = items.find(i => i.key === k);
     const total = sumOf(items), more = total - 1;
-    first.classList.add('eyed');
     const sat = document.createElement('span'); sat.className = 'sat'; sat.setAttribute('aria-hidden', 'true');
     sat.innerHTML = eye() + (more ? `<span class="satn">${more} more</span>` : '');
     first.append(sat); A.classList.add('sat-out');
