@@ -65,8 +65,11 @@ const leafy = (() => {
   async function library() {
     const bridge = PLUGINS.find(p => p.id === 'mnemosyne-wall' && p.kind === 'server');
     if (!bridge) return {};
-    const {ok, data} = await api(bridge).get('config');
-    if (!ok || !data) return {error: 'Library settings are unavailable.'};
+    // Only the configured bridge may choose a destination. Never follow a
+    // redirect to a different source of library settings.
+    const data = await fetch(url('api/mnemosyne-wall/config'), {cache:'no-store', redirect:'error'})
+      .then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!data) return {error: 'Library settings are unavailable.'};
     if (!data.configured || data.error) return {error: data.error};
     try {
       let raw = data.url;

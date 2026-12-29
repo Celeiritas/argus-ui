@@ -7,7 +7,10 @@ run(async b => {
     const p = await page(b, width, width === 375 ? 760 : 1040);
     const server = new URL(BASE).origin;
     let config = {configured: false};
-    await p.route('**/api/mnemosyne-wall/config*', route => route.fulfill({json: {ok: true, ...config}}));
+    let redirect = false, followed = false;
+    await p.route('**/api/mnemosyne-wall/config*', route => route.fulfill(redirect
+      ? {status:302, headers:{location:BASE+'redirected-config'}} : {json: {ok: true, ...config}}));
+    p.on('request', request => { if (request.url() === BASE+'redirected-config') followed = true; });
     await p.route('**/mnemosyne-stub/**', route => route.fulfill({
       contentType: 'text/html', body: '<main><h1>Walnut room</h1></main>',
     }));
@@ -16,6 +19,21 @@ run(async b => {
     check(await p.locator('#moreList a[aria-current=page]').getAttribute('data-id') === 'memory' &&
       await p.locator('header h1').textContent() === 'Mnemosyne', 'the old bookmark and Sections identify the same library');
     check(/Not set up yet/.test(await p.locator('.mw .empty').textContent()), 'setup explained');
+    redirect = true;
+    const rejected = await p.evaluate(async () => {
+      const original = window.fetch;
+      let mode;
+      window.fetch = (input, init) => {
+        const request = new Request(input, init);
+        if (request.url.endsWith('/api/mnemosyne-wall/config')) mode = request.redirect;
+        return original(input, init);
+      };
+      try { const answer = await leafy.library(); return {mode, error:answer.error}; }
+      finally { window.fetch = original; }
+    });
+    check(rejected.mode === 'error' && !followed && rejected.error === 'Library settings are unavailable.',
+      'library settings refuse redirects ('+rejected.mode+')');
+    redirect = false;
     const payload = '<b>unexpected config</b>';
     config = {configured: false, error: payload};
     await p.click('.mw-check');

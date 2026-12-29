@@ -6,6 +6,8 @@ Watch groups share rows on wide displays, with devices and recent events beside 
 
 Plugin navigation can fold away and reopen without restarting a plugin. Sections, Search and full screen share the compact bar. Mute is available in Sections. The background stops drawing behind framed pages and the map, and returns for Wallpaper.
 
+Both library routes keep the existing restriction on redirects when loading the room settings.
+
 ## 4.87.0 — 2026-12-28
 
 Plugins use the browser viewport with a compact section switcher. Mnemosyne opens the configured walnut room as a page. Its research tools and backups remain available from the room, and the former wall address still works.
