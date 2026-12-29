@@ -3,7 +3,7 @@
 // or its frame where there is one, else here. The owner's: a learner has two places. A part that does not answer is said, so "Nothing found"
 // stands only when everything was looked at.
 (() => {
-  if (role() !== 'owner') { $('#findOpen').remove(); $('#moreFind').remove(); return; }
+  if (role() !== 'owner') { $('#findOpen').remove(); $('#moreFind').remove(); $('#pluginFind').hidden = true; return; }
   const box = $('#find'), field = $('#findField'), list = $('#findList'), MANY = 5;      // MANY: at most so many of a kind
   let places = [], at = -1, soon;                                                        // at: the chosen result
   const parts = {pages: {}, projects: {}, titles: {}};                                   // each asked for apart: its `rows` and how many there are (`total`); `asking`, `silent` (a sentence), `turn` (a late answer is dropped)
@@ -77,7 +77,8 @@
   list.addEventListener('click', e => { if (e.target.closest('a') && !(e.ctrlKey || e.metaKey || e.shiftKey)) box.close(); });   // the page the browser keeps for Back has it closed
   box.addEventListener('click', e => { if (e.target === box) box.close(); });            // the dimmed area around it
   $('#findClose').onclick = () => box.close();
-  $('#findOpen').onclick = open; $('#findMore').onclick = () => { $('#moreSheet').close(); open(); };
+  $('#findOpen').onclick = $('#pluginFind').onclick = open;
+  $('#findMore').onclick = () => { $('#moreSheet').close(); open(); };
   const FIELD = 'input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit]),textarea,select,[contenteditable]:not([contenteditable=false])';
   // on window: after every section's own keys, so a section that has a use for / keeps it (it prevents the default). A section that is a
   // frame (a game, the library) has keys this page never hears: / hands it the keyboard

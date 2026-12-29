@@ -11,11 +11,11 @@ cp -r $R/web/css $R/web/js $R/web/fonts $O/static/   # fonts: the page's own Nun
 cp $T/theme.json $O/static/; mkdir -p $O/static/decks; cp $T/decks/*.json $O/static/decks/ 2>/dev/null || true; cp $T/icons/*.png $O/static/icons/; cp $T/sfx/*.mp3 $O/static/sfx/ 2>/dev/null || true
 cp $T/argus-192.png $T/argus-512.png $O/static/ 2>/dev/null || true
 # Medusa's SVG is inlined into the page so her snakes and effects can animate; script/style URLs get the version.
-# The Run tool shows the theme's own Zeus (icons/zeus.png) when it has one, so Zeus is drawn once; a theme without it keeps the plain bolt.
+# The Watch tool keeps its inline bolt. The theme's portrait still identifies Zeus elsewhere.
 # A theme's "colors" (docs/themes.md) become CSS custom properties in the page; argus.css holds the neutral ones for a theme without.
-${PYTHON:-python3} - "$R/web/index.html" "$T/gods/medusa.svg" "$O/static/index.html" "$V" "$T/icons/zeus.png" "$T/theme.json" <<'PY'
-import json, os, re, sys
-page, med, out, ver, zeus, theme = sys.argv[1:]
+${PYTHON:-python3} - "$R/web/index.html" "$T/gods/medusa.svg" "$O/static/index.html" "$V" "$T/theme.json" <<'PY'
+import json, re, sys
+page, med, out, ver, theme = sys.argv[1:]
 COLORS = ('server-bg', 'server-border', 'server-name', 'server-words')     # the server's band on Today (4.45.0)
 cs = json.load(open(theme, encoding='utf-8')).get('colors') or {}
 bad = [k for k in cs if k not in COLORS] if isinstance(cs, dict) else ['colors is not an object']
@@ -27,9 +27,6 @@ m = open(med).read().replace('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 html = open(page).read().replace('<!--MEDUSA-->', m).replace('__V__', ver)   # ?v=<version> so browsers never mix old and new files
 assert '<!--THEME-COLORS-->' in html, 'index.html lost its <!--THEME-COLORS--> marker'
 html = html.replace('<!--THEME-COLORS-->', style)
-if os.path.exists(zeus):
-    html, n = re.subn(r'<!--BOLT-->.*?<!--/BOLT-->', '<img id="bolt" src="static/icons/zeus.png" alt="" draggable="false">', html, count=1, flags=re.S)
-    assert n == 1, 'index.html lost its <!--BOLT--> markers'
 open(out, 'w').write(html)
 PY
 echo $V > $O/static/VERSION

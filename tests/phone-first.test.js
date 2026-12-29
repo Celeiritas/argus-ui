@@ -127,6 +127,7 @@ run(async b => {
   // a computer keeps every group open, devices after them, and every event
   await w.setViewportSize({width: 1440, height: 900}); await w.waitForTimeout(400);
   check(await w.locator('.persona.folded').count() === 0 && await w.locator('.latemore').count() === 0 && await evs() === 10, 'on a computer nothing is folded and every event shows');
-  check(await top(w, '#devices') > await top(w, '.persona'), 'and Devices stay after the groups');
+  check(await w.evaluate(() => document.querySelector('#devices').getBoundingClientRect().left >= document.querySelector('.watch-groups').getBoundingClientRect().right),
+    'on a wide screen Devices are alongside the groups');
   await w.close();
 });

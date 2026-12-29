@@ -28,7 +28,7 @@ run(async b => {
   await p.evaluate(() => refresh()); await p.waitForTimeout(500);
   check(await p.frameLocator('iframe.plugin-frame').locator('#out').getAttribute('data-boot') === boot, 'the refresh keeps the frame (a game would keep running)');
   check(!(await p.locator('#hero').isVisible()), 'no empty icon box when the plugin has no icon');
-  check(await p.locator('.plugin-full').isVisible() && (await p.locator('.plugin-bar').boundingBox()).y + 40 < 900, 'the frame and its bar fit the window');
+  check(await p.locator('#pluginFull').isVisible() && await frame.evaluate(e => Math.abs(e.getBoundingClientRect().bottom - innerHeight) < 1), 'the frame and shared controls fit the window');
   await shot(p, 'plugin');
 
   const bad = async path => (await p.request.get(BASE + path)).status();
@@ -62,7 +62,7 @@ run(async b => {
   check(p.errors.length === 0, 'no page errors ' + p.errors.join(' | '));
   const ph = await page(b, 375, 760); await ph.goto(BASE + 'spartamelee'); await ph.waitForTimeout(800);
   check(await noOverflow(ph), 'phone: no sideways scrolling');
-  check(await ph.locator('.plugin-full').evaluate(e => e.getBoundingClientRect().height >= 36), 'phone: the full screen button keeps its hit area');
+  check(await ph.locator('#pluginFull').evaluate(e => e.getBoundingClientRect().height >= 44), 'phone: the full screen button keeps its hit area');
 
   // ---- server plugins: tests/plugin-fixtures/demo-server; one that fails to load: tests/plugin_skip_test.py ----
   const s = await page(b, 1920, 1080);

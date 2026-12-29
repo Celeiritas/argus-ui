@@ -64,7 +64,7 @@ run(async b => {
     await more.click(); await p.waitForTimeout(250);
     await p.locator('#moreList .srow[data-id=throne]').click(); await p.waitForURL(/\/throne$/); await p.waitForTimeout(600);
     check(await p.locator('#tabbar [data-more]').evaluate(e => e.classList.contains('on')) && /Zeus is open/.test(await p.locator('#tabbar [data-more] .sr').textContent()) && await p.locator('#tabbar [data-more] small').count() === 0, `${w}: inside More, the More slot is current, a screen reader hears the place, and the bar keeps its shape (4.86.0)`);
-    await p.locator('#tabbar [data-more]').click(); await p.waitForTimeout(300);
+    await p.locator('#pluginTools [data-more]').click(); await p.waitForTimeout(300);
     check(/43, 181, 160/.test(await p.locator('#moreSheet .srow.on').evaluate(e => getComputedStyle(e).boxShadow)), `${w}: in the sheet, the current place has a teal left edge`);
     await p.keyboard.press('Escape');
     check(p.errors.length === 0, `${w}: no page errors ` + p.errors.join(' | '));

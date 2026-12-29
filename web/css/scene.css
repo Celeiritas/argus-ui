@@ -53,18 +53,45 @@ body.side:not(.play) #scene :is(.ground,.trees,.debris,.flora,.skels,.stuck){opa
 main{padding-bottom:220px!important}   /* the end of every page opens onto the grass and trees */
 
 /* The plugin owns the viewport. All sections remain in the same keyboard-accessible sheet. */
-#pluginTools{display:none}
-body.plugin-page{padding:0;--rail:0px;--wide:100%;--gutter:var(--s4)}
-body.plugin-page :is(.realms,#tabbar),body.plugin-page>header{display:none}
-body.plugin-page #pluginTools{display:flex;align-items:center;gap:var(--s2);padding-inline:var(--s3);min-height:48px;background:var(--night)}
-#pluginTools button{min-height:44px;font-size:var(--fs-sec);padding-inline:var(--s2);border-color:transparent}
-#pluginFull{margin-left:auto}
-body.plugin-page #main{padding:0!important;max-width:none;min-height:calc(100dvh - 48px)}
-body.plugin-page #main>.plugin{padding:0}
-body.plugin-page .plugin-server>.plugin-body{min-height:calc(100dvh - 48px);padding:var(--s3) clamp(12px,1.5vw,32px)}
-body.plugin-page .plugin-frame{height:calc(100dvh - 48px);border:none;border-radius:0}
-body.plugin-page .plugin-bar{position:absolute;right:0;bottom:0;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
-body.plugin-page .plugin-bar:focus-within{clip-path:none;height:auto;width:auto;background:var(--night);padding:var(--s2)}
+#pluginTools,#pluginToggle{display:none}
+body.plugin-page{padding:0;--rail:0px;--wide:100%;--gutter:var(--s4);min-height:100dvh;display:flex;flex-direction:column}
+body.plugin-page>:is(.realms,#tabbar),body.plugin-page>header .sub{display:none}
+body.plugin-page>header{position:sticky;top:var(--notice-height,0px);z-index:30;display:flex;align-items:center;gap:var(--s2);
+ padding:env(safe-area-inset-top,0px) max(var(--s2),env(safe-area-inset-right,0px)) 0 max(var(--s2),env(safe-area-inset-left,0px));
+ background:var(--night);border-bottom:1px solid var(--line);min-height:48px}
+body.plugin-page>header .hero{width:36px}
+body.plugin-page>header .title{flex:1;padding:0;background:none;box-shadow:none;border:0}
+body.plugin-page>header h1{font-size:var(--fs-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.plugin-page>header .argus{width:var(--hit);flex:none;margin-right:var(--s2)}
+body.plugin-page>header .alarm{top:0;right:-6px}
+body.plugin-page #pluginTools{display:flex;align-items:center;gap:var(--s1);margin-left:auto}
+body.plugin-page :is(#pluginTools button:not([hidden]),#pluginToggle){display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);padding-inline:var(--s2);min-height:var(--hit)}
+:is(#pluginTools,#pluginToggle) svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:640px){
+ body.plugin-page>header{gap:var(--s1);padding-inline:max(var(--s1),env(safe-area-inset-left,0px)) max(var(--s1),env(safe-area-inset-right,0px))}
+ #pluginTools span,body.plugin-page>header .hero{display:none}
+}
+@media(max-width:420px){
+ body.plugin-page>header .title{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
+/* Leave one keyboard and touch target at the top edge. The plugin stays mounted. */
+body.plugin-folded>header{height:0;min-height:0;padding:0;border:0}
+body.plugin-folded>header>:not(#pluginToggle),body.plugin-folded #pluginTools{display:none}
+body.plugin-folded #pluginToggle{position:absolute;top:env(safe-area-inset-top,0px);left:clamp(32px,var(--grip,75%),100% - 32px);transform:translateX(-50%);background:var(--night);border-color:var(--edge);border-radius:0 0 12px 12px;touch-action:none}
+/* Flex sizing accounts for the actual height of both the bar and connection notices.
+   Only a static frame needs its own scroll. Server plugins use the page scroll. */
+body.plugin-page #main,body.plugin-page #main>.plugin{margin:0;padding:0!important;max-width:none;display:flex;flex-direction:column;flex:1 0 auto}
+body.plugin-page .plugin-server>.plugin-body{flex:1 0 auto;padding:var(--s3) clamp(12px,1.5vw,32px)}
+/* Framed pages and full-bleed surfaces already supply their own background.
+   The wallpaper editor temporarily exposes the scene for a live preview. */
+html:not(.wallopen) body.plugin-page:has(.plugin-frame,.plugin-body[data-opaque])>#scene{display:none}
+body.plugin-page .plugin-server>.plugin-body[data-opaque]{display:flex;flex-direction:column;padding:0}
+/* A standalone page's 100vh would add the bar's height a second time. Let
+   content that actually needs more space grow on the document scroll. */
+body.plugin-page .plugin-body[data-opaque]>:only-child{flex:1 0 auto;height:auto;min-height:0;margin:0}
+body.plugin-page .plugin-body[data-opaque]>.plugin-wait{padding:var(--s3)}
+body.plugin-page .plugin-frame{flex:1 0 0px;height:0;min-height:0;border:none;border-radius:0}
+html:has(body.plugin-page){scroll-padding-bottom:var(--toastpad,0px)}
 body.plugin-page #scene{bottom:0}
 body.plugin-page .toast{bottom:var(--s3)}
 .wx{color:var(--powder);font-size:var(--fs-sec);white-space:nowrap}
@@ -139,9 +166,6 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
    (docs/ui-plan.md §14) */
 @media (min-width:1800px) and (min-aspect-ratio:2/1){
  :root{--rail:200px;--wide:2400px;--gutter:max(var(--s6),calc((100vw - var(--rail) - var(--wide)) / 2))}
- /* Watch stays a readable column even here: about 1700 px, centred (4.70.0 review round 3); --gutter is worked out again on
-    body because a custom property is computed where it is declared, not where it is used */
- body:not(.side){--wide:1700px;--gutter:max(var(--s6),calc((100vw - var(--rail) - var(--wide)) / 2))}
  body{padding-left:var(--rail)}
  .realms{position:fixed;z-index:40;left:0;top:0;bottom:0;width:var(--rail);flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:var(--s1);padding:var(--s4) var(--s2);overflow-y:auto;border-bottom:0;border-right:1px solid var(--line);background:rgb(8 17 24 / .88);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%)}
  .realm{border-radius:12px}.realm.on::after{left:calc(-1 * var(--s2) - 1px);right:auto;top:var(--s2);bottom:var(--s2);width:3px;height:auto;border-radius:0 3px 3px 0}
@@ -149,8 +173,76 @@ header{grid-template-areas:"title argus tools"}.title{grid-area:title}.argus{gri
  .realms .wx{padding:0 var(--s2);white-space:normal}}
 /* short screens (a phone on its side): Argus shrinks so a task shows on the first screen */
 @media (max-height:500px) and (orientation:landscape){.argus{width:96px}.side .argus{width:56px}.hero{width:96px}}
-/* a phone (under 600 px): the sections move to a bar at the bottom, in thumb reach (Today, Ariad-Node, Mnemosyne, Mentor, More), and the
-   Watch page's Argus shrinks to 96 px so the first card shows sooner. Nothing sits behind the bar: the page and the scene end above it. */
+/* Watch. A group asks for up to three card widths. Neighbours share the remaining
+   row in source order, so keyboard, alarm and visual order agree. */
+body:not(.side)>:is(header,main,nav.chips,.silence){--wide:100%;--gutter:var(--s4);--fs-meta:var(--fs-sec)}
+body:not(.side)>main{padding-bottom:var(--s6)!important;overflow-wrap:anywhere}
+body:not(.side)>header{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"argus title tools";padding-top:var(--s3)}
+body:not(.side) .argus{width:clamp(72px,10vh,120px)}
+body:not(.side) .tools{gap:var(--s8);padding:0 var(--s6) 46px 0;position:relative}
+body:not(.side) .tool,body:not(.side) .tool>:is(#bolt,#medusa):not(.floating){width:64px;height:64px}
+body:not(.side) .tool .tip{top:0;right:calc(100% + 24px);width:280px}
+body:not(.side) #medusaHome .tip{right:calc(200% + var(--s8) + 24px)}
+body:not(.side) .tools:has(.tool:hover) .tool:not(:hover) .tip,
+body:not(.side) .tool:is([aria-pressed=true],:has(.floating)) .tip{opacity:0}
+#nav{display:contents}
+#agentsToggle,.chips a[hidden]{display:none}
+#historyJump{margin-left:auto;border-color:var(--edge);background:var(--card)}
+.watch-groups{display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:var(--s4);--task:300px}
+.watch-groups>.persona{min-width:0;flex:var(--lanes) 1 calc(var(--lanes) * (var(--task) + var(--s2)) - var(--s2))}
+body:not(.side) .grid{container-type:inline-size;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--task,300px)),1fr))}
+/* A service alone on a laptop row uses the width for its details and actions. */
+@container (min-width:740px){
+ .persona .card[data-job]:only-child:not(.frozen){display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,1fr) auto;gap:var(--s2) var(--s6);align-items:center}
+ .persona .card:only-child>:is(.notes,.actions:has(details[open]),.why,.knownline,.alert-msg,.worksline){grid-column:1/-1}
+ .persona .card:only-child .actions:not(:has(details[open])){grid-column:3;grid-row:1;max-width:320px}
+ .persona .card:only-child :is(dl,.notes){margin:0}
+}
+body:not(.side) .card .top>div{min-width:0}
+body:not(.side) .card details{min-width:0;max-width:100%}
+.watch-groups .counts{max-width:45%}
+.watch-groups .counts span{white-space:nowrap}
+.watch-groups .crows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));column-gap:var(--s4)}
+.watch-groups .crow{border:0}
+.watch-groups .folded{--lanes:1}
+#tasksToggle{background:var(--card);border-color:var(--edge);border-radius:99px}
+body:not(.side) .card dl{grid-template-columns:auto minmax(0,1.5fr) auto minmax(0,1fr)}
+body:not(.side) .card dd{white-space:normal}
+@media(min-width:720px) and (max-width:1239.98px){
+ .watch-updates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4);align-items:start}
+}
+@media(min-width:1800px){
+ .watch-overview{--fs-body:18px;--fs-sec:16px;--fs-meta:16px;--fs-h2:20px}
+}
+@media(min-width:1240px){
+ .watch-overview{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,22%,640px);gap:var(--s6);align-items:start}
+ .watch-updates{min-width:0}
+}
+@media(max-width:767.98px){
+ body:not(.side)>header{padding-inline:var(--s3)}
+ body:not(.side) .tools{padding-right:var(--s6)}
+ body:not(.side) .tool,body:not(.side) .tool>:is(#bolt,#medusa):not(.floating){width:56px;height:56px}
+ .watch-groups{--task:276px;column-gap:var(--s2)}
+}
+@media(min-width:768px) and (max-width:959.98px){
+ /* Reserve the gap between the title and the two tools for their help. */
+ body:not(.side)>header .title{max-width:calc(100vw - 640px)}
+ body:not(.side) .tool .tip{width:250px}
+}
+@media(max-width:959.98px){
+ #agentsToggle{display:flex;align-items:center;gap:var(--s2);background:var(--card);border-color:var(--edge);border-radius:99px}
+ #agentsToggle::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+ #agentsToggle[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+ #nav{display:flex;flex-wrap:wrap;gap:var(--s1);flex-basis:100%;order:1}
+ #agentsToggle[aria-expanded=false]+#nav{display:none}
+}
+@media(max-width:599.98px){
+ body:not(.side)>header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"argus tools" "title tools";gap:var(--s1) var(--s2)}
+ body:not(.side) .argus{width:52px;justify-self:start}
+ body:not(.side) .title h1{font-size:var(--fs-h2)}
+ html.plated body:not(.side) .title{padding:var(--s1) var(--s2)}
+}
+/* A phone (under 600 px) moves the sections to a bar at the bottom, in thumb reach. */
 .tabbar{display:none}
 @media (max-width:599.98px){
  :root{--tabh:72px}
@@ -199,7 +291,7 @@ dialog#todaySheet[open]{animation:none}   /* it opens on a press: nothing moves 
 .nowlist dt{flex:0 0 11em;font-size:var(--fs-sec);line-height:1.7}.nowlist dd{flex:1 1 10em;white-space:normal;overflow-wrap:anywhere}
 /* a wider screen: the strip's More opens the same sheet as a small window in the middle; the strip keeps its own Mute */
 @media (min-width:600px){dialog.sheet{margin:auto;width:min(440px,calc(100vw - 2 * var(--s4)));max-height:80dvh;border-radius:12px;border-bottom:1px solid var(--line)}
- .setlist .setmute{display:none}}
+ body:not(.plugin-page) .setlist .setmute{display:none}}
 /* Search (find.js): a window from the top, so its field stands still while the results under it come and go, and a phone's keyboard
    covers none of it; it opens without motion. The list scrolls, not the window */
 dialog.findsheet{margin:0 auto auto;border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;overflow:hidden}

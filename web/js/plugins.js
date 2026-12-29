@@ -6,8 +6,44 @@
 const leafy = (() => {
   const mods = {}, loads = {};
   if (plugin) {
-    const full = $('#pluginFull');
-    $('#pluginFind').onclick = () => $('#findOpen').click();
+    const full = $('#pluginFull'), toggle = $('#pluginToggle');
+    function fold(closed) {
+      document.body.classList.toggle('plugin-folded', closed);
+      toggle.setAttribute('aria-expanded', String(!closed));
+      toggle.title = closed ? 'Show navigation or drag this tab sideways' : 'Hide navigation';
+      toggle.setAttribute('aria-label', closed ? 'Show navigation' : 'Hide navigation');
+      $('path', toggle).setAttribute('d', closed ? 'M5 9l7 7 7-7' : 'M5 15l7-7 7 7');
+      if (closed) toggle.focus({preventScroll:true});
+    }
+    // A frame may put its own control under the tab. Slide it aside without
+    // touching the plugin or storing a preference on this device.
+    let startX, moved = false;
+    toggle.onpointerdown = e => {
+      moved = false;
+      if (toggle.getAttribute('aria-expanded') === 'true' || e.button !== 0) return;
+      startX = e.clientX;
+      toggle.setPointerCapture(e.pointerId);
+    };
+    toggle.onpointermove = e => {
+      if (toggle.getAttribute('aria-expanded') === 'true' || !toggle.hasPointerCapture(e.pointerId) ||
+          (!moved && Math.abs(e.clientX - startX) < 6)) return;
+      moved = true;
+      toggle.style.setProperty('--grip', (100 * e.clientX / document.documentElement.clientWidth) + '%');
+    };
+    toggle.onclick = e => {
+      if (moved && e.detail) return;
+      const close = toggle.getAttribute('aria-expanded') === 'true';
+      fold(close);
+      if (!close) $('#pluginTools [data-more]').focus({preventScroll:true});
+    };
+    // Keep the notice and the switcher reachable as text wraps or a device rotates.
+    const measure = new ResizeObserver(() => {
+      const notice = $('#silence').offsetHeight;
+      document.body.style.setProperty('--notice-height', notice + 'px');
+      document.documentElement.style.scrollPaddingTop = (notice + $('body>header').offsetHeight) + 'px';
+    });
+    measure.observe($('#silence'));
+    measure.observe($('body>header'));
     full.hidden = !document.fullscreenEnabled;
     full.onclick = async () => {
       try {
@@ -16,7 +52,11 @@ const leafy = (() => {
       } catch { toast('Full screen is not available here'); }
     };
     document.addEventListener('fullscreenchange', () => {
-      full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+      const active = document.fullscreenElement === document.documentElement;
+      full.title = active ? 'Exit full screen' : 'Full screen';
+      full.setAttribute('aria-label', full.title);
+      $('span', full).textContent = full.title;
+      fold(active);
     });
   }
 
@@ -60,12 +100,9 @@ const leafy = (() => {
     if (p.own) return showOwn(p, main);
     main.innerHTML = `<section class="plugin" data-id="${esc(p.id)}" aria-labelledby="plugin-h">
       <h2 class="sr" id="plugin-h">${esc(p.name)}</h2>
-      <iframe class="plugin-frame" src="${esc(url(`plugins/${p.id}/`))}" title="${esc(p.name)}"
+      <iframe class="plugin-frame" src="${esc(url(`plugins/${p.id}/`))}" title="${esc(p.name)}" aria-describedby="frameHelp"
         sandbox="allow-scripts allow-pointer-lock allow-popups" allow="gamepad; fullscreen; autoplay" allowfullscreen referrerpolicy="no-referrer"></iframe>
-      <div class="plugin-bar"><p>Click the frame or <kbd>Tab</kbd> into it to give ${esc(p.name)} the keyboard.${p.version ? ` <span class="ver">v${esc(p.version)}</span>` : ''}</p>
-        <button type="button" class="plugin-full">Show full screen</button></div></section>`;
-    const fr = main.querySelector('.plugin-frame');
-    main.querySelector('.plugin-full').onclick = () => (fr.requestFullscreen ? fr.requestFullscreen() : Promise.reject()).catch(() => toast('Full screen is not available here'));
+      <p id="frameHelp" class="sr">Click the frame or Tab into it to give ${esc(p.name)} the keyboard.${p.version ? ` v${esc(p.version)}` : ''}</p></section>`;
   }
   // A static plugin with its own address (own-origin.json on the server, 4.42.0): no frame, a button that opens it in its own
   // tab, where its cache, storage and downloads work, plus its extra pages. The server sends "own" only where this browser can
@@ -110,6 +147,7 @@ const leafy = (() => {
     main.innerHTML = `<section class="plugin plugin-server" data-id="${esc(p.id)}" aria-labelledby="plugin-h">
       <h2 class="sr" id="plugin-h">${esc(p.name)}</h2><div class="plugin-body" aria-busy="true"><p class="plugin-wait">Loading ${esc(p.name)}…</p></div></section>`;
     const sec = main.querySelector('.plugin-server'), body = $('.plugin-body', sec);
+    if (p.id === 'ariad-node') body.setAttribute('data-opaque','');
     load(p).then(m => { body.innerHTML = ''; body.removeAttribute('aria-busy'); sec.dataset.ready = '1'; return m.show(body, api(p)); })
       .catch(e => { console.error(e); delete sec.dataset.ready; body.removeAttribute('aria-busy');
         body.innerHTML = `<div class="empty"><b>${esc(p.name)} didn't load</b>Reload the page to try again. If it keeps happening, check the plugin's page script on the server.</div>`; });

@@ -59,7 +59,7 @@ async function slash(b) {
   check(await focused(p) === 'lib-query' && await p.locator('#lib-query').inputValue() === '' && await box(p).isHidden(), '/ goes to the library\'s own field'); await p.keyboard.press('/'); check(await p.locator('#lib-query').inputValue() === '/', 'and types there');
   await p.keyboard.press('Control+k'); check(await box(p).isVisible(), 'Ctrl K searches everything, also from that field');
   await p.goto(BASE + 'spartamelee'); await p.locator('#main iframe').waitFor(); await p.keyboard.press('/');
-  check(await focused(p) === 'IFRAME' && await box(p).isHidden(), '/ in a section that is a frame goes to the frame, which has its own keys'); await p.locator('#findOpen').click(); check(await box(p).isVisible(), 'and the button opens Search there');
+  check(await focused(p) === 'IFRAME' && await box(p).isHidden(), '/ in a section that is a frame goes to the frame, which has its own keys'); await p.locator('#pluginFind').click(); check(await box(p).isVisible(), 'and the button opens Search there');
   await p.close();
 }
 async function silent(b) {

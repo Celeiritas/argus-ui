@@ -26,12 +26,10 @@ run(async b => {
     await shot(p, 'layout-' + w + '-home');
     await p.goto(BASE + 'argus'); await p.locator('.card').first().waitFor(); await p.waitForTimeout(300);
     check((await box(p, 'header')).h <= h * 0.25, `${tag}: Argus's header takes at most a quarter of the height (${Math.round((await box(p, 'header')).h)} px)`);
-    // Watch is a column of about 1700 px even here (4.70.0 review round 3: a 2400 px row left each god's counts far from his
-    // name while his cards filled a third of it), centred beside the rail, with the header lined up on it
-    const cols = await p.locator('.grid').first().evaluate(g => getComputedStyle(g).gridTemplateColumns.split(' ').length);
-    const wm = await box(p, 'main'), wph = await box(p, '.persona .ph'), cw = await p.evaluate(() => document.documentElement.clientWidth);
-    check(cols >= 6, `${tag}: Argus fits ${cols} task cards in a row`);
-    check(wm.w <= 1701 && Math.abs((wm.x - rail.w) - (cw - wm.x - wm.w)) < 3 && wph.w <= 1700, `${tag}: Watch is one centred column of at most 1700 px (main ${Math.round(wm.w)} px at x ${Math.round(wm.x)}, a header ${Math.round(wph.w)} px)`);
+    const [wm, groups, devices, events] = await boxes(p, 'main', '.watch-groups', '#devices', '.lately');
+    const cw = await p.evaluate(() => document.documentElement.clientWidth);
+    check(wm.x === rail.w && Math.abs(wm.w + rail.w - cw) < 2, `${tag}: Watch uses the width beside the rail`);
+    check(devices.x >= groups.x + groups.w && events.x === devices.x, `${tag}: devices and history share a column beside the tasks`);
     await shot(p, 'layout-' + w + '-watch');
     await p.goto(BASE + 'demo-server'); await p.locator('.plugin-server .plugin-body').waitFor(); await p.waitForTimeout(300);
     check((await box(p, '.plugin-body')).w >= 1000, `${tag}: a server plugin's page gets the full content width`);
@@ -63,6 +61,10 @@ run(async b => {
     check(s.row && s.inside && s.clear && !s.scrolls, `${w} x ${h}: the sections strip is one row inside the screen and Mute sounds covers no pill (${s.n} shown${s.compact ? ', second lines hidden' : ''}${s.bare ? ', weather hidden' : ''}${s.over.length ? ', in More: ' + s.over.join(' ') : ''})`);
     check(s.more, `${w} x ${h}: More is on the strip`);
     check(await noOverflow(lp), `${w} x ${h}: the page does not scroll sideways`);
+    if (w === 1024) check(await lp.locator('#realms').getByRole('link', {name: /^Mnemosyne$/}).count() === 1
+      && (!s.compact || await lp.locator('#realms .realm small').evaluateAll(es => es.every(e => getComputedStyle(e).clipPath !== 'none'))),
+      `1024: Mnemosyne's pill is named by the god alone (4.45.0); a second line (a link's, a coming one's) hidden here is still read out (compact: ${s.compact})`);
+    await shot(lp, `layout-${w}-home`);
     if (s.over.length) {
       await lp.locator('#realmMore').click(); await lp.locator('#moreSheet[open]').waitFor();
       const rows = await lp.locator('#moreList .srow').evaluateAll(es => es.map(e => e.dataset.id));
@@ -72,12 +74,11 @@ run(async b => {
       const last = s.over[0], href = await lp.locator(`#realms a.realm[data-id="${last}"]`).getAttribute('href');
       await lp.goto(new URL(href, BASE).href); await lp.waitForTimeout(800);
       const t = await strip(lp);
-      check(!t.over.includes(last) && await lp.locator(`#realms a.realm.on[data-id="${last}"]`).isVisible() && t.row && t.inside && t.clear, `${w} x ${h}: on a place that folds elsewhere (${last}), its pill stays on the strip, marked current`);
+      if (await lp.locator('body.plugin-page').count()) {
+        await lp.locator('#pluginTools [data-more]').click();
+        check(await lp.locator(`#moreList .on[data-id="${last}"]`).isVisible(), `${w} x ${h}: Sections marks the open plugin`);
+      } else check(!t.over.includes(last) && await lp.locator(`#realms a.realm.on[data-id="${last}"]`).isVisible() && t.row && t.inside && t.clear, `${w} x ${h}: on a place that folds elsewhere (${last}), its pill stays on the strip, marked current`);
     }
-    if (w === 1024) check(await lp.locator('#realms').getByRole('link', {name: /^Mnemosyne$/}).count() === 1
-      && (!s.compact || await lp.locator('#realms .realm small').evaluateAll(es => es.every(e => getComputedStyle(e).clipPath !== 'none'))),
-      `1024: Mnemosyne's pill is named by the god alone (4.45.0); a second line (a link's, a coming one's) hidden here is still read out (compact: ${s.compact})`);
-    await shot(lp, `layout-${w}-home`);
     check(lp.errors.length === 0, `${w} x ${h}: no page errors ` + lp.errors.join(' | '));
     await lp.close();
   }
@@ -150,9 +151,9 @@ run(async b => {
   check((await box(ph, '.argus')).w <= 96, 'phone: Argus is 96 px, so the first task card shows sooner');
   await shot(ph, 'layout-phone-watch');
 
-  const ls = await page(b, 844, 390); await ls.goto(BASE + 'argus'); await ls.locator('.card').first().waitFor();
-  const lead = await ls.evaluate(() => (document.querySelector('#main .tblock') ? '.tblock' : '.card'));   // trouble first (4.40.0): the first broken block, else a card
-  check((await box(ls, '.argus')).w <= 96 && (await box(ls, lead)).y < 390, `phone on its side: Argus shrinks and the first ${lead === '.tblock' ? 'trouble block' : 'task card'} shows on the first screen`);
+  const ls = await page(b, 844, 390); await ls.goto(BASE + 'argus'); await ls.locator('.persona').first().waitFor();
+  const lead = await ls.evaluate(() => (document.querySelector('#main .tblock') ? '.tblock' : '.persona'));
+  check((await box(ls, '.argus')).w <= 96 && (await box(ls, lead)).y < 390, `phone on its side: Argus shrinks and the first ${lead === '.tblock' ? 'trouble block' : 'group'} shows on the first screen`);
   check(await noOverflow(ls), 'phone on its side: no sideways scrolling');
 
   // the weather in the line under the name stays in its own column on a narrow phone, even one word with no place to break

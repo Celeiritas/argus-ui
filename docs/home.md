@@ -113,9 +113,13 @@ Edit Today, the media players and the links are in More (the bottom bar's last s
 2. **Devices**, before the groups.
 3. **Groups**: a group whose tasks all work is one line (*All well · 4 tasks · 1 running*, plus checks, frozen and known
    counts) that opens its own page. A group with a failure, a task with an alert, or a message of its own stays open. On the
-   phone All view the folded groups' cards are not there to drop a power on; their own pages have them.
+   phone All view, press *Show tasks* to reveal the cards for the powers, or open an individual group.
 4. **What happened lately**: the three newest, then *Show more* / *Show fewer* (`aria-expanded`; it stays open across the 15 s
-   redraw). Hidden when there are three or fewer.
+   redraw). Hidden when there are three or fewer. The *History* link jumps straight here.
+
+Below 1240 px Watch uses the same summaries on tablets. From 600 px the groups precede the devices, and from 720 px
+the devices and recent events sit beside each other. At 1240 px and above all tasks are visible in groups that share
+rows. Devices and recent events occupy a column beside the groups. Only the page scrolls.
 
 Argus's marker for something broken that is out of view (*See what needs a look*, above) sits bottom centre on a phone, just
 above the bottom bar, in thumb reach; it moves up only to clear a control, so it never covers a task's state pill or buttons.

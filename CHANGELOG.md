@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.88.0 — 2026-12-28
+
+Watch groups share rows on wide displays, with devices and recent events beside them. Narrow screens show healthy groups in summary and offer Show tasks and History. Watch uses the original lightning bolt for Run.
+
+Plugin navigation can fold away and reopen without restarting a plugin. Sections, Search and full screen share the compact bar. Mute is available in Sections. The background stops drawing behind framed pages and the map, and returns for Wallpaper.
+
 ## 4.87.0 — 2026-12-28
 
 Plugins use the browser viewport with a compact section switcher. Mnemosyne opens the configured walnut room as a page. Its research tools and backups remain available from the room, and the former wall address still works.

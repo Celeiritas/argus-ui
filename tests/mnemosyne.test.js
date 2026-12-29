@@ -13,6 +13,8 @@ run(async b => {
     }));
     await p.goto(BASE + 'mnemosyne-wall');
     await p.locator('.mw .empty').waitFor();
+    check(await p.locator('#moreList a[aria-current=page]').getAttribute('data-id') === 'memory' &&
+      await p.locator('header h1').textContent() === 'Mnemosyne', 'the old bookmark and Sections identify the same library');
     check(/Not set up yet/.test(await p.locator('.mw .empty').textContent()), 'setup explained');
     const payload = '<b>unexpected config</b>';
     config = {configured: false, error: payload};

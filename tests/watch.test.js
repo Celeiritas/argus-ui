@@ -29,9 +29,8 @@ run(async b => {
   check(gap >= 24, `Pause and Run stand 24 px apart (${Math.round(gap)} px)`);
   check(await p.locator('#medusaHome .hint').evaluate(e => { const c = getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number); return c.length === 4 && c[3] >= .85; }), 'the tools\' words sit on a dark backing (readable over the trees)');
   check(/Pause \/ resume/.test(await p.locator('#medusaHome .hint').textContent()) && /Medusa/.test(await p.locator('#medusaHome .hint small').textContent()), "Medusa's tool says Pause / resume, her name small");
-  // one drawing of Zeus (4.44.0, field audit 4.36): the Run tool shows the theme's Zeus, the same picture as his pill, not a second plain bolt
-  const zt = await p.locator('#boltHome').evaluate(t => { const i = t.querySelector('img#bolt'); return {svg: t.querySelectorAll('svg').length, src: i?.getAttribute('src'), ok: !!i && i.complete && i.naturalWidth > 0, alt: i?.getAttribute('alt'), drag: i?.draggable}; });
-  check(zt.svg === 0 && zt.src === 'static/icons/zeus.png' && zt.ok && zt.alt === '' && zt.drag === false, "the Run tool shows the theme's Zeus picture, loaded, and no second drawing " + JSON.stringify(zt));
+  check(await p.locator('#boltHome svg#bolt[aria-hidden=true] path').count() === 1 &&
+    !await p.locator('#boltHome img').count(), 'the Run control shows just the original bolt');
   const sm = await small(p);
   check(sm.length === 0, 'every control is at least 44 by 44 px ' + JSON.stringify(sm));
   // bolt: drag a bolt from the medallion onto a task that is not running
