@@ -90,6 +90,39 @@ body.plugin-page .plugin-server>.plugin-body[data-opaque]{display:flex;flex-dire
    content that actually needs more space grow on the document scroll. */
 body.plugin-page .plugin-body[data-opaque]>:only-child{flex:1 0 auto;height:auto;min-height:0;margin:0}
 body.plugin-page .plugin-body[data-opaque]>.plugin-wait{padding:var(--s3)}
+/* The managed map owns the space left after navigation and stale notices.
+   Only genuinely long content can scroll. Keep other plugin pages in flow. */
+body.plugin-page:has(>main .an-managed .an-map){height:100dvh;min-height:0}
+body.plugin-page #main:has(.an-managed .an-map){flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-top:64px;overflow-anchor:none}
+body.plugin-page:has(.an-managed .an-map)>header{flex-shrink:0}
+/* Reserve a real slot instead of placing the reopen tab on a map action. */
+body.plugin-folded:has(.an-managed .an-map) #pluginToggle{left:auto;right:max(4px,env(safe-area-inset-right));transform:none}
+body.plugin-folded .an-managed:has(.an-map)>.an-head{padding-right:calc(52px + env(safe-area-inset-right,0px))}
+body.plugin-page .an-managed:has(.an-map)>.an-head{position:sticky;top:0;z-index:5;background:var(--ground);flex-wrap:wrap}
+@media(max-height:800px){
+ body.plugin-page .an-managed:has(.an-map)>.an-head{min-height:48px}
+ body.plugin-page .an-managed .an-map:not(.am-upright){padding-top:0}
+}
+#grovePanes{display:none}
+/* Match the map's own narrow mode, including large type and rotation. Never
+   collapse a panel on a detail, editor, board or map-unavailable page. */
+.an-managed:has(.am-upright:not(.am-off) .am-main:not(.am-open,.am-page)>.am-mapside):has(#grovePanes){
+ &>.an-head .an-name{display:none}
+ &>.an-head .an-acts{margin-left:auto}
+ & #grovePanes{display:flex;align-items:center;margin-right:auto;gap:var(--s1)}
+ & #grovePanes button{display:inline-flex;min-width:var(--hit);min-height:var(--hit);align-items:center;justify-content:center;
+  padding:0 var(--s1);font:600 var(--fs-sec)/1.2 Nunito,system-ui,sans-serif;color:var(--ink);border:1px solid transparent;background:none}
+ & #grovePanes button[aria-pressed=true]{border-bottom:3px solid currentColor;border-radius:0}
+ & #grovePanes button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+ /* The map's canvas lives beside the view. A previous drawing must not
+    extend the overview after switching away from the map. */
+ &:not([data-grove-map])>.an-lines,&:not([data-grove-map]) .am-main>.am-mapside,
+ &[data-grove-map] .am-main>.am-panel{display:none}
+ & .am-main>.am-mapside{margin-top:0}
+ @media(max-width:389.98px){
+  &>.an-head,& #grovePanes{column-gap:0}
+ }
+}
 body.plugin-page .plugin-frame{flex:1 0 0px;height:0;min-height:0;border:none;border-radius:0}
 html:has(body.plugin-page){scroll-padding-bottom:var(--toastpad,0px)}
 body.plugin-page #scene{bottom:0}

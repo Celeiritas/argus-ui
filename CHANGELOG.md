@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.88.1 — 2026-12-29
+
+The managed Ariad-Node map fits below LeafyGrove navigation, even when the bar opens or folds. On narrow screens, Overview and Map share the same space. Long content remains scrollable and the map controls stay within reach.
+
 ## 4.88.0 — 2026-12-28
 
 Watch groups share rows on wide displays, with devices and recent events beside them. Narrow screens show healthy groups in summary and offer Show tasks and History. Watch uses the original lightning bolt for Run.

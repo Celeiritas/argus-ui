@@ -10,7 +10,7 @@ const leafy = (() => {
     function fold(closed) {
       document.body.classList.toggle('plugin-folded', closed);
       toggle.setAttribute('aria-expanded', String(!closed));
-      toggle.title = closed ? 'Show navigation or drag this tab sideways' : 'Hide navigation';
+      toggle.title = !closed ? 'Hide navigation' : $('.an-managed .an-map') ? 'Show navigation' : 'Show navigation or drag this tab sideways';
       toggle.setAttribute('aria-label', closed ? 'Show navigation' : 'Hide navigation');
       $('path', toggle).setAttribute('d', closed ? 'M5 9l7 7 7-7' : 'M5 15l7-7 7 7');
       if (closed) toggle.focus({preventScroll:true});
@@ -20,7 +20,7 @@ const leafy = (() => {
     let startX, moved = false;
     toggle.onpointerdown = e => {
       moved = false;
-      if (toggle.getAttribute('aria-expanded') === 'true' || e.button !== 0) return;
+      if (toggle.getAttribute('aria-expanded') === 'true' || e.button !== 0 || $('.an-managed .an-map')) return;
       startX = e.clientX;
       toggle.setPointerCapture(e.pointerId);
     };
@@ -37,10 +37,19 @@ const leafy = (() => {
       if (!close) $('#pluginTools [data-more]').focus({preventScroll:true});
     };
     // Keep the notice and the switcher reachable as text wraps or a device rotates.
+    let inset;
     const measure = new ResizeObserver(() => {
       const notice = $('#silence').offsetHeight;
+      const next = notice + $('body>header').offsetHeight;
+      if (inset === next) return;
+      inset = next;
       document.body.style.setProperty('--notice-height', notice + 'px');
-      document.documentElement.style.scrollPaddingTop = (notice + $('body>header').offsetHeight) + 'px';
+      document.documentElement.style.scrollPaddingTop = inset + 'px';
+      // The managed map measures its available height on window resize. The
+      // host bar and notice can also change it without a viewport resize.
+      if (plugin.id === 'ariad-node' && $('.an-managed .an-map')) {
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      }
     });
     measure.observe($('#silence'));
     measure.observe($('body>header'));
@@ -144,6 +153,43 @@ const leafy = (() => {
       document.head.append(s);
     });
   }
+  // The narrow map normally puts two complete panes below each other. Keep
+  // the plugin's actual nodes, input state and handlers when changing panes.
+  function mapViews(body) {
+    const root = $('.an-root.an-managed', body), head = root && $('.an-head', root);
+    if (!head || $('#grovePanes', head)) return;
+    const main = $('#main'), views = document.createElement('div');
+    views.id = 'grovePanes';
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', 'Project view');
+    views.innerHTML = '<button type="button" aria-pressed="true">Overview</button><button type="button" aria-pressed="false">Map</button>';
+    const [overview, map] = views.children;
+    head.insertBefore(views, $('.an-acts', head));
+    // A wrapped action row on the smallest phones is taller than one row.
+    new ResizeObserver(() => {
+      main.style.scrollPaddingTop = (head.offsetHeight + 4) + 'px';
+    }).observe(head);
+    function choose(wall) {
+      root.toggleAttribute('data-grove-map', wall);
+      overview.setAttribute('aria-pressed', String(!wall));
+      map.setAttribute('aria-pressed', String(wall));
+      main.scrollTop = 0;
+    }
+    overview.onclick = () => choose(false);
+    map.onclick = () => choose(true);
+    // The plugin gives newly opened details focus without scrolling the
+    // window. Return to the same map position when the details close.
+    let saved = 0, detail = !!$('.am-upright .am-main.am-open', root);
+    const watch = new MutationObserver(changes => {
+      if (!changes.some(r => r.target.matches('.am-main'))) return;
+      const open = !!$('.am-upright .am-main.am-open', root);
+      if (open === detail) return;
+      if (open) saved = main.scrollTop;
+      main.scrollTop = open ? 0 : saved;
+      detail = open;
+    });
+    watch.observe(root, {attributes:true, attributeFilter:['class'], subtree:true});
+  }
   function showServer(p) {
     const main = $('#main'), open = main.querySelector(`.plugin-server[data-id="${p.id}"]`);
     if (open) { if (open.dataset.ready && !live.old) mods[p.id].refresh?.(open.querySelector('.plugin-body'), api(p)); return; }   // the 15 s refresh: new data, same page; while the news is old the page keeps what it has
@@ -152,6 +198,7 @@ const leafy = (() => {
     const sec = main.querySelector('.plugin-server'), body = $('.plugin-body', sec);
     if (p.id === 'ariad-node') body.setAttribute('data-opaque','');
     load(p).then(m => { body.innerHTML = ''; body.removeAttribute('aria-busy'); sec.dataset.ready = '1'; return m.show(body, api(p)); })
+      .then(() => { if (p.id === 'ariad-node' && body.isConnected) mapViews(body); })
       .catch(e => { console.error(e); delete sec.dataset.ready; body.removeAttribute('aria-busy');
         body.innerHTML = `<div class="empty"><b>${esc(p.name)} didn't load</b>Reload the page to try again. If it keeps happening, check the plugin's page script on the server.</div>`; });
   }
